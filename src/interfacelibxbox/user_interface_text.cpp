@@ -1227,7 +1227,7 @@ extern "C" void user_interface_text_render(const s_user_interface_text_render_da
     }
 
 #if !defined(_XBOX) || defined(__clang__)
-    // PC: the legend prompt under the menu pointer, light blue (its key and its words): the whole line drawn as it
+    // PC: the legend prompt under the menu pointer, tinted red (its key and its words): the whole line drawn as it
     // always is, three times, each clipped to its part (left of the prompt, the prompt in the tint, right of it), so
     // nothing in the line moves (its tab stops and justification stay the line's)
     const long hovered = legend_hovered_button(static_cast<const s_gui_text_widget_extra_large_render_data *>(data));
@@ -1270,10 +1270,11 @@ extern "C" void user_interface_text_render(const s_user_interface_text_render_da
             {
                 real_argb_color normal, tint;
                 pixel32_to_real_argb_color(data->color, &normal);
+                // ODST: a subtle red, toward its menus' crimson accent but lighter (the text stays readable)
                 tint = normal;
-                tint.rgb.red *= 0.55f;
-                tint.rgb.green *= 0.78f;
-                tint.rgb.blue = tint.rgb.blue * 0.5f + 0.5f;
+                tint.rgb.red = tint.rgb.red * 0.65f + 0.35f * 0.95f;
+                tint.rgb.green = tint.rgb.green * 0.65f + 0.35f * 0.42f;
+                tint.rgb.blue = tint.rgb.blue * 0.65f + 0.35f * 0.38f;
                 const float x_cuts[4] = { clip.x0, edges[0], edges[1], clip.x1 };
                 for (long p = 0; p < 3; p++)
                 {

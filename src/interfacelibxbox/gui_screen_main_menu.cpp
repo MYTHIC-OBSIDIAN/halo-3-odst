@@ -128,8 +128,9 @@ public:
     {
         const long survival_sid = (long)port_string_id_translate(0x10077);
         const long extras_sid = (long)port_string_id_translate(0x1067e);
-        bool inserted_mm = false;
-        for (long h = stock->get_first_element_handle(); h != -1 && m_row_count < 15; h = stock->get_next_element_handle(h))
+        // the retail menu's rows, without EXTRAS: no MATCHMAKING row (retail ODST had none), and leave_game, which retail
+        // hides, shown as QUIT (c_gui_screen_widget::get_string_by_string_id) under THEATER, as in the Halo 3 port
+        for (long h = stock->get_first_element_handle(); h != -1 && m_row_count < 16; h = stock->get_next_element_handle(h))
         {
             long val = -1;
             stock->get_string_id_value(h, _main_menu_string_name, &val);
@@ -137,14 +138,8 @@ public:
                 continue;
             m_row_stock_handles[m_row_count++] = h;
             if (val == survival_sid)
-            {
                 m_survival_stock_handle = h;
-                m_row_stock_handles[m_row_count++] = -2; // synthetic MATCHMAKING row
-                inserted_mm = true;
-            }
         }
-        if (!inserted_mm && m_row_count < 16)
-            m_row_stock_handles[m_row_count++] = -2;
     }
 
     long get_current_item_count_internal() override { return m_row_count; }
@@ -361,9 +356,8 @@ void c_main_menu_screen_widget::update_main_menu()
                 if (get_alpha_is_internal_beta()) {
                     menu->set_disabled_element(_main_menu_string_name, _main_menu_string_campaign);
                     menu->set_disabled_element(_main_menu_string_name, _main_menu_string_mapeditor);
-                } else {
-                    menu->set_disabled_element(_main_menu_string_name, _main_menu_string_leave_game);
                 }
+                // PC: leave_game (QUIT) is listed, under THEATER: it closes the game
                 if (get_alpha_custom_games_disabled())
                     menu->set_disabled_element(_main_menu_string_name, _main_menu_string_multiplayer);
                 if (get_alpha_is_locked_down()) {

@@ -362,7 +362,7 @@ void port_ui_mouse_tick()
         if (ready && handle_pointer(screen, window, event))
             break;
     }
-    // the legend prompt under the pointer is drawn light blue (while the mouse is the last input)
+    // the legend prompt under the pointer is drawn tinted (while the mouse is the last input)
     long hovered = -1;
     if (ready && pointer_known && port_input_last_source_is_kbm()) {
         c_font_cache_scope_lock render_lock;

@@ -781,9 +781,15 @@ static void port_ui_id_string(long screen, long string_id, const wchar_t *text)
 }
 #endif
 
+// PC: on the main menu (screen main_menu, 0x10080), leave_game (0x106) reads QUIT: it closes the game
+// (gui_screen_main_menu.cpp), as in the Halo 3 port.
 bool c_gui_screen_widget::get_string_by_string_id(long string_id, c_static_wchar_string<1024> *string)
 {
 #if !defined(_XBOX) || defined(__clang__)
+    if (string_id == 0x106 && m_name == 0x10080) {
+        string->print(L"QUIT");
+        return true;
+    }
     if (string_id == k_port_string_id_button_layout_classic) { // PC: the CLASSIC button layout's name ...
         string->print(L"Classic");
         return true;

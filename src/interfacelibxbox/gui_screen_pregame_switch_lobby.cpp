@@ -123,36 +123,7 @@ void c_gui_screen_pregame_switch_lobby::post_initialize()
         if (m_datasource[index]->get_name() == _pregame_lobby_string_switch_lobby)
         {
             c_gui_data *data = m_datasource[index];
-#if defined(HALO3_64BIT)
-            if (data != 0)
-            {
-                const long survival_sid = pregame_lobby_odst_string_id(_pregame_lobby_survival_odst_string_survival);
-                bool has_survival = false;
-                bool has_matchmaking = false;
-                for (long h = data->get_first_element_handle(); h != -1; h = data->get_next_element_handle(h))
-                {
-                    long val = -1;
-                    if (data->get_string_id_value(h, _pregame_lobby_string_name, &val))
-                    {
-                        if (val == survival_sid) has_survival = true;
-                        if (val == _lobby_selection_matchmaking) has_matchmaking = true;
-                    }
-                }
-                if (has_survival && !has_matchmaking)
-                {
-                    void *mem = user_interface_malloc_tracked(sizeof(c_odst_switch_lobby_data), 0, 0);
-                    if (mem)
-                    {
-                        c_odst_switch_lobby_data *wrapped = new (mem) c_odst_switch_lobby_data(data);
-                        wrapped->initialize(_pregame_lobby_string_switch_lobby);
-                        data->set_name(0x7fffffff);
-                        m_datasource[index] = wrapped;
-                        add_datasource(data);
-                        data = wrapped;
-                    }
-                }
-            }
-#endif
+            // (no synthetic Matchmaking lobby: retail ODST's Switch Lobby has none - c_odst_switch_lobby_data is unused)
             if (data != 0)
             {
                 if (get_alpha_is_internal_beta())
