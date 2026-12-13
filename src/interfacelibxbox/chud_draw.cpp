@@ -750,6 +750,11 @@ static bool chud_render_has_scissor(const s_chud_render_data &render_data)
 }
 
 // 0x49cec8
+#if !defined(_XBOX) || defined(__clang__)
+// PC: the colour outputs last set (HD Text draws the HUD's button icons in their own colours: chud_draw_hd_characters)
+static real_vector4d g_chud_applied_color_outputs[6];
+#endif
+
 bool chud_apply_render_data(s_chud_render_data *render_data, bool fancy)
 {
     bool result = false;
@@ -769,6 +774,10 @@ bool chud_apply_render_data(s_chud_render_data *render_data, bool fancy)
         g_rasterizer_device->SetPixelShaderConstantF(29, (const float *)&render_data->chud_color_outputs[5], 1);
         g_rasterizer_device->SetPixelShaderConstantF(30, (const float *)&render_data->chud_scalar_output_abcd, 1);
         g_rasterizer_device->SetPixelShaderConstantF(31, (const float *)&render_data->chud_scalar_output_ef, 1);
+#if !defined(_XBOX) || defined(__clang__)
+        for (int i = 0; i < 6; i++)
+            g_chud_applied_color_outputs[i] = render_data->chud_color_outputs[i];
+#endif
         result = render_data->chud_scalar_output_ef.l > 0.0f;
         if (result)
             c_rasterizer::set_scissor_rect(chud_render_has_scissor(*render_data) ? &render_data->scissor : 0);
@@ -1986,9 +1995,16 @@ static void chud_draw_hd_characters(D3DDevice *device, const s_widget_geometry *
 {
     s_widget_geometry_character quads[96];
     D3DTexture *textures[96];
+    // HD Text's button icons (as the Halo 3 port): the HUD's text shader keeps a glyph's alpha alone, so an icon is
+    // drawn in layers, each a flat colour (the widget's colours set to it, their alpha, its fades, kept): the face
+    // buttons in three (their colours), the rest in one, white
+    int icon_layers[96];
+    D3DTexture *icon_textures[96][3];
+    float icon_colors[96][3][3];
     for (long i = 0; i < geometry->character_count; ++i) {
         quads[i] = geometry->characters[i];
         textures[i] = 0;
+        icon_layers[i] = 0;
         s_widget_geometry_vertex *vertices = quads[i].vertices;
         const real_rectangle2d texels = {
             vertices[0].texcoord.x * 512.0f, vertices[2].texcoord.x * 512.0f,
@@ -1997,8 +2013,41 @@ static void chud_draw_hd_characters(D3DDevice *device, const s_widget_geometry *
         if (texels.x1 <= texels.x0 || texels.y1 <= texels.y0)
             continue;
         int slot = port_hd_hud_slot(texels);
-        if (slot < 0)
+        if (slot < 0) {
+            real_rectangle2d tile;
+            const unsigned int code = port_hd_hud_icon(texels, &tile);
+            real_rectangle2d uv;
+            const int layers = code ? port_ui_controller_glyph_hud_layers(code, icon_textures[i], &uv, icon_colors[i]) : 0;
+            if (layers <= 0 || !icon_textures[i][0])
+                continue;
+            // the icon square in its glyph's cell; the quad's part of the cell mapped onto it (the quad may be clipped)
+            const float side = tile.x1 - tile.x0 < tile.y1 - tile.y0 ? tile.x1 - tile.x0 : tile.y1 - tile.y0;
+            const float sx0 = tile.x0 + (tile.x1 - tile.x0 - side) * 0.5f, sy0 = tile.y0 + (tile.y1 - tile.y0 - side) * 0.5f;
+            const float tx0 = texels.x0 > sx0 ? texels.x0 : sx0, tx1 = texels.x1 < sx0 + side ? texels.x1 : sx0 + side;
+            const float ty0 = texels.y0 > sy0 ? texels.y0 : sy0, ty1 = texels.y1 < sy0 + side ? texels.y1 : sy0 + side;
+            if (!(tx0 < tx1 && ty0 < ty1) || side <= 0.0f) {
+                quads[i].vertices[1].position.x = quads[i].vertices[0].position.x; // nothing of the icon here
+                quads[i].vertices[2].position.x = quads[i].vertices[3].position.x;
+                continue;
+            }
+            const float px0 = vertices[0].position.x, py0 = vertices[0].position.y;
+            const float sx = (vertices[2].position.x - px0) / (texels.x1 - texels.x0);
+            const float sy = (vertices[2].position.y - py0) / (texels.y1 - texels.y0);
+            const float x0 = px0 + (tx0 - texels.x0) * sx, x1 = px0 + (tx1 - texels.x0) * sx;
+            const float y0 = py0 + (ty0 - texels.y0) * sy, y1 = py0 + (ty1 - texels.y0) * sy;
+            const float u0 = uv.x0 + (uv.x1 - uv.x0) * ((tx0 - sx0) / side), u1 = uv.x0 + (uv.x1 - uv.x0) * ((tx1 - sx0) / side);
+            const float v0 = uv.y0 + (uv.y1 - uv.y0) * ((ty0 - sy0) / side), v1 = uv.y0 + (uv.y1 - uv.y0) * ((ty1 - sy0) / side);
+            vertices[0].position.x = vertices[3].position.x = x0;
+            vertices[1].position.x = vertices[2].position.x = x1;
+            vertices[0].position.y = vertices[1].position.y = y0;
+            vertices[2].position.y = vertices[3].position.y = y1;
+            vertices[0].texcoord.x = vertices[3].texcoord.x = u0;
+            vertices[1].texcoord.x = vertices[2].texcoord.x = u1;
+            vertices[0].texcoord.y = vertices[1].texcoord.y = v0;
+            vertices[2].texcoord.y = vertices[3].texcoord.y = v1;
+            icon_layers[i] = layers;
             continue;
+        }
         real_rectangle2d position = { vertices[0].position.x, vertices[2].position.x,
                                       vertices[0].position.y, vertices[2].position.y };
         float scale = screen_scale * (position.y1 - position.y0) / (texels.y1 - texels.y0);
@@ -2017,8 +2066,26 @@ static void chud_draw_hd_characters(D3DDevice *device, const s_widget_geometry *
     }
     const c_rasterizer_texture_ref retail(geometry->texture_handle);
     for (long first = 0; first < geometry->character_count;) {
+        if (icon_layers[first] > 0) {
+            for (int l = 0; l < icon_layers[first]; l++) {
+                real_vector4d tinted[6];
+                for (int c = 0; c < 6; c++) {
+                    tinted[c] = g_chud_applied_color_outputs[c];
+                    tinted[c].i = icon_colors[first][l][0];
+                    tinted[c].j = icon_colors[first][l][1];
+                    tinted[c].k = icon_colors[first][l][2];
+                }
+                g_rasterizer_device->SetPixelShaderConstantF(24, (const float *)tinted, 6);
+                c_rasterizer::set_sampler_texture(0, c_rasterizer_texture_ref(
+                    reinterpret_cast<D3DBaseTexture *>(icon_textures[first][l])));
+                D3DDevice_DrawVerticesUP(device, D3DPT_QUADLIST, 4, &quads[first], sizeof(s_widget_geometry_vertex));
+            }
+            g_rasterizer_device->SetPixelShaderConstantF(24, (const float *)g_chud_applied_color_outputs, 6);
+            ++first;
+            continue;
+        }
         long end = first + 1;
-        while (end < geometry->character_count && textures[end] == textures[first])
+        while (end < geometry->character_count && textures[end] == textures[first] && icon_layers[end] == 0)
             ++end;
         c_rasterizer::set_sampler_texture(0, textures[first] ? c_rasterizer_texture_ref(textures[first]) : retail);
         D3DDevice_DrawVerticesUP(device, D3DPT_QUADLIST, (end - first) * 4, &quads[first], sizeof(s_widget_geometry_vertex));

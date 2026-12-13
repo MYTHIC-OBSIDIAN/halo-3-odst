@@ -1155,6 +1155,30 @@ int port_hd_hud_slot(const real_rectangle2d &texels)
     return -1;
 }
 
+// PC: the controller button glyph (0xe100 A .. 0xe111) whose glyph-cache tile holds `texels`, its tile's texels in
+// *tile: HD Text draws it as the button's HD icon on the HUD (chud_draw_hd_characters), as the Halo 3 port does; or 0.
+unsigned int port_hd_hud_icon(const real_rectangle2d &texels, real_rectangle2d *tile_texels)
+{
+    const s_hardware_character_cache_globals &cache = g_rasterizer_text_glyph_cache;
+    for (long i = cache.head_index; i != cache.tail_index; i = (i + 1) & 511)
+    {
+        const s_hardware_character &tile = cache.entries[i];
+        const s_rasterizer_text_hd_slot &hd = g_hd_glyph_slots[i];
+        const unsigned int code = tile.key & 0xffff;
+        if (tile.key != 0xffffffff && code >= 0xe100 && code <= 0xe111 && hd.width > 0 && hd.height > 0 &&
+            texels.x0 >= tile.x && texels.y0 >= tile.y &&
+            texels.x1 <= tile.x + hd.width && texels.y1 <= tile.y + hd.height)
+        {
+            tile_texels->x0 = (float)tile.x;
+            tile_texels->x1 = (float)(tile.x + hd.width);
+            tile_texels->y0 = (float)tile.y;
+            tile_texels->y1 = (float)(tile.y + hd.height);
+            return code;
+        }
+    }
+    return 0;
+}
+
 // Map the outline's ink into the retail bitmap before applying the existing clip.
 // Both rectangles describe the same visible piece of the retail glyph. This also
 // works for a curved HUD quad whose local coordinates have already been scaled.
