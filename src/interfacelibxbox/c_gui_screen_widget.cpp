@@ -717,6 +717,69 @@ void c_gui_screen_widget::transition_out_with_transition_type(long transition_ou
     window_manager_close_screen_animated(window_manager_get(), this, transition_type);
 }
 
+#if defined(HALO3_64BIT)
+// ---- ODST_UI_ID_TRACE=1: "ui-id:" lines in the log naming each screen's widgets (type, name id, nesting) when it
+// opens, and each string a screen looks up (its id and text, once a screen) - the ids the Halo 3 fork's menu changes
+// need for ODST ----
+extern "C" void port_write_error(const char *text);
+extern "C" char *getenv(const char *name);
+static int port_ui_id_trace_on()
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("ODST_UI_ID_TRACE");
+        on = v != 0 && v[0] == '1';
+    }
+    return on;
+}
+static void port_ui_id_hex(char *out, unsigned long v)
+{
+    out[0] = '0'; out[1] = 'x';
+    for (int i = 0; i < 8; i++) out[2 + i] = "0123456789abcdef"[(v >> (28 - 4 * i)) & 15];
+    out[10] = 0;
+}
+static void port_ui_id_tree(c_gui_widget *widget, int depth)
+{
+    for (c_gui_widget *child = widget->get_children(); child != 0 && depth < 12; child = child->get_next()) {
+        char line[96], name[11], type[11];
+        int n = 0;
+        for (int i = 0; i < depth + 1 && n < 30; i++) { line[n++] = ' '; line[n++] = ' '; }
+        port_ui_id_hex(type, (unsigned long)child->m_type);
+        port_ui_id_hex(name, (unsigned long)child->m_name);
+        const char *parts[] = { "widget type ", type, " name ", name, "\n" };
+        line[n] = 0;
+        port_write_error("ui-id:");
+        port_write_error(line);
+        for (int k = 0; k < 5; k++) port_write_error(parts[k]);
+        port_ui_id_tree(child, depth + 1);
+    }
+}
+static void port_ui_id_string(long screen, long string_id, const wchar_t *text)
+{
+    static unsigned long seen[8192];
+    const unsigned long key = ((unsigned long)screen * 2654435761u) ^ (unsigned long)string_id;
+    unsigned long slot = key & 8191;
+    for (int probe = 0; probe < 16; probe++, slot = (slot + 1) & 8191) {
+        if (seen[slot] == key) return;
+        if (seen[slot] == 0) { seen[slot] = key; break; }
+    }
+    char a[11], b[11], utf8[200];
+    port_ui_id_hex(a, (unsigned long)screen);
+    port_ui_id_hex(b, (unsigned long)string_id);
+    int n = 0;
+    for (int i = 0; text != 0 && text[i] != 0 && n < 190; i++)
+        utf8[n++] = text[i] >= 32 && text[i] < 127 ? (char)text[i] : text[i] == '\n' ? '|' : '?';
+    utf8[n] = 0;
+    port_write_error("ui-id: screen ");
+    port_write_error(a);
+    port_write_error(" string ");
+    port_write_error(b);
+    port_write_error(" \"");
+    port_write_error(utf8);
+    port_write_error("\"\n");
+}
+#endif
+
 bool c_gui_screen_widget::get_string_by_string_id(long string_id, c_static_wchar_string<1024> *string)
 {
     bool result = false;
@@ -756,6 +819,10 @@ bool c_gui_screen_widget::get_string_by_string_id(long string_id, c_static_wchar
             result = true;
         }
     }
+#endif
+#if defined(HALO3_64BIT)
+    if (port_ui_id_trace_on() && string != 0)
+        port_ui_id_string(m_name, string_id, string->m_string);
 #endif
     return result;
 }
@@ -873,6 +940,16 @@ void c_gui_screen_widget::dispose()
 // @address 0x485560 ?post_initialize@c_gui_screen_widget@@UAAXXZ
 void c_gui_screen_widget::post_initialize()
 {
+#if defined(HALO3_64BIT)
+    if (port_ui_id_trace_on()) {
+        char name[11];
+        port_ui_id_hex(name, (unsigned long)m_name);
+        port_write_error("ui-id: screen open ");
+        port_write_error(name);
+        port_write_error("\n");
+        port_ui_id_tree(this, 0);
+    }
+#endif
     set_initial_focused_widget();
     long script_index = m_core_definition.script_index;
     if (script_index != -1)

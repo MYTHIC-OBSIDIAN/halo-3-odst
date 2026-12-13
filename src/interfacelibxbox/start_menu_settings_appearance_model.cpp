@@ -105,6 +105,45 @@ void apply_helmet_restriction(s_player_appearance &appearance)
         appearance.model_permutations[spartan][k_appearance_helmet_region] = (unsigned char)helmet;
 }
 
+#if defined(HALO3_64BIT)
+// ODST_UI_ID_TRACE=1: each Firefight character / helmet choice once, with its flags, unlockable id and whether this
+// profile has it (which unlock the Sgt. Johnson character takes)
+extern "C" void port_write_error(const char *text);
+extern "C" char *getenv(const char *name);
+void port_appearance_trace(long model, long region, long index, long flags, long unlockable, bool unlocked)
+{
+    static int on = -1;
+    static unsigned char seen[4][8][32];
+    if (on < 0) {
+        const char *v = getenv("ODST_UI_ID_TRACE");
+        on = v != 0 && v[0] == '1';
+    }
+    if (!on || model < 0 || model >= 4 || region < 0 || region >= 8 || index < 0 || index >= 32 ||
+        seen[model][region][index])
+        return;
+    seen[model][region][index] = 1;
+    char line[128];
+    int n = 0;
+    const char *head = "ui-id: appearance model ";
+    for (int i = 0; head[i]; i++) line[n++] = head[i];
+    const long numbers[3] = { model, region, index };
+    const char *names[3] = { " region ", " choice ", " flags " };
+    for (int k = 0; k < 3; k++) {
+        line[n++] = (char)('0' + numbers[k] / 10 % 10);
+        line[n++] = (char)('0' + numbers[k] % 10);
+        for (int i = 0; names[k][i]; i++) line[n++] = names[k][i];
+    }
+    line[n++] = (char)('0' + (flags & 7));
+    const char *u = " unlockable 0x";
+    for (int i = 0; u[i]; i++) line[n++] = u[i];
+    for (int i = 0; i < 8; i++) line[n++] = "0123456789abcdef"[((unsigned long)unlockable >> (28 - 4 * i)) & 15];
+    const char *t = unlocked ? " unlocked\n" : " locked\n";
+    for (int i = 0; t[i]; i++) line[n++] = t[i];
+    line[n] = 0;
+    port_write_error(line);
+}
+#endif
+
 bool appearance_selection_unlocked(const c_player_profile_interface *profile,
     const s_multiplayer_customized_model_permutation &permutation)
 {
@@ -170,6 +209,9 @@ private:
                 {
                     const auto &permutation = definition.permutations[index];
                     const bool unlocked = appearance_selection_unlocked(m_profile, permutation);
+#if defined(HALO3_64BIT)
+                    port_appearance_trace(model, region, index, permutation.flags, permutation.unlockable, unlocked);
+#endif
                     if ((permutation.flags & 2) && !unlocked)
                         continue;
                     if (visit(handle, model, region, index, permutation, unlocked))

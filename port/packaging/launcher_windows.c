@@ -1391,15 +1391,15 @@ finish:
 static void nav_validate(void);
 
 // The profile fields' vertical offset: with nothing to report (Ready to Play, no detail), the status lines are left out
-// and the fields and the checkbox sit in the middle of the card (rows card.top+78 .. +160 of its 402); otherwise they
-// keep their place under the status lines. 0 or s_px(82).
+// and the fields and the checkbox sit in the middle of the card (rows card.top+78 .. +160 of its 186); otherwise they
+// keep their place under the status lines. 0 or s_px(-26).
 static int profile_dy(void) {
     int centred;
     EnterCriticalSection(&g_ui.lock);
     centred = !g_ui.busy && !g_ui.has_error && g_ui.progress_pct == 0 && g_ui.detail_text[0] == 0 &&
               wcscmp(g_ui.stage_text, L"Ready to Play") == 0;
     LeaveCriticalSection(&g_ui.lock);
-    return centred ? s_px(82) : 0;
+    return centred ? -s_px(26) : 0;
 }
 
 // The profile fields at profile_dy (the gamertag box, its button and the dropdowns, created at dy 0)
@@ -1417,7 +1417,7 @@ static void update_button_states(void) {
 
     // Set up: Play Halo 3: ODST, Import 360 Profile and Import 360 Content. Not yet (first run, or Setup reopened): ODST
     // Disc and Disc Folder... Busy: Cancel at the right (there is no Close button: Esc, B or the title bar's close).
-    int pad = s_px(28), bw = s_px(142), bh = s_px(36), gap = s_px(12), y1 = s_px(508);
+    int pad = s_px(28), bw = s_px(142), bh = s_px(36), gap = s_px(12), y1 = s_px(292);
     int c0 = pad;
     int c3 = pad + (bw + gap) * 3;
     // the disc buttons only until ODST is set up; the buttons shown fill the row from the left
@@ -1907,7 +1907,7 @@ static void nav_select(int row, HWND button) {
     nav_invalidate();
     if (g_ui.hwnd) {
         RECT cr; GetClientRect(g_ui.hwnd, &cr);
-        RECT footer = { 0, s_px(556), cr.right, cr.bottom };
+        RECT footer = { 0, s_px(340), cr.right, cr.bottom };
         InvalidateRect(g_ui.hwnd, &footer, FALSE);
     }
 }
@@ -2286,7 +2286,7 @@ static void paint_window(HWND hwnd) {
     DrawTextW(hdc, L"ACCOUNT", -1, &title_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     // Info / Progress card: the Guide's card, its gradient, border and corner brackets
-    RECT card = { pad, s_px(90), cr.right - pad, s_px(492) };
+    RECT card = { pad, s_px(90), cr.right - pad, s_px(276) }; // the status lines, the two rows and the progress bar
     fill_vgrad(hdc, card, COL_G_CARD_TOP, COL_G_CARD_BOT);
     frame_col(hdc, card, COL_G_BORDER);
     draw_brackets(hdc, card, s_px(26));
@@ -2383,12 +2383,12 @@ static void paint_window(HWND hwnd) {
     }
 
     // Footer: the Guide's, its prompts for the controller or the keys, whichever was used last
-    RECT foot = { 0, s_px(556), cr.right, cr.bottom };
+    RECT foot = { 0, s_px(340), cr.right, cr.bottom };
     fill_col(hdc, foot, COL_G_FOOTER);
-    RECT foot_rule = { 0, s_px(556), cr.right, s_px(557) };
+    RECT foot_rule = { 0, s_px(340), cr.right, s_px(341) };
     fill_col(hdc, foot_rule, COL_G_RULE);
     {
-        const int fy = (s_px(557) + cr.bottom) / 2;
+        const int fy = (s_px(341) + cr.bottom) / 2;
         int fx = pad;
         fx += draw_prompt(hdc, fx, fy, GLYPH_A, -1, L"A", RGB(84, 160, 56), L"Enter",
                           g_nav == NAV_SKIP ? L"Toggle" : L"Select") + s_px(22);
@@ -2796,7 +2796,7 @@ static int run_setup_gui(HINSTANCE hInst, int auto_start) {
     wc.lpszClassName = L"Halo3ODSTSetupWindow";
     RegisterClassExW(&wc);
 
-    int cw = s_px(660), ch = s_px(604); // 572, and the Guide's footer of prompts
+    int cw = s_px(660), ch = s_px(388); // 356, and the Guide's footer of prompts
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
     RECT wr = { 0, 0, cw, ch };
     AdjustWindowRectEx(&wr, style, FALSE, 0);
@@ -2843,7 +2843,7 @@ static int run_setup_gui(HINSTANCE hInst, int auto_start) {
     layout_profile_controls();
 
     int bw = s_px(142), bh = s_px(36), gap = s_px(12);
-    int y1 = s_px(508);
+    int y1 = s_px(292);
     int c0 = pad;
     int c1 = pad + (bw + gap);
     int c3 = pad + (bw + gap) * 3;
