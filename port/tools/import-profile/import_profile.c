@@ -3,16 +3,20 @@
 //
 // A console keeps a profile as an STFS package (content type 0x00010000, FFFE07D1\00010000\<XUID> on its drive)
 // whose files are XDBF databases (GPDs), one per title played. ODST's (4D530877.gpd) holds what the game kept:
-//   - setting 0x63E83FFF (XPROFILE_TITLE_SPECIFIC1): the game's 0x130-byte s_storage_block_version15
-//     (src/interfacelibxbox/c_player_profile_storage.cpp, the same layout as Halo 3's): controls, campaign progress,
-//     skulls, emblem, service tag, training, difficulty. The console wrote it big-endian; the port's game reads it in
-//     host order, so each field is swapped by its size (k_block_fields below);
+//   - setting 0x63E83FFF (XPROFILE_TITLE_SPECIFIC1): the retail game's 0x390-byte version 23 block. The port reads
+//     the 0x130-byte s_storage_block_version15 (src/interfacelibxbox/c_player_profile_storage.cpp, Halo 3's layout)
+//     plus a sidecar, odst-campaign.bin (s_odst_campaign_sidecar there and in src/blamlibxbox/game.cpp), so version 23
+//     is split between the two (convert_version23): version 23 is version 15 with the insertion completion widened
+//     to nine bits a map, five-character service tags, and ODST's personal bests and Resume Campaign record after
+//     it. The console wrote it big-endian; the port's game reads it in host order, so each field is swapped by its
+//     size (k_block_fields below);
 //   - its achievements: each earned one's id, flags and when (FILETIME).
 // The port keeps a local profile in its profile folder (ODST_PROFILES: the launcher's data\profiles) as
 // <XUID>/profile.txt (its offline XUID, derived from the gamertag, and the gamertag: port/sdk/xam/profiles.c), a line
 // of catalog.txt (the mirror older builds read), and two files under <XUID>/4D530877/ (port/sdk/online/
-// xlive_offline.cpp): profile_settings.bin ("H3PS") and achievements.bin ("H3AC"). This tool writes all four. ODST's
-// own additions the 360 kept elsewhere (the campaign sidecar: resume points, Firefight bests) are not imported.
+// xlive_offline.cpp): profile_settings.bin ("H3PS") and achievements.bin ("H3AC"), plus <XUID>/odst-campaign.bin
+// (insertion points, Resume Campaign, personal bests). This tool writes all five. Version 23's last 0x88 bytes
+// (audio logs and other flags after the Resume record) have no place in the port's files and are not imported.
 //
 // Usage: import-profile <profile package | folder holding one> [profile folder] [--gamertag NAME] [--force]
 //
@@ -95,6 +99,9 @@ static void report(const char *format, ...)
 #define XUSER_DATA_TYPE_BINARY 6
 #define BLOCK_SIZE 0x130u
 #define BLOCK_VERSION 15u
+#define BLOCK23_SIZE 0x390u
+#define BLOCK23_VERSION 23u
+#define SIDECAR_SIZE 0x228u
 #define ACHIEVED 0x00020000u
 #define ACHIEVED_ONLINE 0x00010000u
 
@@ -221,6 +228,9 @@ static uint32_t be32(const unsigned char *p) { return (uint32_t)p[0] << 24 | (ui
 static uint32_t be16(const unsigned char *p) { return (uint32_t)p[0] << 8 | p[1]; }
 static uint64_t be64(const unsigned char *p) { return (uint64_t)be32(p) << 32 | be32(p + 4); }
 static void put32(unsigned char *p, uint32_t v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24); }
+static void put16(unsigned char *p, uint32_t v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); }
+static void put64(unsigned char *p, uint64_t v) { put32(p, (uint32_t)v); put32(p + 4, (uint32_t)(v >> 32)); }
+static void put_be32(unsigned char *p, uint32_t v) { p[0] = (unsigned char)(v >> 24); p[1] = (unsigned char)(v >> 16); p[2] = (unsigned char)(v >> 8); p[3] = (unsigned char)v; }
 
 static uint32_t fnv1a32(const unsigned char *p, size_t n)
 {
@@ -464,6 +474,92 @@ static void swap_block(unsigned char *b)
         }
 }
 
+// ---- ODST's version 23 block ----
+//
+// Version 23 (0x390 bytes, big-endian), as the console's block lays it out against version 15:
+//   0x000-0x07b  version 15's first 0x7c bytes (controls, camera, look, last map, maps_completed[2][32],
+//                last_campaign_played_time[2], campaign_map_unlocked)
+//   0x07c        insertion completion: nine bits a map for 32 maps (288 bits as nine big-endian words, bit
+//                map * 9 + insertion). Version 15 keeps insertions 0-3 (campaign_map_completion, a byte a map);
+//                the sidecar keeps the rest (insertion_completion).
+//   0x0a0-0x0d7  version 15's 0x09c-0x0d3 (skulls through emblem_info)
+//   0x0d8, 0x0e2 service_tag_validated[5], desired_service_tag[5] (version 15: [4] each, the port keeping a
+//                fourth character in the reserved word)
+//   0x0ec-0x133  version 15's 0x0e4-0x12b (the service tag flags through unknown_setting_c4)
+//   0x134        personal bests (game.cpp's game_update_campaign_personal_bests): each record keeps the map and score;
+//                the co-op ones add the player count, the Firefight ones the insertion (a short, padded):
+//                0x134 campaign solo { map, score }, 0x13c campaign co-op { map, score, players },
+//                0x148 Firefight solo { map, insertion, score }, 0x154 Firefight co-op { map, insertion, score, players }
+//   0x168        the Resume Campaign record: the sidecar's s_odst_campaign_resume (0x1a0 bytes)
+//   0x308-0x38f  flags the port does not keep (audio logs and others)
+
+static void swap_armaments(unsigned char *out, const unsigned char *in) // s_campaign_armaments: 4 x 0x1e bytes
+{
+    for (unsigned p = 0; p < 4; p++) {
+        const unsigned char *a = in + 0x1e * p;
+        unsigned char *b = out + 0x1e * p;
+        b[0] = a[0]; // valid
+        b[1] = 0;
+        for (unsigned w = 0; w < 12; w++) put16(b + 2 + 2 * w, be16(a + 2 + 2 * w)); // three weapons' rounds
+        memcpy(b + 26, a + 26, 4); // grenade_counts
+    }
+}
+
+// The version 23 block `v` into a version 15 block (big-endian, like the console's: swap_block makes it host order)
+// and the sidecar (host order, s_odst_campaign_sidecar). Returns how many maps have an insertion point unlocked.
+static unsigned convert_version23(const unsigned char *v, unsigned char block[BLOCK_SIZE], unsigned char sidecar[SIDECAR_SIZE])
+{
+    memset(block, 0, BLOCK_SIZE);
+    memset(sidecar, 0, SIDECAR_SIZE);
+    memcpy(block, v, 0x7c);
+    put_be32(block, BLOCK_VERSION);
+    put32(sidecar, 1);
+    unsigned maps = 0;
+    for (unsigned m = 0; m < 32; m++) {
+        unsigned bits = 0;
+        for (unsigned i = 0; i < 9; i++) {
+            const unsigned bit = m * 9 + i;
+            if (be32(v + 0x7c + 4 * (bit >> 5)) >> (bit & 31) & 1) bits |= 1u << i;
+        }
+        block[0x7c + m] = (unsigned char)(bits & 0xf);
+        put16(sidecar + 4 + 2 * m, bits);
+        maps += bits != 0;
+    }
+    memcpy(block + 0x9c, v + 0xa0, 0x38);
+    memcpy(block + 0xd4, v + 0xd8, 6); // three characters of each tag, terminated by the zeroed fourth
+    memcpy(block + 0xdc, v + 0xe2, 6);
+    memcpy(block + 0xe4, v + 0xec, 0x48);
+    // the fourth characters go in the reserved word (swapped as one long: validated in its low half)
+    put_be32(block + 0x12c, be16(v + 0xe2 + 6) << 16 | be16(v + 0xd8 + 6));
+
+    // the Resume Campaign record
+    const unsigned char *r = v + 0x168;
+    unsigned char *s = sidecar + 0x48;
+    put64(s, be64(r));                   // timestamp
+    put32(s + 0x08, be32(r + 0x08));     // campaign_id
+    put32(s + 0x0c, be32(r + 0x0c));     // map_id
+    put16(s + 0x10, be16(r + 0x10));     // insertion_point
+    swap_armaments(s + 0x12, r + 0x12);
+    for (unsigned w = 0; w < 32; w++) put32(s + 0x8c + 4 * w, be32(r + 0x8c + 4 * w)); // progression
+    swap_armaments(s + 0x10c, r + 0x10c); // hub_return
+    put32(s + 0x10c + 0x78, be32(r + 0x10c + 0x78));
+    memcpy(s + 0x10c + 0x7c, r + 0x10c + 0x7c, 4);
+    for (unsigned w = 0; w < 4; w++) put32(s + 0x18c + 4 * w, be32(r + 0x18c + 4 * w)); // difficulty..skulls
+
+    // the personal bests: campaign[2] then firefight[2], { score, map_id, player_count, insertion_point }
+    static const struct { uint16_t map, score, players, insertion; } k_bests[4] = {
+        { 0x134, 0x138, 0, 0 }, { 0x13c, 0x140, 0x144, 0 }, { 0x148, 0x150, 0, 0x14c }, { 0x154, 0x15c, 0x160, 0x158 },
+    };
+    for (unsigned k = 0; k < 4; k++) {
+        unsigned char *b = sidecar + 0x1e8 + 0x10 * k;
+        put32(b, be32(v + k_bests[k].score));
+        put32(b + 4, be32(v + k_bests[k].map));
+        put32(b + 8, k_bests[k].players ? be32(v + k_bests[k].players) : 0);
+        put16(b + 12, k_bests[k].insertion ? be16(v + k_bests[k].insertion) : 0xffff);
+    }
+    return maps;
+}
+
 // ---- reading the package ----
 
 static unsigned long package_read(void *context, unsigned long long offset, void *buffer, unsigned long size)
@@ -479,8 +575,9 @@ static void usage(const char *self)
 {
     report(
         "Halo 3: ODST Xbox 360 profile importer\n"
-        "Copies an Xbox 360 profile's Halo 3: ODST progress (campaign, skulls, controls, emblem, service tag,\n"
-        "achievements) into the port's profile folder as a local profile with the same gamertag.\n\n"
+        "Copies an Xbox 360 profile's Halo 3: ODST progress (campaign and insertion points, Resume Campaign,\n"
+        "personal bests, skulls, controls, emblem, service tag, achievements) into the port's profile folder as\n"
+        "a local profile with the same gamertag.\n\n"
         "Usage:\n"
         "  %s <profile file | folder> [profile folder] [--gamertag NAME] [--force]\n\n"
         "  profile file   the profile package from the console: Content\\<XUID>\\FFFE07D1\\00010000\\<XUID>\n"
@@ -591,8 +688,9 @@ static int import_run(int argc, char **argv)
     xdbf x;
     if (!xdbf_open(&x, gpd, gpd_size)) { report("error: " ODST_TITLE_TEXT ".gpd is not an XDBF database\n"); return 1; }
 
-    unsigned char block[BLOCK_SIZE];
-    int have_block = 0;
+    unsigned char block[BLOCK_SIZE], sidecar[SIDECAR_SIZE];
+    int have_block = 0, have_sidecar = 0;
+    unsigned insertion_maps = 0;
     unsigned char achievements[ACHIEVEMENTS_MAX * 16];
     uint32_t achievement_count = 0, online_count = 0, cred = 0;
     for (uint32_t i = 0; i < x.used; i++) {
@@ -606,6 +704,9 @@ static int import_run(int argc, char **argv)
             if (size == BLOCK_SIZE && length >= 24 + size && be32(b + 24) == BLOCK_VERSION) {
                 memcpy(block, b + 24, BLOCK_SIZE);
                 have_block = 1;
+            } else if (size == BLOCK23_SIZE && length >= 24 + size && be32(b + 24) == BLOCK23_VERSION) {
+                insertion_maps = convert_version23(b + 24, block, sidecar);
+                have_block = have_sidecar = 1;
             } else {
                 report("warning: ODST's saved settings are not the version this build reads (%u bytes, "
                                 "version %u); campaign progress and controls are not imported\n",
@@ -640,12 +741,13 @@ static int import_run(int argc, char **argv)
     snprintf(xuid_hex, sizeof(xuid_hex), "%016llX", (unsigned long long)xuid);
 
     char profiles_dir[PATH_CAP], identity_dir[PATH_CAP], identity_path[PATH_CAP], profile_dir[PATH_CAP],
-        catalog_path[PATH_CAP], settings_path[PATH_CAP], achievements_path[PATH_CAP];
+        catalog_path[PATH_CAP], settings_path[PATH_CAP], achievements_path[PATH_CAP], sidecar_path[PATH_CAP];
     snprintf(profiles_dir, sizeof(profiles_dir), "%s", data_dir); // the profile folder itself
     if (!join(identity_dir, profiles_dir, xuid_hex) || !join(identity_path, identity_dir, "profile.txt") ||
         !join(profile_dir, identity_dir, ODST_TITLE_TEXT) ||
         !join(catalog_path, profiles_dir, "catalog.txt") || !join(settings_path, profile_dir, "profile_settings.bin") ||
-        !join(achievements_path, profile_dir, "achievements.bin")) {
+        !join(achievements_path, profile_dir, "achievements.bin") ||
+        !join(sidecar_path, identity_dir, "odst-campaign.bin")) {
         report("error: path too long\n");
         return 1;
     }
@@ -688,14 +790,14 @@ static int import_run(int argc, char **argv)
     }
 
     // existing progress for that profile
-    if (is_file(settings_path) || is_file(achievements_path)) {
+    if (is_file(settings_path) || is_file(achievements_path) || is_file(sidecar_path)) {
         if (!force) {
             report("error: the profile \"%s\" already has progress in %s\n"
                             "       pass --force to replace it (the old files are kept as .bak)\n", gamertag, profile_dir);
             return IMPORT_EXISTS;
         }
-        const char *paths[2] = { settings_path, achievements_path };
-        for (int k = 0; k < 2; k++) {
+        const char *paths[3] = { settings_path, achievements_path, sidecar_path };
+        for (int k = 0; k < 3; k++) {
             char bak[PATH_CAP];
             if (is_file(paths[k]) && snprintf(bak, sizeof(bak), "%s.bak", paths[k]) < (int)sizeof(bak)) {
                 remove(bak);
@@ -725,6 +827,12 @@ static int import_run(int argc, char **argv)
             report("error: cannot write %s\n", settings_path);
             return 1;
         }
+    }
+
+    // odst-campaign.bin: the sidecar, read and written whole by the game (no header)
+    if (have_sidecar && write_file_atomic(sidecar_path, sidecar, SIDECAR_SIZE) != 0) {
+        report("error: cannot write %s\n", sidecar_path);
+        return 1;
     }
 
     // achievements.bin
@@ -771,6 +879,8 @@ static int import_run(int argc, char **argv)
 
     report("Imported \"%s\" into %s\n", gamertag, profile_dir);
     report("  campaign progress, skulls, controls, emblem, service tag: %s\n", have_block ? "yes" : "no");
+    if (have_sidecar)
+        report("  insertion points (%u levels), Resume Campaign, personal bests: yes\n", insertion_maps);
     report("  achievements: %u earned (%u online), %u gamerscore\n", achievement_count, online_count, cred);
     report("Sign in as \"%s\" in the game to use it.\n", gamertag);
     return 0;
