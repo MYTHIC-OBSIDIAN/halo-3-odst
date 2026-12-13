@@ -9,8 +9,18 @@ enum e_button_presets {
     button_preset_green_thumb,
     button_preset_professional,
     button_preset_walkie_talkie,
+#if !defined(_XBOX) || defined(__clang__)
+    button_preset_classic, // PC: Halo 1 and 2's layout (c_player_profile_interface::propagate_settings)
+#endif
     button_preset_count
 };
+
+#if !defined(_XBOX) || defined(__clang__)
+// PC: CLASSIC, the button layouts' seventh (user_interface_data.cpp adds it to their datasource): its name and
+// description, string ids no string list holds (c_gui_screen_widget::get_string_by_string_id answers them)
+#define k_port_string_id_button_layout_classic 0x7f000001
+#define k_port_string_id_button_layout_classic_description 0x7f000002
+#endif
 enum e_joystick_presets { joystick_preset_default = 0, joystick_preset_count = 4 };
 
 // XStringVerify's six-byte string descriptor, also used by profile verification.

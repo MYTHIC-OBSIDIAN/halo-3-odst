@@ -132,6 +132,23 @@ extern "C" bool multilingual_unicode_string_list_test_string(long tag_index, lon
     return result;
 }
 
+#if !defined(_XBOX) || defined(__clang__)
+extern "C" long port_string_list_get_string_id(long tag_index, long entry)
+{
+    if (tag_index == -1 || entry < 0)
+        return -1;
+    long language = get_current_language();
+    if (language != g_loaded_language_index)
+        return -1;
+    s_string_definition *definition = TAG_GET('unic', s_string_definition, tag_index);
+    c_language_pack *pack = &global_game_globals->language_packs[language];
+    long index = definition->languages[language].offset + entry;
+    if (!pack->string_count || entry >= definition->languages[language].length || index < 0 || index >= pack->count)
+        return -1;
+    return pack->strings[index].string_id;
+}
+#endif
+
 bool string_list_get_normal_string(long string_list_index, long string_id, c_static_wchar_string<256> *string)
 {
     return string_list_get_normal_string_by_language(string_list_index, string_id, get_current_language(), string);

@@ -7,6 +7,7 @@
 #include "hs/hs.h"
 // @flags /TP /O2 /Oc
 #include "interface/controller_types.h"
+#include "interface/player_profile_types.h"
  #include "interface/c_gui_screen_widget_externs.h"
 #include "interface/gui_screen_widget_datasources.h"
 #include "interface/c_gui_data_array_test.h"
@@ -782,6 +783,21 @@ static void port_ui_id_string(long screen, long string_id, const wchar_t *text)
 
 bool c_gui_screen_widget::get_string_by_string_id(long string_id, c_static_wchar_string<1024> *string)
 {
+#if !defined(_XBOX) || defined(__clang__)
+    if (string_id == k_port_string_id_button_layout_classic) { // PC: the CLASSIC button layout's name ...
+        string->print(L"Classic");
+        return true;
+    }
+    if (string_id == k_port_string_id_button_layout_classic_description) { // ... and description: the Controls
+        // pane's "Current Setting: ..." (and any other screen's), else the Button Layout pane's: its strings start
+        // header, button_layout_standard (ids every map shares)
+        const bool button_layout_pane = port_string_list_get_string_id(m_core_definition.string_list_index, 0) == 0x10004 &&
+                                        port_string_list_get_string_id(m_core_definition.string_list_index, 1) == 0x10123;
+        string->print(button_layout_pane ? L"For veterans of the trilogy."
+                                         : L"Classic. This is the button configuration from Halo 1 and 2.");
+        return true;
+    }
+#endif
     bool result = false;
     if (string_id != 0 && string_id != -1 && m_core_definition.string_list_index != -1)
     {

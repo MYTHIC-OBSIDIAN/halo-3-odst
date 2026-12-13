@@ -180,7 +180,7 @@ void c_player_profile_interface::set_controller_flight_inverted(bool enabled, bo
 // 0x47ca38
 void c_player_profile_interface::set_button_preset(e_button_presets value, bool dirty)
 {
-    if (value < 6) {
+    if (value < button_preset_count) { // the console's six (PC: and CLASSIC)
         dirty_or(dirty && value != get_button_preset());
         controls.button_preset = value;
     }
@@ -1089,6 +1089,14 @@ void c_player_profile_interface::propagate_settings()
         settings.preferences.buttons[10] = 15;
         settings.preferences.buttons[4] = 10;
         break;
+#if !defined(_XBOX) || defined(__clang__)
+    case button_preset_classic: // Halo 1 and 2's: X reloads, RB swaps grenades, LB uses equipment
+        settings.preferences.buttons[3] = 12;  // action / reload right weapon: X
+        settings.preferences.buttons[1] = 15;  // swap grenades: RB
+        settings.preferences.buttons[4] = 15;  // ... reload / swap left weapon with it
+        settings.preferences.buttons[6] = 14;  // use equipment: LB
+        break;
+#endif
     case button_preset_walkie_talkie:
         settings.preferences.buttons[1] = 12;
         settings.preferences.buttons[4] = 12;

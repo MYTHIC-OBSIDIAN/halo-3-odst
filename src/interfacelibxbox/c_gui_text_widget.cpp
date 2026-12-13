@@ -355,6 +355,64 @@ static __forceinline void c_gui_text_widget_global_string_get(long string_id, c_
 
 // 0x4e4e08 (c_gui_text_widget::update)
 // @address 0x4e4e08 ?update@c_gui_text_widget@@UAAXK@Z
+#if !defined(_XBOX) || defined(__clang__)
+#include "interface/player_profile_types.h"
+// PC: CLASSIC (button_preset_classic) shows the Default layout's group (button_layout_standard) with three labels of
+// its own, in Halo 3's wording: LB Use Equipment, RB Reload/Swap Left Weapon, X Action/Reload Right; and its own
+// description. `string_id`: the label widget `widget` would show; returns the one it shows.
+// the preset a list on the screen has focused: start_menu_items (the Controls pane), else the first list whose focused
+// element answers a value (the Button Layout pane's own list); -1 for none
+static long port_focused_button_preset(c_gui_widget *widget)
+{
+    for (c_gui_widget *child = widget->get_children(); child != 0; child = child->get_next()) {
+        if (child->m_type == _gui_list_widget) {
+            c_gui_data *data = ((c_gui_list_widget *)child)->get_data();
+            long preset = -1;
+            if (data != 0 && data->get_integer_value(((c_gui_list_widget *)child)->get_focused_element_handle(),
+                                                     _string_id_value, &preset))
+                return preset;
+        }
+        long preset = port_focused_button_preset(child);
+        if (preset != -1)
+            return preset;
+    }
+    return -1;
+}
+
+static long port_classic_button_label(c_gui_widget *widget, long string_id)
+{
+    c_gui_widget *group = gui_widget_get_parent_group_widget(widget);
+    if (group == 0 || group->m_name != 0x10123) // button_layout_standard
+        return string_id;
+    c_gui_screen_widget *screen = widget->get_parent_screen();
+    if (screen == 0)
+        return string_id;
+    c_gui_widget *list = screen->get_child_widget(_gui_list_widget, 0x1010a); // start_menu_items
+    c_gui_data *data = list ? ((c_gui_list_widget *)list)->get_data() : 0;
+    long preset = -1;
+    if (data == 0 || !data->get_integer_value(((c_gui_list_widget *)list)->get_focused_element_handle(),
+                                              _string_id_value, &preset))
+        preset = port_focused_button_preset(screen);
+    if (preset != button_preset_classic || string_id == -1 || string_id == 0)
+        return string_id;
+    // the Button Layout pane's strings, by their place in its string list: their ids differ from map to map (the
+    // main menu's 0x25cd is Midship's 0x1e4a), the order doesn't. Default's labels: LB swap_grenades, RB reload,
+    // X equipment.
+    const long strings = screen->m_core_definition.string_list_index;
+    if (port_string_list_get_string_id(strings, 1) != 0x10123) // button_layout_standard: not that pane's strings
+        return string_id;
+    if (string_id == port_string_list_get_string_id(strings, 19)) // LB swap_grenades: equipment ("Use Equipment")
+        return port_string_list_get_string_id(strings, 28);
+    if (string_id == port_string_list_get_string_id(strings, 15)) // RB reload: swap_grenades ("Reload/Swap Left Weapon")
+        return port_string_list_get_string_id(strings, 19);
+    if (string_id == port_string_list_get_string_id(strings, 28)) // X equipment: bumper_jumper_reload ("Action/Reload Right")
+        return port_string_list_get_string_id(strings, 32);
+    if (string_id == port_string_list_get_string_id(strings, 2)) // button_layout_standard_description
+        return k_port_string_id_button_layout_classic_description;
+    return string_id;
+}
+#endif
+
 void c_gui_text_widget::update(unsigned long current_milliseconds)
 {
     
@@ -483,7 +541,12 @@ void c_gui_text_widget::update(unsigned long current_milliseconds)
         }
     }
     if (!found)
+#if !defined(_XBOX) || defined(__clang__)
+        found = this->set_string_from_string_id(&string, screen, port_classic_button_label(this, definition.string_list),
+                                                force);
+#else
         found = this->set_string_from_string_id(&string, screen, definition.string_list, force);
+#endif
     if (selected && found)
     {
         c_static_wchar_string<1024> prefix;

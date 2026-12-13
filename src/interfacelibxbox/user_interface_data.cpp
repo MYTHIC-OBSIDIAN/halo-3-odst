@@ -36,6 +36,29 @@ struct s_datasource_definition
 
 class c_gui_selected_item;
 
+#if !defined(_XBOX) || defined(__clang__)
+#include "interface/player_profile_types.h"
+#include "tag_files/string_ids.h"
+// PC: the button layouts' datasource (spinner_button_layout, named button_layout, the Controls pane's and the Button
+// Layout pane's) gains a seventh element after Walkie Talkie, CLASSIC (button_preset_classic): its name and description
+// strings the screens answer (c_gui_screen_widget::get_string_by_string_id), its labels the Default layout's group's
+// (button_layout_standard), three of them changed (c_gui_text_widget::update).
+const long k_button_layout_datasource_name = 0x10122; // button_layout
+const long k_button_layout_standard = 0x10123;        // the Default layout's name, and its group's
+const long k_display_group_column = 0x10012;          // the column the panes pick their display group by
+
+static bool port_button_layouts(const s_datasource_definition *definition)
+{
+    return definition && *(const int *)definition->header == k_button_layout_datasource_name &&
+           definition->elements.count() == button_preset_classic;
+}
+
+static bool port_classic_element(const s_datasource_definition *definition, long element_handle)
+{
+    return element_handle == button_preset_classic && port_button_layouts(definition);
+}
+#endif
+
 #include "interface/c_gui_data_array_test.h"
 
 static __forceinline long data_previous_index(s_data_array *data, long index)
@@ -292,6 +315,10 @@ long c_gui_tag_datasource::get_current_item_count_internal()
     const s_datasource_definition *definition = get_definition();
     if (definition)
         result = definition->elements.count();
+#if !defined(_XBOX) || defined(__clang__)
+    if (port_button_layouts(definition))
+        result++; // CLASSIC
+#endif
     return result;
 }
 // @address 0x4a11d0 ?get_column_names@c_gui_tag_datasource@@UAAXQAJPAJ@Z
@@ -357,6 +384,14 @@ bool c_gui_tag_datasource::get_element(long element_handle, void *element, long 
 // @address 0x4a14b0 ?get_integer_value@c_gui_tag_datasource@@UAA_NJJPAJ@Z
 bool c_gui_tag_datasource::get_integer_value(long element_handle, long value_name, long *value)
 {
+#if !defined(_XBOX) || defined(__clang__)
+    if (port_classic_element(get_definition(), element_handle)) {
+        if (value_name != _string_id_value)
+            return false;
+        *value = button_preset_classic;
+        return true;
+    }
+#endif
     bool result = false;
     s_datasource_block element;
     if (get_element(element_handle, &element, sizeof(element)))
@@ -397,6 +432,19 @@ bool c_gui_tag_datasource::get_text_value(long element_handle, long value_name, 
 // @address 0x4a15d8 ?get_string_id_value@c_gui_tag_datasource@@UAA_NJJPAJ@Z
 bool c_gui_tag_datasource::get_string_id_value(long element_handle, long value_name, long *value)
 {
+#if !defined(_XBOX) || defined(__clang__)
+    if (port_classic_element(get_definition(), element_handle)) {
+        if (value_name == _string_id_name)
+            *value = k_port_string_id_button_layout_classic;
+        else if (value_name == _string_id_description)
+            *value = k_port_string_id_button_layout_classic_description;
+        else if (value_name == k_display_group_column)
+            *value = k_button_layout_standard; // the Default layout's labels, CLASSIC's three changed
+        else
+            return false;
+        return true;
+    }
+#endif
     bool result = false;
     s_datasource_block element;
     if (get_element(element_handle, &element, sizeof(element)))
