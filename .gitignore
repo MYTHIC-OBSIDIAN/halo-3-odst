@@ -28,3 +28,4 @@ __pycache__/
 # tools/check full-image PASS stamps written next to the checked file (src/X.cpp=src/X.cpp cleanup runs)
 *.solved
 *.solved.sha256
+/build-pc

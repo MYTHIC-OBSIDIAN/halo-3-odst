@@ -1,12 +1,14 @@
-// Halo 3: ODST Native PC Port - Windows GUI Launcher & First-Run Setup (Halo3ODST.exe)
+// Halo 3: ODST - Windows GUI Launcher & First-Run Setup (Halo3ODST.exe)
 //
 // Zero-dependency Win32 GUI (/subsystem:windows, x86_64):
 //   - Zero black console window when double-clicked or launched from Start Menu / Desktop
 //   - Dark Halo 3: ODST setup window with drag-and-drop, native ISO/folder pickers,
 //     and live progress bar reading `PROGRESS <pct> <msg>` from xiso.exe and shaderpack.exe
-//   - Stores ODST game data in %LOCALAPPDATA%\halo3-odst and config in %APPDATA%\halo3-odst\halo3_odst.ini
+//   - Stores all user game data, profiles and config (halo3_odst.ini) in a "data" folder beside Halo3ODST.exe
+//     (ODST_DATA, ODST_PROFILES and ODST_CONFIG for the game)
 //   - Hold Shift while launching (or pass --setup) to open Setup / Maintenance anytime
-//   - Full CLI compatibility (--iso, --disc, --res, --scale, --fps, --raw-mouse, --lan, --live, etc.)
+//   - Profile select (gamertag dropdown), Play Halo 3: ODST once set up; System Link and splitscreen only
+//   - Full CLI compatibility (--iso, --disc, --res, --scale, --fps, --raw-mouse, --lan, etc.)
 
 #define UNICODE
 #define _UNICODE
@@ -23,8 +25,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include <math.h>
+#include <mfplay.h>
 
 #include "../sdk/kernel/storage.h"
+#include "../probe/extra/controller_glyph_icons.h" // HD Text's Xbox 360 button icons
 
 #define IDI_ODST 101
 
@@ -39,14 +44,13 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #define IDC_BTN_CANCEL    1006
 #define IDC_EDIT_PROFILE  1008
 #define IDC_BTN_PROF_MENU 1009
-#define IDC_BTN_VERSION   1010
+#define IDC_BTN_IMPORT    1013
+#define IDC_BTN_IMPORT_MAPS 1020 // Import 360 Content
 #define IDM_PROF_BASE     2000
-#define IDM_VER_LATEST    2200
-#define IDM_VER_BASE      2201
-#define VERSION_LIST_MAX  20
 
 #define WM_APP_PROGRESS (WM_APP + 1)
 #define WM_APP_DONE     (WM_APP + 2)
+#define WM_APP_MUSIC_END (WM_APP + 3) // the launcher's music ended: again from the top
 
 #include "../shaders/shader_pack.h"
 #include "../shaders/xenos_spirv_abi.h"
@@ -54,15 +58,37 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #define PATH_CAP 2048
 #define CMD_CAP 12288
 #define GAMERTAG_MAX 15
-#define PROFILE_LIST_MAX 64
+#define PROFILE_LIST_MAX 32
 
-#include "launcher_theme.h"
+// The launcher's dark color palette
+#define COL_BG          RGB(13, 21, 32)
+#define COL_CARD        RGB(20, 33, 48)
+#define COL_CARD_BORDER RGB(38, 61, 87)
+#define COL_ACCENT      RGB(56, 152, 216)
+#define COL_ACCENT_HI   RGB(82, 174, 236)
+#define COL_ACCENT_DN   RGB(36, 118, 176)
+#define COL_BTN         RGB(28, 45, 66)
+#define COL_BTN_HI      RGB(38, 60, 88)
+#define COL_BTN_DN      RGB(20, 34, 52)
+#define COL_AMBER_BTN   RGB(54, 36, 18)
+#define COL_AMBER_HI    RGB(77, 51, 24)
+#define COL_AMBER_DN    RGB(38, 25, 12)
+#define COL_AMBER_BD    RGB(216, 133, 28)
+#define COL_AMBER_BD_HI RGB(255, 174, 61)
+#define COL_AMBER_TEXT  RGB(255, 226, 176)
+#define COL_BTN_DIS     RGB(22, 31, 43)
+#define COL_TEXT        RGB(234, 244, 255)
+#define COL_TEXT_DIM    RGB(142, 170, 196)
+#define COL_TEXT_DIS    RGB(86, 106, 128)
+#define COL_BAR_BG      RGB(10, 17, 26)
+#define COL_ERR         RGB(255, 112, 112)
+#define COL_OK          RGB(94, 227, 158)
 
 typedef struct {
     wchar_t here_dir[PATH_CAP];
     wchar_t bin_dir[PATH_CAP];
     wchar_t data_dir[PATH_CAP];
-    wchar_t profiles_dir[PATH_CAP];
+    wchar_t profiles_dir[PATH_CAP]; // data\profiles (ODST_PROFILES for the game)
     wchar_t iso_path[PATH_CAP];
     wchar_t disc_path[PATH_CAP];
     wchar_t saved_disc_path[PATH_CAP];
@@ -74,37 +100,27 @@ typedef struct {
     int     profile_count;
     int     profile_from_cli;
     int     skip_launcher;
-    int     original_shaders;
-    int     original_shaders_from_cli;
     int     custom_shader_pack;
     int     portable_mode;
-    int     data_scoped;
     int     reextract;
     int     rebuild_shaders;
     int     force_setup;
     int     headless;
-    int     do_update; // 0 = auto, 1 = force, -1 = no
     int     jobs;
 } LauncherConfig;
 
 typedef struct {
     HWND     hwnd;
     HFONT    font_title;
-    HFONT    font_stage;
-    HFONT    font_action;
+    HFONT    font_sub;
     HFONT    font_body;
-    HFONT    font_section;
+    HFONT    font_bold;
     HFONT    font_small;
+    HFONT    font_key;   // keycap legends (halo3_body.otf, as the game's keycaps)
     HICON    icon_big;
     HICON    icon_small;
     HBRUSH   brush_input;
     UINT     dpi;
-    HDC      art_dc, back_dc;
-    HBITMAP  art_bitmap, back_bitmap;
-    int      buffer_w, buffer_h;
-    UINT     buffer_dpi;
-    wchar_t  version_tag[192];
-    int      progress_pending;
 
     HWND     btn_iso;
     HWND     btn_folder;
@@ -114,30 +130,19 @@ typedef struct {
     HWND     btn_cancel;
     HWND     edit_profile;
     HWND     btn_prof_menu;
-    HWND     btn_version;
+    int      closing;       // the window going
+    HWND     btn_import;
+    HWND     btn_import_maps;
     HWND     hover_btn;
-
-    int      can_switch_version;
-    wchar_t  ver_tags[VERSION_LIST_MAX][64];
-    int      ver_count;
-    int      ver_loading;
-    int      ver_done;
-    wchar_t  ver_pinned[64];
-    wchar_t  ver_switch_target[64];
-    int      ver_switch_relaunch;
 
     int      busy;
     int      publishing;
-    int      original_compile_job;
     int      ready_to_play;
-    int      prewarming;
-    HANDLE   prewarm_progress;
-    int      prewarm_finished, prewarm_visible;
+    int      prewarming;    // Play's shader prewarm running (busy)
     int      launch_after_ui;
     int      has_error;
     int      progress_pct;
     int      chk_hover;
-    int      orig_chk_hover;
     wchar_t  stage_text[256];
     wchar_t  detail_text[512];
     wchar_t  profile_err[128];
@@ -150,16 +155,16 @@ typedef struct {
 
 static LauncherConfig g_cfg;
 static UiState        g_ui;
-static int            prepare_only, direct_play;
 
-static void launcher_error(const wchar_t *msg, const wchar_t *title) {
-    if (prepare_only || direct_play || g_cfg.headless) {
-        fwprintf(stderr, L"%ls: %ls\n", title, msg);
-        fflush(stderr);
-    } else {
-        MessageBoxW(NULL, msg, title, MB_ICONERROR);
-    }
-}
+// ---- the Guide's look and a controller's navigation (the in-game Guide's, port/probe/extra/guide_ingame_ui.cpp) ----
+// The selection is a row of the profile card (the gamertag, Skip account menu) or a button of the bottom row; the
+// D-pad, the left stick and the arrow keys move it, A / Enter / Space choose, B / Escape close, left / right step the
+// gamertag row's profiles, Start plays. Hovering selects, as the Guide's.
+enum { NAV_GAMERTAG, NAV_SKIP, NAV_BUTTONS, NAV_ROWS };
+static int   g_nav = NAV_BUTTONS;  // the selected row
+static HWND  g_nav_button;         // ... and button, NAV_BUTTONS
+static DWORD g_nav_since;          // when it took the selection (the pulse starts at its peak)
+static int   g_nav_pad;            // a controller was the last input: its prompts show, else the keys'
 
 static int s_px(int v) {
     return MulDiv(v, (int)(g_ui.dpi ? g_ui.dpi : 96), 96);
@@ -410,6 +415,12 @@ static int validate_odst_iso(const wchar_t *iso_path, wchar_t *reason, size_t re
     return 1;
 }
 
+static uint64_t gamertag_xuid(const char *tag) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (const char *p = tag; *p; ++p) h = (h ^ (unsigned char)*p) * 0x100000001b3ull;
+    return 0xE000000000000000ull | (h & 0x0000ffffffffffffull) | 2ull;
+}
+
 static int gamertag_ieq(const char *a, const char *b) {
     while (*a && *b) {
         char ca = (*a >= 'A' && *a <= 'Z') ? (char)(*a + 32) : *a;
@@ -445,6 +456,29 @@ static void add_profile_unique(const char *tag) {
     g_cfg.profile_count++;
 }
 
+// The game's created profiles (data\\profiles\\catalog.txt, the mirror port/sdk/xam/profiles.c keeps of them) into the
+// gamertag list: read at start and again whenever the window is activated.
+static void add_catalog_profiles(void) {
+    wchar_t cat_path[PATH_CAP];
+    join_path(cat_path, PATH_CAP, g_cfg.profiles_dir, L"catalog.txt");
+    FILE *cf = _wfopen(cat_path, L"rb");
+    if (cf) {
+        char line[128];
+        if (fgets(line, sizeof(line), cf) && strncmp(line, "H3PROFILES 1", 12) == 0) {
+            while (fgets(line, sizeof(line), cf) && g_cfg.profile_count < PROFILE_LIST_MAX) {
+                trim_ascii(line);
+                if (strlen(line) >= 18 && line[16] == ' ') {
+                    const char *gt = line + 17;
+                    if (gamertag_valid(gt)) {
+                        add_profile_unique(gt);
+                    }
+                }
+            }
+        }
+        fclose(cf);
+    }
+}
+
 static void load_launcher_prefs(void) {
     g_cfg.profile_count = 0;
     char saved_profile[GAMERTAG_MAX + 1] = {0};
@@ -462,9 +496,6 @@ static void load_launcher_prefs(void) {
                 trim_ascii(saved_profile);
             } else if (strncmp(line, "skip_launcher=", 14) == 0) {
                 g_cfg.skip_launcher = (atoi(line + 14) != 0);
-            } else if (strncmp(line, "original_shaders=", 17) == 0) {
-                if (!g_cfg.original_shaders_from_cli)
-                    g_cfg.original_shaders = (atoi(line + 17) != 0);
             } else if (strncmp(line, "disc_path=", 10) == 0) {
                 wchar_t path[PATH_CAP];
                 if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, line + 10, -1, path, PATH_CAP))
@@ -472,27 +503,6 @@ static void load_launcher_prefs(void) {
             }
         }
         fclose(f);
-    }
-
-    wchar_t cat_path[PATH_CAP];
-    join_path(cat_path, PATH_CAP, g_cfg.profiles_dir, L"catalog.txt");
-    char catalog_tmp[PROFILE_LIST_MAX][GAMERTAG_MAX + 1];
-    int catalog_n = 0;
-    FILE *cf = _wfopen(cat_path, L"rb");
-    if (cf) {
-        char line[128];
-        if (fgets(line, sizeof(line), cf) && strncmp(line, "H3PROFILES 1", 12) == 0) {
-            while (fgets(line, sizeof(line), cf) && catalog_n < PROFILE_LIST_MAX) {
-                trim_ascii(line);
-                if (strlen(line) >= 18 && line[16] == ' ') {
-                    const char *gt = line + 17;
-                    if (gamertag_valid(gt)) {
-                        snprintf(catalog_tmp[catalog_n++], GAMERTAG_MAX + 1, "%s", gt);
-                    }
-                }
-            }
-        }
-        fclose(cf);
     }
 
     if (!g_cfg.profile_from_cli) {
@@ -513,48 +523,15 @@ static void load_launcher_prefs(void) {
 
     add_profile_unique(g_cfg.profile_name);
     add_profile_unique("Player 1");
-    for (int i = 0; i < catalog_n; ++i) add_profile_unique(catalog_tmp[i]);
-
-    // 4. Also pick up any Live-linked profiles in <data>\live_account.*.json
-    wchar_t live_pat[PATH_CAP];
-    join_path(live_pat, PATH_CAP, g_cfg.data_dir, L"live_account.*.json");
-    WIN32_FIND_DATAW fd;
-    HANDLE fh = FindFirstFileW(live_pat, &fd);
-    if (fh != INVALID_HANDLE_VALUE) {
-        do {
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-            wchar_t jp[PATH_CAP];
-            join_path(jp, PATH_CAP, g_cfg.data_dir, fd.cFileName);
-            FILE *jf = _wfopen(jp, L"rb");
-            if (!jf) continue;
-            char jbuf[512];
-            size_t jr = fread(jbuf, 1, sizeof(jbuf) - 1, jf);
-            fclose(jf);
-            jbuf[jr] = 0;
-            const char *k = strstr(jbuf, "\"gamertag\"");
-            if (!k) continue;
-            const char *c = strchr(k + 10, ':');
-            if (!c) continue;
-            const char *q1 = strchr(c + 1, '"');
-            if (!q1) continue;
-            const char *q2 = strchr(q1 + 1, '"');
-            if (!q2 || q2 <= q1 + 1 || (size_t)(q2 - (q1 + 1)) > GAMERTAG_MAX) continue;
-            char gt[GAMERTAG_MAX + 1];
-            memcpy(gt, q1 + 1, (size_t)(q2 - (q1 + 1)));
-            gt[q2 - (q1 + 1)] = 0;
-            if (gamertag_valid(gt)) add_profile_unique(gt);
-        } while (FindNextFileW(fh, &fd) && g_cfg.profile_count < PROFILE_LIST_MAX);
-        FindClose(fh);
-    }
+    add_catalog_profiles();
 }
 
 static int write_launcher_prefs(const wchar_t *path, const wchar_t *disc) {
     FILE *f = _wfopen(path, L"wb");
     if (!f) return 0;
-    int ok = fprintf(f, "profile=%s\nskip_launcher=%d\noriginal_shaders=%d\n",
+    int ok = fprintf(f, "profile=%s\nskip_launcher=%d\n",
             g_cfg.profile_name[0] ? g_cfg.profile_name : "Player 1",
-            g_cfg.skip_launcher ? 1 : 0,
-            g_cfg.original_shaders ? 1 : 0) >= 0;
+            g_cfg.skip_launcher ? 1 : 0) >= 0;
     if (disc[0]) {
         char utf8[PATH_CAP * 4];
         ok = ok && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, disc, -1,
@@ -599,6 +576,7 @@ static int commit_selected_profile(wchar_t *err_out, size_t err_cap) {
     add_profile_unique(cleaned);
     save_launcher_prefs();
 
+    // the game makes the profile itself (ODST_STARTUP_PROFILE, port/sdk/xam/profiles.c)
     return 1;
 }
 
@@ -693,36 +671,33 @@ static void print_version(void) {
     char ver[128], abi[64], buf[512];
     WideCharToMultiByte(CP_UTF8, 0, g_cfg.local_version, -1, ver, sizeof(ver), NULL, NULL);
     WideCharToMultiByte(CP_UTF8, 0, g_cfg.shader_abi, -1, abi, sizeof(abi), NULL, NULL);
-    snprintf(buf, sizeof(buf), "Halo 3: ODST PC Port %s (Windows, shader ABI %s)\r\n",
+    snprintf(buf, sizeof(buf), "Halo 3: ODST %s (Windows, shader ABI %s)\r\n",
              ver[0] ? ver : "unknown", abi[0] ? abi : "unknown");
     write_console_or_stdout(buf);
 }
 
 static void print_help(void) {
     static const char *help =
-        "Halo 3: ODST - Native 64-bit PC Port (Windows)\r\n"
+        "Halo 3: ODST (Windows)\r\n"
         "\r\n"
         "Usage:\r\n"
         "  Halo3ODST.exe [C:\\path\\to\\Halo3ODST.iso | C:\\path\\to\\odst-disc] [options]\r\n"
         "\r\n"
         "Double-click Halo3ODST.exe for guided first-time setup (select your retail Halo 3: ODST\r\n"
-        "Disc 1 image and play). Hold Shift while launching or pass --setup to reopen Setup.\r\n"
+        "Campaign Disc 1 .iso and play). Hold Shift while launching or pass --setup to reopen Setup.\r\n"
         "\r\n"
         "Disc & Setup:\r\n"
-        "  --prepare               Prepare --disc DIR without a window, then exit\r\n"
-        "  --play                  Start the prepared game directly\r\n"
         "  --setup                 Open the Setup & Maintenance window\r\n"
         "  --iso PATH              Retail Halo 3: ODST Disc 1 image (XGD2/Redump/raw XISO)\r\n"
         "  --disc PATH             Extracted ODST Disc 1 directory\r\n"
         "  --dlc PATH              DLC map packs directory (STFS LIVE/PIRS/CON)\r\n"
-        "  --data PATH             Save/cache directory (default: %LOCALAPPDATA%\\halo3-odst)\r\n"
+        "  --data PATH             Save/cache/config directory (default: data beside Halo3ODST.exe)\r\n"
         "  --config PATH           Path to halo3_odst.ini config file\r\n"
 #ifndef ODST_RELEASE_BUILD
         "  --shader-pack PATH      Override Pack v3 shader pack path\r\n"
 #endif
         "  --reextract             Re-extract ISO even if cached disc exists\r\n"
-        "  --original-shaders      Compile and use optional Xbox 360 Shaders\r\n"
-        "  --rebuild-shaders       Re-translate optional Xbox 360 shaders\r\n"
+        "  --rebuild-shaders       Re-translate Pack v3 shaders\r\n"
         "  -j, --jobs N            Shader translation threads\r\n"
         "\r\n"
         "Graphics, Input & Multiplayer:\r\n"
@@ -753,7 +728,7 @@ static void print_help(void) {
         "  --guests 0..3           Local guest players\r\n"
         "  --coop-4p               Allow 4-player local Campaign co-op\r\n"
 #endif
-        "  --gamertag NAME         Local profile / SlopBox Live gamertag\r\n"
+        "  --gamertag NAME         Local profile gamertag\r\n"
 #ifndef ODST_RELEASE_BUILD
         "  --audio-backend NAME    Audio backend\r\n"
         "  --audio-channels 2|6    Audio channels\r\n"
@@ -767,13 +742,10 @@ static void print_help(void) {
         "  --lan-slots N           Multi-instance LAN slot count\r\n"
         "  --lan-peer IP[:PORT]    Additional LAN peer\r\n"
 #endif
-        "  --live URL              SlopBox Live server URL\r\n"
 #ifndef ODST_RELEASE_BUILD
-        "  --live-account PATH     Xbox Live account token JSON path\r\n"
         "  --map NAME              Quick-boot directly into a map\r\n"
         "  --frame-stats N         Print frame timing stats every N frames\r\n"
 #endif
-        "  --update / --no-update  Force or skip automatic update check\r\n"
         "  --version               Print bundled version and exit\r\n";
     write_console_or_stdout(help);
 }
@@ -877,17 +849,6 @@ static const wchar_t *external_disc_path(const wchar_t *disc) {
     return _wcsicmp(disc, cached) == 0 ? L"" : disc;
 }
 
-static int bundled_performance_pack(wchar_t *out, size_t cap) {
-    wchar_t p[PATH_CAP];
-    if (!join_path(p, PATH_CAP, g_cfg.bin_dir, L"odst_shaders_performance.pack")) return 0;
-    if (shader_pack_abi(p) != SHADER_PACK_VERSION) return 0;
-    if (out && cap) {
-        if (wcslen(p) >= cap) return 0;
-        wcscpy(out, p);
-    }
-    return 1;
-}
-
 static int managed_pack_current(void) {
     if (shader_pack_abi(g_cfg.shader_pack) != XE_ABI_VERSION) return 0;
     wchar_t pack_dir[PATH_CAP], sidecar[PATH_CAP], text[64];
@@ -908,7 +869,7 @@ static int check_setup_ready(wchar_t *reason_out, size_t reason_cap) {
         return 0;
     }
     if (!select_setup_disc()) {
-        if (reason_out) format_wide(reason_out, reason_cap, L"Select your retail ODST Disc 1 image or extracted disc folder.");
+        if (reason_out) format_wide(reason_out, reason_cap, L"Select your Halo 3: ODST Disc 1 image (.iso) or extracted disc folder.");
         return 0;
     }
     if (!game_path_supported(g_cfg.disc_path, sizeof("\\maps\\mainmenu.map") - 1)) {
@@ -928,25 +889,15 @@ static int check_setup_ready(wchar_t *reason_out, size_t reason_cap) {
         if (reason_out) format_wide(reason_out, reason_cap, L"Updating retail executable data...");
         return 0;
     }
-    if (!g_cfg.custom_shader_pack) {
-        if (g_cfg.original_shaders) {
-            if (g_cfg.rebuild_shaders || !managed_pack_current()) {
-                if (reason_out) format_wide(reason_out, reason_cap, L"Xbox 360 Shaders need to be compiled from your ODST disc.");
-                return 0;
-            }
-        } else if (!bundled_performance_pack(NULL, 0) && !managed_pack_current()) {
-            if (reason_out) format_wide(reason_out, reason_cap, L"Bundled shaders are missing. Select 'Xbox 360 Shaders' or reinstall.");
-            return 0;
-        }
+    if (!g_cfg.custom_shader_pack && (g_cfg.rebuild_shaders || !managed_pack_current())) {
+        if (reason_out) format_wide(reason_out, reason_cap, L"The managed Vulkan shader pack needs rebuilding.");
+        return 0;
     }
     return 1;
 }
 
 static void ui_set_status(int pct, int err, const wchar_t *stage, const wchar_t *detail) {
     EnterCriticalSection(&g_ui.lock);
-    BOOL changed = (pct >= 0 && pct != g_ui.progress_pct) || err != g_ui.has_error ||
-                   (stage && wcsncmp(g_ui.stage_text, stage, 255)) ||
-                   (detail && wcsncmp(g_ui.detail_text, detail, 511));
     if (pct >= 0) g_ui.progress_pct = pct;
     g_ui.has_error = err;
     if (stage) {
@@ -957,14 +908,9 @@ static void ui_set_status(int pct, int err, const wchar_t *stage, const wchar_t 
         wcsncpy(g_ui.detail_text, detail, 511);
         g_ui.detail_text[511] = 0;
     }
-    if (changed && g_ui.hwnd && !g_ui.progress_pending)
-        g_ui.progress_pending = PostMessageW(g_ui.hwnd, WM_APP_PROGRESS, 0, 0);
     LeaveCriticalSection(&g_ui.lock);
-    if (prepare_only && stage && !err && pct >= 0) {
-        char utf8[256] = {0};
-        WideCharToMultiByte(CP_UTF8, 0, stage, -1, utf8, sizeof(utf8), NULL, NULL);
-        printf("progress %.2g %s\n", pct / 100.0, utf8);
-        fflush(stdout);
+    if (g_ui.hwnd) {
+        PostMessageW(g_ui.hwnd, WM_APP_PROGRESS, 0, 0);
     }
 }
 
@@ -1000,9 +946,8 @@ static int build_command_line(wchar_t *out, size_t cap, const wchar_t *const arg
     return 1;
 }
 
-// Run a windowless child, parsing the setup or prewarm progress protocol.
-#include "launcher_prewarm.h"
-
+// Run a child tool with CREATE_NO_WINDOW, piping stdout/stderr to setup.log and parsing
+// `PROGRESS <0..100> <message>` lines into [pct_start .. pct_end].
 static int run_tool_with_progress(const wchar_t *const argv[], HANDLE log_file,
                                   int pct_start, int pct_end, const wchar_t *stage_label,
                                   wchar_t *last_err, size_t last_err_cap) {
@@ -1030,11 +975,8 @@ static int run_tool_with_progress(const wchar_t *const argv[], HANDLE log_file,
 
     PROCESS_INFORMATION pi;
     ZeroMemory(&pi, sizeof(pi));
-    // A detached console program still writes to the inherited pipe. This
-    // avoids starting a hidden console host just to check a warm stamp.
-    DWORD flags = stage_label ? CREATE_NO_WINDOW : DETACHED_PROCESS;
-    const wchar_t *cwd = stage_label ? g_cfg.data_dir : g_cfg.here_dir;
-    if (!CreateProcessW(argv[0], cmd, NULL, NULL, TRUE, flags, NULL, cwd, &si, &pi)) {
+    DWORD flags = CREATE_NO_WINDOW;
+    if (!CreateProcessW(argv[0], cmd, NULL, NULL, TRUE, flags, NULL, g_cfg.data_dir, &si, &pi)) {
         DWORD error = GetLastError();
         CloseHandle(read_pipe);
         CloseHandle(write_pipe);
@@ -1070,9 +1012,7 @@ static int run_tool_with_progress(const wchar_t *const argv[], HANDLE log_file,
             if (c == '\r') continue;
             if (c == '\n') {
                 line[line_len] = 0;
-                if (!stage_label) {
-                    prewarm_progress(line);
-                } else if (strncmp(line, "PROGRESS ", 9) == 0) {
+                if (strncmp(line, "PROGRESS ", 9) == 0) {
                     char *endp = NULL;
                     long p = strtol(line + 9, &endp, 10);
                     if (p < 0) p = 0;
@@ -1093,6 +1033,14 @@ static int run_tool_with_progress(const wchar_t *const argv[], HANDLE log_file,
                     } else if (strncmp(line, "[ SPA ]", 7) == 0) {
                         int mapped = pct_start + (96 * (pct_end - pct_start)) / 100;
                         ui_set_status(mapped, 0, stage_label, L"Extracting achievement data and icons...");
+                    }
+                } else if (strncmp(line, "PREWARM ", 8) == 0) { // the game's pipeline prewarm (desktop_prewarm.c)
+                    unsigned done = 0, total = 0;
+                    if (sscanf(line + 8, "%u %u", &done, &total) == 2 && total && done <= total) {
+                        wchar_t wmsg[128];
+                        format_wide(wmsg, 128, L"Preparing graphics for this device (%u / %u)...", done, total);
+                        ui_set_status(pct_start + (int)((uint64_t)done * (pct_end - pct_start) / total), 0, stage_label,
+                                      wmsg);
                     }
                 } else if (line_len > 0) {
                     wchar_t wline[512] = {0};
@@ -1141,7 +1089,6 @@ static int prepare_setup_file(SetupFile *file, const wchar_t *dir, const wchar_t
         file->tmp[0] = 0;
         return 0;
     }
-    if (prepare_only && file_exists(file->path) && !remove_setup_file(file->backup)) return 0;
     return remove_setup_file(file->tmp);
 }
 
@@ -1251,8 +1198,6 @@ finish:
     return ok;
 }
 
-#include "launcher_prepare.h"
-
 static DWORD WINAPI setup_worker_proc(LPVOID param) {
     (void)param;
     SetupFile files[5] = {0};
@@ -1287,7 +1232,7 @@ static DWORD WINAPI setup_worker_proc(LPVOID param) {
     int has_base = select_setup_disc();
     int need_extract = g_cfg.iso_path[0] != 0;
     if (has_base && !need_extract && !game_path_supported(g_cfg.disc_path, sizeof("\\maps\\mainmenu.map") - 1)) {
-        ui_set_status(0, 1, L"ODST Disc Path Error",
+        ui_set_status(0, 1, L"Halo 3: ODST Disc Path Error",
                       L"Choose a shorter disc path with characters supported by the Windows system code page.");
         goto finish;
     }
@@ -1296,25 +1241,6 @@ static DWORD WINAPI setup_worker_proc(LPVOID param) {
     if (dlc_len >= PATH_CAP) goto staging_failed;
     if (!dlc_len && !join_path(dlc_root, PATH_CAP, g_cfg.data_dir, L"dlc")) goto staging_failed;
 
-    int want_original = !g_cfg.custom_shader_pack && (g_cfg.original_shaders || !bundled_performance_pack(NULL, 0));
-    if (prepare_only) {
-        wchar_t h100[PATH_CAP];
-        if (need_extract || !has_base || !join_path(h100, PATH_CAP, g_cfg.disc_path, L"maps\\h100.map") ||
-            !file_exists(h100)) {
-            ui_set_status(0, 1, L"Invalid Halo 3: ODST Disc",
-                          L"Choose the extracted retail Halo 3: ODST Disc 1 folder with default.xex and maps\\h100.map.");
-            goto finish;
-        }
-        if (prepared_version_current() && check_setup_ready(NULL, 0)) {
-            ui_set_status(100, 0, L"Already built", NULL);
-            ok = 1;
-            goto finish;
-        }
-        wchar_t marker[PATH_CAP];
-        if (!join_path(marker, PATH_CAP, g_cfg.data_dir, L"setup.ready") || !remove_setup_file(marker))
-            goto staging_failed;
-        if (want_original && !managed_pack_current()) g_cfg.rebuild_shaders = 1;
-    }
     const wchar_t *disc = g_cfg.disc_path;
     if (need_extract) {
         if (!validate_odst_iso(g_cfg.iso_path, last_err, 512)) {
@@ -1330,12 +1256,11 @@ static DWORD WINAPI setup_worker_proc(LPVOID param) {
         if (!CreateDirectoryW(disc_tmp, NULL)) goto staging_failed;
         wcscpy(staged_disc, disc_tmp);
         disc = staged_disc;
-        const wchar_t *label = want_original ? L"Step 1 of 2 - Extracting ODST Disc 1 image"
-                                             : L"Extracting ODST Disc 1 image";
+        const wchar_t *label = L"Step 1 of 2 - Extracting Halo 3: ODST";
         ui_set_status(1, 0, label, L"Scanning Xbox 360 disc image...");
         const wchar_t *argv[] = { xiso, L"extract", L"--progress", g_cfg.iso_path, disc, NULL };
         last_err[0] = 0;
-        rc = run_tool_with_progress(argv, log_file, 0, want_original ? 55 : 92, label, last_err, 512);
+        rc = run_tool_with_progress(argv, log_file, 0, 55, label, last_err, 512);
         if (setup_cancelled()) goto cancelled;
         if (rc != 0 || !is_valid_disc_dir(disc)) {
             ui_set_status(0, 1, L"ISO Extraction Failed",
@@ -1344,12 +1269,8 @@ static DWORD WINAPI setup_worker_proc(LPVOID param) {
             goto finish;
         }
     } else if (!has_base) {
-        wchar_t folder_reason[256] = {0};
-        if (g_cfg.disc_path[0])
-            validate_odst_disc_dir(g_cfg.disc_path, g_cfg.disc_path, folder_reason, 256);
-        ui_set_status(0, 1, L"Invalid ODST Disc Folder",
-                      folder_reason[0] ? folder_reason :
-                      L"Select an extracted disc folder with default.xex, maps\\mainmenu.map, and maps\\h100.map.");
+        ui_set_status(0, 1, L"Invalid Halo 3: ODST Disc",
+                      L"Select an extracted Halo 3: ODST Disc 1 folder with default.xex, maps\\mainmenu.map and maps\\h100.map.");
         goto finish;
     }
 
@@ -1369,21 +1290,20 @@ static DWORD WINAPI setup_worker_proc(LPVOID param) {
             goto staging_failed;
         pe = output->tmp;
         const wchar_t *label = L"Unpacking default.xex";
-        int unpack_start = need_extract ? (want_original ? 56 : 93) : 2;
-        ui_set_status(unpack_start, 0, label, L"Preparing the retail executable...");
+        int unpack_start = need_extract ? 56 : 2;
+        ui_set_status(unpack_start, 0, label, L"Preparing the Halo 3: ODST executable...");
         const wchar_t *argv[] = { xex2pe, xex, pe, NULL };
         last_err[0] = 0;
-        rc = run_tool_with_progress(argv, log_file, unpack_start, want_original ? unpack_start + 2 : 99, label, last_err, 512);
+        rc = run_tool_with_progress(argv, log_file, unpack_start, unpack_start + 2, label, last_err, 512);
         if (setup_cancelled()) goto cancelled;
         if (rc != 0 || !valid_pe(pe)) {
             ui_set_status(0, 1, L"XEX Unpack Failed",
-                          rc != 0 && last_err[0] ? last_err : L"Failed to unpack a valid retail executable. See setup.log for details.");
+                          rc != 0 && last_err[0] ? last_err : L"Failed to unpack a valid Halo 3: ODST executable. See setup.log for details.");
             goto finish;
         }
     }
 
-    int compiled_original = 0;
-    if (want_original && (need_pe || g_cfg.rebuild_shaders || !managed_pack_current())) {
+    if (!g_cfg.custom_shader_pack && (need_pe || g_cfg.rebuild_shaders || !managed_pack_current())) {
         wchar_t pack_dir[PATH_CAP], maps[PATH_CAP], shaderpack[PATH_CAP], jobs[32], abi[8];
         parent_dir(g_cfg.shader_pack, pack_dir, PATH_CAP);
         ensure_dir_recursive(pack_dir);
@@ -1413,8 +1333,7 @@ static DWORD WINAPI setup_worker_proc(LPVOID param) {
         if (setup_cancelled()) goto cancelled;
         if (rc != 0 || shader_pack_abi(output->tmp) != XE_ABI_VERSION) {
             ui_set_status(0, 1, L"Shader Compilation Failed",
-                          !g_ui.hwnd && rc != 0 && last_err[0] ? last_err :
-                          L"Could not build the Original shader pack. See setup.log for details.");
+                          rc != 0 && last_err[0] ? last_err : L"The helper did not produce a valid ABI 5 shader pack. See setup.log for details.");
             goto finish;
         }
         if (g_cfg.shader_abi[0]) {
@@ -1423,19 +1342,12 @@ static DWORD WINAPI setup_worker_proc(LPVOID param) {
                 !write_small_text_file(stamp->tmp, g_cfg.shader_abi))
                 goto staging_failed;
         }
-        compiled_original = 1;
     }
 
     if (disc_changed) {
         SetupFile *prefs = &files[count++];
         if (!prepare_setup_file(prefs, g_cfg.data_dir, L"launcher.ini") ||
             !write_launcher_prefs(prefs->tmp, external))
-            goto staging_failed;
-    }
-    if (prepare_only) {
-        SetupFile *marker = &files[count++];
-        if (!prepare_setup_file(marker, g_cfg.data_dir, L"setup.ready") ||
-            !write_small_text_file(marker->tmp, SETUP_VERSION))
             goto staging_failed;
     }
     if (!publish_setup(files, count, cached_disc, staged_disc, disc_backup)) goto staging_failed;
@@ -1451,9 +1363,7 @@ static DWORD WINAPI setup_worker_proc(LPVOID param) {
     }
     if (disc_changed) wcscpy(g_cfg.saved_disc_path, external);
     g_cfg.rebuild_shaders = 0;
-    ui_set_status(prepare_only ? 100 : 0, 0, L"Ready to play",
-                  (compiled_original || g_cfg.original_shaders) ? L"Retail disc and Xbox 360 Shaders ready." :
-                  L"Retail disc ready.");
+    ui_set_status(0, 0, L"Ready to Play", L"");
     ok = 1;
     goto finish;
 
@@ -1464,11 +1374,7 @@ staging_failed:
         goto finish;
     }
 cancelled:
-    if (g_ui.original_compile_job) {
-        ui_set_status(0, 0, L"Ready to play", L"Xbox 360 Shaders compile cancelled.");
-    } else {
-        ui_set_status(0, 0, L"Setup cancelled.", L"Select your ODST Disc 1 image or disc folder to try again.");
-    }
+    ui_set_status(0, 0, L"Setup cancelled.", L"Select your Halo 3: ODST disc image or disc folder to try again.");
 
 finish:
     for (size_t i = 0; i < count; ++i) {
@@ -1476,105 +1382,92 @@ finish:
     }
     if (pack_manifest[0]) remove_setup_file(pack_manifest);
     if (staged_disc[0]) remove_disc_tree(staged_disc, 32);
-    if ((g_cfg.headless || prepare_only) && !ok) fwprintf(stderr, L"%ls: %ls\n", g_ui.stage_text, g_ui.detail_text);
+    if (g_cfg.headless && !ok) fwprintf(stderr, L"%ls: %ls\n", g_ui.stage_text, g_ui.detail_text);
     if (log_file != INVALID_HANDLE_VALUE) CloseHandle(log_file);
     if (lock != INVALID_HANDLE_VALUE) CloseHandle(lock);
     if (g_ui.hwnd) PostMessageW(g_ui.hwnd, WM_APP_DONE, (WPARAM)ok, 0);
     return ok ? 0 : 1;
 }
 
-static RECT scaled_rect(UiRect r) {
-    RECT rect = {s_px(r.x), s_px(r.y), s_px(r.x + r.w), s_px(r.y + r.h)};
-    return rect;
-}
+static void nav_validate(void);
 
-static void set_control_text(HWND control, const wchar_t *label) {
-    wchar_t current[128];
-    GetWindowTextW(control, current, 128);
-    if (wcscmp(current, label) != 0) SetWindowTextW(control, label);
-}
-
-static void place_control(HWND control, UiRect r, const wchar_t *label, BOOL visible, BOOL enabled) {
-    if (!control) return;
-    DWORD style = (DWORD)GetWindowLongPtrW(control, GWL_STYLE);
-    if (visible) {
-        RECT old, next = scaled_rect(r);
-        GetWindowRect(control, &old);
-        MapWindowPoints(NULL, g_ui.hwnd, (POINT *)&old, 2);
-        if (!EqualRect(&old, &next))
-            SetWindowPos(control, NULL, next.left, next.top, next.right - next.left, next.bottom - next.top,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
-        if (label) set_control_text(control, label);
-        if (!!IsWindowEnabled(control) != !!enabled) EnableWindow(control, enabled);
-    }
-    if (!!(style & WS_VISIBLE) != !!visible) ShowWindow(control, visible ? SW_SHOWNA : SW_HIDE);
-}
-
-// Called on layout/worker transitions only. Progress messages never touch child windows.
-static void update_button_states(void) {
-    BOOL idle = !g_ui.busy, ready = idle && g_ui.ready_to_play;
-    BOOL rebuild = idle && g_cfg.original_shaders && !g_cfg.custom_shader_pack && !g_cfg.iso_path[0] && is_valid_disc_dir(g_cfg.disc_path);
-    place_control(g_ui.btn_play, ui_primary, NULL, ready, TRUE);
-    place_control(g_ui.btn_iso, ready ? ui_change_iso : ui_primary,
-                  ready ? L"Change disc ISO" : L"Select ODST Disc 1 ISO", idle, TRUE);
-    place_control(g_ui.btn_folder, ready ? ui_change_folder : ui_folder,
-                  ready ? L"Choose folder" : L"Choose extracted folder", idle, TRUE);
-    place_control(g_ui.btn_rebuild, ui_rebuild, NULL, TRUE, rebuild);
-    place_control(g_ui.btn_data, ui_data, NULL, TRUE, TRUE);
-    place_control(g_ui.btn_cancel, ui_close, idle ? L"Close" : L"Cancel", TRUE, TRUE);
-    place_control(g_ui.edit_profile, (UiRect){UI_INP_X + 10, UI_INP_Y + 8, UI_INP_W - 20, 21},
-                  NULL, idle, TRUE);
-    place_control(g_ui.btn_prof_menu, (UiRect){UI_DRP_X, UI_DRP_Y, UI_DRP_W, UI_DRP_H},
-                  NULL, TRUE, idle && g_cfg.profile_count > 1);
-    if (g_ui.btn_version) {
-        int vw = g_ui.ver_pinned[0] ? 164 : 112;
-        place_control(g_ui.btn_version, (UiRect){776 - vw, 32, vw, 28},
-                      g_ui.version_tag, g_ui.can_switch_version, idle);
-    }
-    InvalidateRect(g_ui.hwnd, NULL, FALSE);
-}
-
-static void set_graphics_environment(void) {
-    if (g_cfg.data_scoped) SetEnvironmentVariableW(L"ODST_DATA", g_cfg.data_dir);
-    SetEnvironmentVariableW(L"ODST_DISC", g_cfg.disc_path);
-    if (g_cfg.custom_shader_pack) {
-        SetEnvironmentVariableW(L"ODST_SHADER_PACK", g_cfg.shader_pack);
-    } else if (!g_cfg.original_shaders) {
-        wchar_t perf[PATH_CAP];
-        if (bundled_performance_pack(perf, PATH_CAP))
-            SetEnvironmentVariableW(L"ODST_SHADER_PACK", perf);
-        else
-            SetEnvironmentVariableW(L"ODST_SHADER_PACK", NULL);
-    } else {
-        SetEnvironmentVariableW(L"ODST_SHADER_PACK", NULL);
-    }
-    wchar_t tmp[64];
-    if (!GetEnvironmentVariableW(L"ODST_VULKAN", tmp, 64))
-        SetEnvironmentVariableW(L"ODST_VULKAN", L"1");
-}
-
-static DWORD WINAPI prewarm_worker(LPVOID unused) {
-    (void)unused;
-    wchar_t exe[PATH_CAP], error[128];
-    const wchar_t *argv[] = {exe, NULL};
-    if (join_path(exe, PATH_CAP, g_cfg.bin_dir, L"halo3-odst.exe"))
-        run_tool_with_progress(argv, NULL, 0, 100, NULL, error, 128);
+// The profile fields' vertical offset: with nothing to report (Ready to Play, no detail), the status lines are left out
+// and the fields and the checkbox sit in the middle of the card (rows card.top+78 .. +160 of its 402); otherwise they
+// keep their place under the status lines. 0 or s_px(82).
+static int profile_dy(void) {
+    int centred;
     EnterCriticalSection(&g_ui.lock);
-    g_ui.prewarm_finished = 1;
-    if (g_ui.hwnd) PostMessageW(g_ui.hwnd, WM_APP_DONE, 0, 0);
+    centred = !g_ui.busy && !g_ui.has_error && g_ui.progress_pct == 0 && g_ui.detail_text[0] == 0 &&
+              wcscmp(g_ui.stage_text, L"Ready to Play") == 0;
     LeaveCriticalSection(&g_ui.lock);
-    return 0;
+    return centred ? s_px(82) : 0;
 }
 
-static void start_prewarm(void) {
-    set_graphics_environment();
-    g_ui.prewarming = g_ui.busy = 1;
-    g_ui.publishing = 0;
-    InterlockedExchange(&g_ui.cancel_requested, 0);
-    g_ui.prewarm_progress = CreateEventW(NULL, TRUE, FALSE, NULL);
-    if (SetEnvironmentVariableW(L"ODST_PREWARM_ONLY", L"1"))
-        g_ui.worker_thread = CreateThread(NULL, 0, prewarm_worker, NULL, 0, NULL);
-    if (g_ui.hwnd && !g_ui.worker_thread) PostMessageW(g_ui.hwnd, WM_APP_DONE, 0, 0);
+// The profile fields at profile_dy (the gamertag box, its button and the dropdowns, created at dy 0)
+static void layout_profile_controls(void) {
+    if (!g_ui.hwnd) return;
+    const int dy = profile_dy(), cx = s_px(28) + s_px(20);
+    if (g_ui.edit_profile) MoveWindow(g_ui.edit_profile, cx + s_px(112), s_px(180) + dy, s_px(228), s_px(22), TRUE);
+    if (g_ui.btn_prof_menu) MoveWindow(g_ui.btn_prof_menu, cx + s_px(352), s_px(172) + dy, s_px(34), s_px(34), TRUE);
+}
+
+static void update_button_states(void) {
+    if (!g_ui.hwnd) return;
+    BOOL idle = !g_ui.busy;
+    BOOL ready_idle = g_ui.ready_to_play && idle;
+
+    // Set up: Play Halo 3: ODST and Import 360 Content. Not yet (first run, or Setup reopened): ODST Disc and Disc
+    // Folder... Busy: Cancel at the right (there is no Close button: Esc, B or the title bar's close).
+    int pad = s_px(28), bw = s_px(142), bh = s_px(36), gap = s_px(12), y1 = s_px(508);
+    int c0 = pad;
+    int c3 = pad + (bw + gap) * 3;
+    // the disc buttons only until ODST is set up; the buttons shown fill the row from the left
+    const BOOL show_disc = !g_ui.ready_to_play;
+    int next_x = g_ui.ready_to_play ? c0 + (bw + gap) : c0;
+    const int disc_x = next_x;
+    if (show_disc) next_x += bw + gap;
+    const int folder_x = next_x;
+    // Import 360 Content once ODST is set up
+    const int import_maps_x = next_x;
+    const BOOL show_import_maps = g_ui.ready_to_play && import_maps_x <= c3;
+
+    if (g_ui.btn_play) {
+        MoveWindow(g_ui.btn_play, c0, y1, bw, bh, TRUE);
+        ShowWindow(g_ui.btn_play, ready_idle ? SW_SHOW : SW_HIDE);
+        EnableWindow(g_ui.btn_play, ready_idle);
+    }
+    if (g_ui.btn_iso) {
+        MoveWindow(g_ui.btn_iso, disc_x, y1, bw, bh, TRUE);
+        ShowWindow(g_ui.btn_iso, show_disc ? SW_SHOW : SW_HIDE);
+        EnableWindow(g_ui.btn_iso, idle && show_disc);
+        InvalidateRect(g_ui.btn_iso, NULL, FALSE);
+    }
+    if (g_ui.btn_folder) {
+        MoveWindow(g_ui.btn_folder, folder_x < c3 ? folder_x : c3, y1, bw, bh, TRUE);
+        ShowWindow(g_ui.btn_folder, g_ui.ready_to_play ? SW_HIDE : SW_SHOW);
+        EnableWindow(g_ui.btn_folder, idle && !g_ui.ready_to_play);
+        InvalidateRect(g_ui.btn_folder, NULL, FALSE);
+    }
+    if (g_ui.btn_cancel) {
+        MoveWindow(g_ui.btn_cancel, c3, y1, bw, bh, TRUE);
+        ShowWindow(g_ui.btn_cancel, g_ui.busy ? SW_SHOW : SW_HIDE);
+        EnableWindow(g_ui.btn_cancel, g_ui.busy);
+    }
+    if (g_ui.edit_profile) ShowWindow(g_ui.edit_profile, idle ? SW_SHOW : SW_HIDE);
+    layout_profile_controls();
+    if (g_ui.btn_import_maps) {
+        MoveWindow(g_ui.btn_import_maps, import_maps_x, y1, bw, bh, TRUE);
+        ShowWindow(g_ui.btn_import_maps, show_import_maps ? SW_SHOW : SW_HIDE);
+        EnableWindow(g_ui.btn_import_maps, idle && show_import_maps);
+        InvalidateRect(g_ui.btn_import_maps, NULL, FALSE);
+    }
+    if (g_ui.btn_prof_menu) {
+        ShowWindow(g_ui.btn_prof_menu, idle ? SW_SHOW : SW_HIDE);
+        EnableWindow(g_ui.btn_prof_menu, idle && g_cfg.profile_count > 1);
+    }
+    SetWindowTextW(g_ui.btn_cancel, L"Cancel");
+    nav_validate();
+    InvalidateRect(g_ui.hwnd, NULL, FALSE);
 }
 
 static void start_setup_worker(void) {
@@ -1589,7 +1482,7 @@ static void start_setup_worker(void) {
     g_ui.worker_thread = CreateThread(NULL, 0, setup_worker_proc, NULL, 0, NULL);
     if (!g_ui.worker_thread) {
         g_ui.busy = 0;
-        ui_set_status(0, 1, L"Setup Could Not Start", L"Try selecting your ODST media again.");
+        ui_set_status(0, 1, L"Setup Could Not Start", L"Try selecting your Halo 3: ODST disc again.");
         update_button_states();
     }
 }
@@ -1603,34 +1496,91 @@ static void pick_iso_file(HWND hwnd) {
     ofn.lpstrFilter = L"Xbox 360 ISO Images (*.iso)\0*.iso\0All Files (*.*)\0*.*\0";
     ofn.lpstrFile = path;
     ofn.nMaxFile = PATH_CAP;
-    ofn.lpstrTitle = L"Select your retail Halo 3: ODST Disc 1 ISO";
+    ofn.lpstrTitle = L"Select your Halo 3: ODST Campaign Disc 1 image (.iso)";
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
     if (GetOpenFileNameW(&ofn)) {
-        wchar_t reason[256] = {0};
-        if (validate_odst_iso(path, reason, 256)) {
-            wcsncpy(g_cfg.iso_path, path, PATH_CAP - 1);
-            g_cfg.disc_path[0] = 0;
-            g_cfg.reextract = 1;
-            start_setup_worker();
-        } else {
-            ui_set_status(0, 1, L"Invalid ODST Disc Image", reason);
+        wchar_t reason[256];
+        if (!validate_odst_iso(path, reason, 256)) {
+            ui_set_status(0, 1, L"Not a Halo 3: ODST Disc Image", reason);
+            update_button_states();
+            return;
         }
+        wcsncpy(g_cfg.iso_path, path, PATH_CAP - 1);
+        g_cfg.disc_path[0] = 0;
+        g_cfg.reextract = 1;
+        start_setup_worker();
     }
+}
+
+// The 360 screenshot importer (port/tools/import-variants/import_variants.c, built into the launcher)
+int import_variants_embedded(const char *folder, const char *data_folder, unsigned long long owner,
+                             const char *builtin_folder, const char **report_text);
+
+// Import 360 Content: asks for a folder, finds the Xbox 360 Halo 3: ODST screenshots in it (saved-game packages
+// copied off a console, or the files taken out of them), converts each to this build's byte order and saves it as the
+// game saves its own, among the signed-in profile's (the gamertag shown): data\content\<its XUID>\4D530877\00000001.
+// Films and clips are listed as left out (one recorded on an Xbox 360 cannot play on PC).
+static void import_maps_and_modes(HWND hwnd) {
+    wchar_t err[128] = {0};
+    if (!commit_selected_profile(err, sizeof(err) / sizeof(err[0]))) {
+        wchar_t text[256];
+        format_wide(text, 256, L"Choose a gamertag first: %ls.", err);
+        MessageBoxW(hwnd, text, L"Import 360 Content", MB_ICONERROR | MB_OK);
+        return;
+    }
+    // the profile the game signs in as (port/sdk/xam/profiles.c): Player 1 the offline XUID, any other gamertag its own
+    const unsigned long long owner = gamertag_ieq(g_cfg.profile_name, "Player 1") ? 0xE000000000000001ull
+                                                                                 : gamertag_xuid(g_cfg.profile_name);
+    wchar_t title[256], wname[64] = {0};
+    MultiByteToWideChar(CP_UTF8, 0, g_cfg.profile_name, -1, wname, 63);
+    format_wide(title, 256, L"Select the folder holding the Xbox 360 Halo 3: ODST screenshots to import into %ls "
+                            L"(a copied Content folder, or any folder of them)", wname);
+    BROWSEINFOW bi;
+    ZeroMemory(&bi, sizeof(bi));
+    bi.hwndOwner = hwnd;
+    bi.lpszTitle = title;
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_NONEWFOLDERBUTTON;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
+    if (!pidl) return;
+    wchar_t folder[MAX_PATH] = {0};
+    const BOOL have = SHGetPathFromIDListW(pidl, folder);
+    CoTaskMemFree(pidl);
+    char path[PATH_CAP], data[PATH_CAP];
+    BOOL lossy = FALSE, data_lossy = FALSE;
+    ensure_dir_recursive(g_cfg.data_dir);
+    if (!have || !WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, folder, -1, path, sizeof(path), NULL, &lossy) || lossy ||
+        !WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, g_cfg.data_dir, -1, data, sizeof(data), NULL, &data_lossy) ||
+        data_lossy) {
+        MessageBoxW(hwnd, L"That folder's path cannot be read. Move the folder somewhere with a plain name "
+                          L"(for example C:\\360 Content) and try again.",
+                    L"Import 360 Content", MB_ICONERROR | MB_OK);
+        return;
+    }
+    HCURSOR old_cursor = SetCursor(LoadCursorW(NULL, IDC_WAIT));
+    const char *report_text = "";
+    const int result = import_variants_embedded(path, data, owner, NULL, &report_text);
+    SetCursor(old_cursor);
+    static wchar_t wide[16384];
+    if (!MultiByteToWideChar(CP_ACP, 0, report_text, -1, wide, (int)(sizeof(wide) / sizeof(wide[0])))) wide[0] = 0;
+    MessageBoxW(hwnd, wide, L"Import 360 Content",
+                (result == 0 ? MB_ICONINFORMATION : MB_ICONWARNING) | MB_OK);
+    update_button_states();
 }
 
 static void pick_disc_folder(HWND hwnd) {
     BROWSEINFOW bi;
     ZeroMemory(&bi, sizeof(bi));
     bi.hwndOwner = hwnd;
-    bi.lpszTitle = L"Select your extracted retail ODST Disc 1 folder (containing default.xex and maps\\)";
+    bi.lpszTitle = L"Select your extracted Halo 3: ODST Campaign Disc 1 folder (containing default.xex and maps\\)";
     bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_NONEWFOLDERBUTTON;
     PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
     if (pidl) {
         wchar_t path[PATH_CAP] = {0};
         if (SHGetPathFromIDListW(pidl, path)) {
-            wchar_t reason[256] = {0};
+            wchar_t reason[256];
             if (!validate_odst_disc_dir(g_cfg.disc_path, path, reason, 256)) {
-                ui_set_status(0, 1, L"Invalid ODST Disc Folder", reason);
+                ui_set_status(0, 1, L"Not a Halo 3: ODST Disc Folder", reason);
+                update_button_states();
             } else {
                 g_cfg.iso_path[0] = 0;
                 g_cfg.reextract = 0;
@@ -1641,277 +1591,831 @@ static void pick_disc_folder(HWND hwnd) {
     }
 }
 
-static COLORREF gdi_color(uint32_t rgb) {
-    return RGB(rgb >> 16, rgb >> 8, rgb);
+
+// The Guide's colours as they show (its card, header, rules and text over the frosted backdrop)
+#define COL_G_BACK_TOP   RGB(14, 22, 36)
+#define COL_G_BACK_BOT   RGB(6, 10, 18)
+#define COL_G_HEAD_TOP   RGB(34, 54, 82)
+#define COL_G_HEAD_BOT   RGB(16, 26, 42)
+#define COL_G_CARD_TOP   RGB(20, 32, 52)
+#define COL_G_CARD_BOT   RGB(10, 16, 28)
+#define COL_G_BORDER     RGB(70, 92, 126)
+#define COL_G_RULE       RGB(78, 92, 122)
+#define COL_G_BRACKET    RGB(168, 196, 228)
+#define COL_G_PANE       RGB(22, 38, 60)
+#define COL_G_PANE_BOT   RGB(14, 24, 40)
+#define COL_G_FOOTER     RGB(5, 8, 14)
+#define COL_G_WHITE      RGB(240, 240, 240)
+#define COL_G_HILITE     RGB(209, 218, 239)
+#define COL_G_ICE        RGB(105, 140, 188)
+#define COL_G_DIM        RGB(88, 104, 132)
+#define COL_G_AMBER      RGB(227, 139, 79)
+#define COL_G_FIELD      RGB(4, 8, 16)
+
+static COLORREF mix_col(COLORREF a, COLORREF b, float t) {
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    return RGB((int)(GetRValue(a) + (GetRValue(b) - GetRValue(a)) * t + 0.5f),
+               (int)(GetGValue(a) + (GetGValue(b) - GetGValue(a)) * t + 0.5f),
+               (int)(GetBValue(a) + (GetBValue(b) - GetBValue(a)) * t + 0.5f));
 }
 
-static void draw_round_rect(HDC dc, RECT rect, int radius, uint32_t fill, uint32_t edge) {
-    HGDIOBJ brush = SelectObject(dc, GetStockObject(DC_BRUSH));
-    HGDIOBJ pen = SelectObject(dc, GetStockObject(DC_PEN));
-    SetDCBrushColor(dc, gdi_color(fill));
-    SetDCPenColor(dc, gdi_color(edge));
-    RoundRect(dc, rect.left, rect.top, rect.right, rect.bottom, s_px(2 * radius), s_px(2 * radius));
-    SelectObject(dc, pen);
-    SelectObject(dc, brush);
+static void fill_col(HDC hdc, RECT rc, COLORREF c) {
+    HBRUSH b = CreateSolidBrush(c);
+    FillRect(hdc, &rc, b);
+    DeleteObject(b);
 }
 
-static void label(HDC dc, UiRect r, HFONT font, uint32_t color, const wchar_t *str, UINT flags) {
-    RECT rect = scaled_rect(r);
-    HGDIOBJ old = SelectObject(dc, font);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, gdi_color(color));
-    DrawTextW(dc, str, -1, &rect, DT_NOPREFIX | flags);
-    SelectObject(dc, old);
-}
-
-#define LINE_TEXT (DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS)
-
-static void release_buffers(void) {
-    if (g_ui.back_dc) DeleteDC(g_ui.back_dc);
-    if (g_ui.art_dc) DeleteDC(g_ui.art_dc);
-    if (g_ui.back_bitmap) DeleteObject(g_ui.back_bitmap);
-    if (g_ui.art_bitmap) DeleteObject(g_ui.art_bitmap);
-    g_ui.back_dc = g_ui.art_dc = NULL;
-    g_ui.back_bitmap = g_ui.art_bitmap = NULL;
-}
-
-static void paint_static_labels(HDC dc) {
-    label(dc, (UiRect){25, 22, 48, 48}, g_ui.font_small, COL_TEXT, L"ODST", LINE_TEXT | DT_CENTER);
-    SetTextCharacterExtra(dc, s_px(3));
-    label(dc, (UiRect){88, 20, 280, 52}, g_ui.font_title, COL_TEXT, L"HALO 3: ODST", LINE_TEXT);
-    SetTextCharacterExtra(dc, 0);
-    if (!g_ui.can_switch_version) {
-        label(dc, (UiRect){284, 20, 492, 52}, g_ui.font_small, COL_TEXT_DIM, g_ui.version_tag, LINE_TEXT | DT_RIGHT);
+static void fill_vgrad(HDC hdc, RECT rc, COLORREF top, COLORREF bottom) {
+    const int h = rc.bottom - rc.top;
+    for (int y = 0; y < h; y += 2) {
+        RECT line = { rc.left, rc.top + y, rc.right, rc.top + (y + 2 < h ? y + 2 : h) };
+        fill_col(hdc, line, mix_col(top, bottom, h > 1 ? (float)y / (float)(h - 1) : 0.0f));
     }
-    label(dc, (UiRect){480, 101, 276, 36}, g_ui.font_section, COL_TEXT, L"Player profile", LINE_TEXT);
-    label(dc, (UiRect){480, 139, 120, 27}, g_ui.font_body, COL_TEXT_DIM, L"Gamertag", LINE_TEXT);
-    label(dc, (UiRect){600, 139, 156, 27}, g_ui.font_small, COL_TEXT_DIM, L"1–15 characters", LINE_TEXT | DT_RIGHT);
-    label(dc, (UiRect){508, UI_CHK_Y + 20, 248, 26}, g_ui.font_small, COL_TEXT_DIM, L"Hold Shift on launch to reopen.", LINE_TEXT);
-    label(dc, (UiRect){44, 380, 382, 36}, g_ui.font_section, COL_TEXT, L"Shader Cache", LINE_TEXT);
-    label(dc, (UiRect){480, 380, 276, 36}, g_ui.font_section, COL_TEXT, L"Data folder", LINE_TEXT);
-    label(dc, (UiRect){480, 408, 276, 23}, g_ui.font_small, COL_TEXT_DIM, g_cfg.data_dir,
-          DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS);
 }
 
-static BOOL ensure_buffers(HWND hwnd, HDC dc) {
-    RECT client;
-    GetClientRect(hwnd, &client);
-    if (g_ui.back_dc && client.right == g_ui.buffer_w && client.bottom == g_ui.buffer_h &&
-        g_ui.dpi == g_ui.buffer_dpi) return TRUE;
-    release_buffers();
-    if (client.right <= 0 || client.bottom <= 0) return FALSE;
-    BITMAPINFO bi = {0};
-    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-    bi.bmiHeader.biWidth = client.right;
-    bi.bmiHeader.biHeight = -client.bottom;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    bi.bmiHeader.biCompression = BI_RGB;
-    void *bits = NULL;
-    g_ui.art_bitmap = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-    g_ui.back_bitmap = CreateCompatibleBitmap(dc, client.right, client.bottom);
-    g_ui.art_dc = CreateCompatibleDC(dc);
-    g_ui.back_dc = CreateCompatibleDC(dc);
-    if (!g_ui.art_bitmap || !g_ui.back_bitmap || !g_ui.art_dc || !g_ui.back_dc) {
-        release_buffers();
-        return FALSE;
+static void fill_hgrad(HDC hdc, RECT rc, COLORREF left, COLORREF right) {
+    const int w = rc.right - rc.left;
+    for (int x = 0; x < w; x += 2) {
+        RECT col = { rc.left + x, rc.top, rc.left + (x + 2 < w ? x + 2 : w), rc.bottom };
+        fill_col(hdc, col, mix_col(left, right, w > 1 ? (float)x / (float)(w - 1) : 0.0f));
     }
-    SelectObject(g_ui.art_dc, g_ui.art_bitmap);
-    SelectObject(g_ui.back_dc, g_ui.back_bitmap);
-    g_ui.buffer_w = client.right;
-    g_ui.buffer_h = client.bottom;
-    g_ui.buffer_dpi = g_ui.dpi;
-    Surface art = {client.right, client.bottom, g_ui.dpi / 96.f, bits};
-    paint_backdrop(&art, 0);
-    paint_static_labels(g_ui.art_dc);
-    return TRUE;
 }
 
-static void copy_rect(HDC dest, HDC source, RECT r) {
-    BitBlt(dest, r.left, r.top, r.right - r.left, r.bottom - r.top, source, r.left, r.top, SRCCOPY);
+static void frame_col(HDC hdc, RECT rc, COLORREF c) {
+    HBRUSH b = CreateSolidBrush(c);
+    FrameRect(hdc, &rc, b);
+    DeleteObject(b);
 }
 
-// Paint each native button into the same off-screen DC as the parent. Its only visible
-// draw is a single blit, including the correct card gradient behind its rounded corners.
-static void draw_owner_button(const DRAWITEMSTRUCT *dis) {
-    RECT r;
-    GetWindowRect(dis->hwndItem, &r);
-    MapWindowPoints(NULL, g_ui.hwnd, (POINT *)&r, 2);
-    if (!ensure_buffers(g_ui.hwnd, dis->hDC)) return;
-    HDC dc = g_ui.back_dc;
-    copy_rect(dc, g_ui.art_dc, r);
-    BOOL disabled = (dis->itemState & ODS_DISABLED) != 0;
-    BOOL down = (dis->itemState & ODS_SELECTED) != 0;
-    BOOL hot = dis->hwndItem == g_ui.hover_btn;
-    BOOL primary = dis->CtlID == IDC_BTN_PLAY || (dis->CtlID == IDC_BTN_ISO && !g_ui.ready_to_play);
-    BOOL is_ver = dis->CtlID == IDC_BTN_VERSION;
-    uint32_t fill = disabled ? COL_BTN_DIS :
-                    primary ? (down ? COL_GOLD_DN : hot ? COL_GOLD_HI : COL_GOLD) :
-                    is_ver ? (down ? COL_BTN_DN : hot ? COL_BTN_HI : COL_BAR_BG) :
-                              (down ? COL_BTN_DN : hot ? COL_BTN_HI : COL_BTN);
-    uint32_t edge = primary ? fill : hot && !disabled ? COL_ACCENT : COL_LINE;
-    uint32_t fg = disabled ? COL_TEXT_DIS : primary ? COL_INK : (is_ver && !hot) ? COL_TEXT_DIM : COL_TEXT;
-    if ((dis->itemState & (ODS_FOCUS | ODS_NOFOCUSRECT)) == ODS_FOCUS) edge = COL_ACCENT;
-    draw_round_rect(dc, r, is_ver ? 6 : 9, fill, edge);
-    if (dis->CtlID == IDC_BTN_PROF_MENU) {
-        int x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
-        POINT tri[] = {{x-s_px(5),y-s_px(2)}, {x+s_px(5),y-s_px(2)}, {x,y+s_px(3)}};
-        HGDIOBJ brush = SelectObject(dc, GetStockObject(DC_BRUSH));
-        HGDIOBJ pen = SelectObject(dc, GetStockObject(NULL_PEN));
-        SetDCBrushColor(dc, gdi_color(fg));
-        Polygon(dc, tri, 3);
-        SelectObject(dc, pen);
-        SelectObject(dc, brush);
-    } else if (is_ver) {
-        wchar_t text[128];
-        GetWindowTextW(dis->hwndItem, text, 128);
-        RECT tr = r;
-        tr.left += s_px(10);
-        tr.right -= s_px(20);
-        HGDIOBJ old = SelectObject(dc, g_ui.font_small);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, gdi_color(fg));
-        DrawTextW(dc, text, -1, &tr, DT_NOPREFIX | DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        SelectObject(dc, old);
-        int x = r.right - s_px(12), y = (r.top + r.bottom) / 2;
-        POINT tri[] = {{x-s_px(4),y-s_px(2)}, {x+s_px(4),y-s_px(2)}, {x,y+s_px(2)}};
-        HGDIOBJ brush = SelectObject(dc, GetStockObject(DC_BRUSH));
-        HGDIOBJ pen = SelectObject(dc, GetStockObject(NULL_PEN));
-        SetDCBrushColor(dc, gdi_color(fg));
-        Polygon(dc, tri, 3);
-        SelectObject(dc, pen);
-        SelectObject(dc, brush);
+// The Guide card's corner brackets (Halo 2's), `len` along each edge
+static void draw_brackets(HDC hdc, RECT rc, int len) {
+    const int t = s_px(2) > 1 ? s_px(2) : 2, lv = len * 3 / 4;
+    RECT parts[8] = {
+        { rc.left, rc.top, rc.left + len, rc.top + t }, { rc.left, rc.top, rc.left + t, rc.top + lv },
+        { rc.right - len, rc.top, rc.right, rc.top + t }, { rc.right - t, rc.top, rc.right, rc.top + lv },
+        { rc.left, rc.bottom - t, rc.left + len, rc.bottom }, { rc.left, rc.bottom - lv, rc.left + t, rc.bottom },
+        { rc.right - len, rc.bottom - t, rc.right, rc.bottom }, { rc.right - t, rc.bottom - lv, rc.right, rc.bottom },
+    };
+    for (int i = 0; i < 8; ++i) fill_col(hdc, parts[i], COL_G_BRACKET);
+}
+
+// Halo 3's selection bar (the Guide's focus_bar): darkening to the right, brighter top and bottom rows, pulsing
+// between its peak and trough every 2 seconds from the peak as the row takes the selection
+static const struct { float at; COLORREF peak, trough; } k_bar_stops[] = {
+    { 0.00f, RGB(122, 77, 43), RGB(92, 61, 48) }, { 0.02f, RGB(122, 77, 43), RGB(92, 61, 48) },
+    { 0.23f, RGB(115, 73, 44), RGB(87, 58, 48) }, { 0.40f, RGB(112, 71, 43), RGB(85, 56, 47) },
+    { 0.56f, RGB(107, 69, 44), RGB(81, 55, 47) }, { 0.72f, RGB(98, 63, 45), RGB(74, 51, 48) },
+    { 0.85f, RGB(81, 55, 48), RGB(61, 45, 49) },  { 0.95f, RGB(67, 48, 50), RGB(52, 41, 51) },
+    { 1.00f, RGB(67, 48, 50), RGB(52, 41, 51) },
+};
+
+static float nav_pulse(void) {
+    const DWORD elapsed = GetTickCount() - g_nav_since;
+    const float phase = (float)(elapsed % 2000u) / 2000.0f;
+    return 0.5f + 0.5f * cosf(phase * 6.28318531f);
+}
+
+static void draw_focus_bar(HDC hdc, RECT rc) {
+    const float pulse = nav_pulse();
+    const int h = rc.bottom - rc.top, edge = h * 3 / 25 > 1 ? h * 3 / 25 : 1;
+    const int n = (int)(sizeof(k_bar_stops) / sizeof(k_bar_stops[0]));
+    for (int i = 0; i + 1 < n; ++i) {
+        const int x0 = rc.left + (int)((rc.right - rc.left) * k_bar_stops[i].at);
+        const int x1 = rc.left + (int)((rc.right - rc.left) * k_bar_stops[i + 1].at);
+        if (x1 <= x0) continue;
+        const COLORREF l = mix_col(k_bar_stops[i].trough, k_bar_stops[i].peak, pulse);
+        const COLORREF r = mix_col(k_bar_stops[i + 1].trough, k_bar_stops[i + 1].peak, pulse);
+        RECT top = { x0, rc.top, x1, rc.top + edge }, mid = { x0, rc.top + edge, x1, rc.bottom - edge },
+             bot = { x0, rc.bottom - edge, x1, rc.bottom };
+        fill_hgrad(hdc, top, l, r);
+        fill_hgrad(hdc, mid, mix_col(RGB(0, 0, 0), l, 0.965f), mix_col(RGB(0, 0, 0), r, 0.965f));
+        fill_hgrad(hdc, bot, l, r);
+    }
+}
+
+// A controller button's glyph as the Guide's footer shows it (a coloured disc and its letter), or a keyboard key's
+// keycap; then its label. Returns the width drawn.
+static int glyph_icon_draw(HDC hdc, int cell, int x, int y, int size);
+
+// The Xbox 360 button icons (controller_glyph_icons.h's cells): A B X Y LB RB LT RT, the D-pad's up down left right,
+// Start Back, the sticks' clicks, the sticks
+enum { GLYPH_A = 0, GLYPH_B = 1, GLYPH_Y = 3, GLYPH_LB = 4, GLYPH_RB = 5, GLYPH_DPAD_LEFT = 10, GLYPH_DPAD_RIGHT = 11 };
+
+// A keyboard key's keycap as the game draws it (port/tools/generate_keycap.py: a rim and a face, each a rounded rect with
+// a vertical gradient, and the legend in Halo 3 Body), coloured for the controller button it stands for (A green,
+// B red, X blue, Y gold, else silver), centred on cy. Returns its width.
+static void fill_round_vgrad(HDC hdc, RECT rc, int radius, COLORREF top, COLORREF bottom, float bottom_at,
+                             COLORREF edge) {
+    HRGN rgn = CreateRoundRectRgn(rc.left, rc.top, rc.right + 1, rc.bottom + 1, radius * 2, radius * 2);
+    SelectClipRgn(hdc, rgn);
+    const int h = rc.bottom - rc.top;
+    for (int y = 0; y < h; ++y) {
+        const float t = h > 1 ? (float)y / (float)(h - 1) / bottom_at : 0.0f;
+        RECT line = { rc.left, rc.top + y, rc.right, rc.top + y + 1 };
+        fill_col(hdc, line, mix_col(top, bottom, t));
+    }
+    SelectClipRgn(hdc, NULL);
+    HBRUSH br = CreateSolidBrush(edge);
+    FrameRgn(hdc, rgn, br, 1, 1);
+    DeleteObject(br);
+    DeleteObject(rgn);
+}
+
+static int draw_keycap(HDC hdc, int x, int cy, const wchar_t *key, const wchar_t *pad) {
+    // Upper lip, lower skirt, face highlight, face base, legend (generate_keycap.py's PALETTES)
+    static const COLORREF palettes[5][5] = {
+        { RGB(0xf2, 0xf6, 0xf8), RGB(0x60, 0x6e, 0x7e), RGB(0xe4, 0xe9, 0xeb), RGB(0xac, 0xb7, 0xc1), RGB(0x25, 0x35, 0x47) },
+        { RGB(0x9a, 0xcb, 0x79), RGB(0x28, 0x46, 0x26), RGB(0x44, 0x5f, 0x37), RGB(0x26, 0x3e, 0x24), RGB(0xdb, 0xf7, 0xc5) },
+        { RGB(0xf1, 0x84, 0x7b), RGB(0x61, 0x2c, 0x32), RGB(0x80, 0x40, 0x3d), RGB(0x4f, 0x25, 0x29), RGB(0xff, 0xe0, 0xd9) },
+        { RGB(0x80, 0xb6, 0xe9), RGB(0x28, 0x46, 0x64), RGB(0x39, 0x5d, 0x84), RGB(0x22, 0x3d, 0x5d), RGB(0xd5, 0xec, 0xff) },
+        { RGB(0xef, 0xc6, 0x56), RGB(0x71, 0x50, 0x1d), RGB(0x87, 0x66, 0x22), RGB(0x55, 0x3c, 0x14), RGB(0xff, 0xf1, 0xb7) },
+    };
+    int p = 0;
+    if (pad && pad[0] && !pad[1])
+        p = pad[0] == L'A' ? 1 : pad[0] == L'B' ? 2 : pad[0] == L'X' ? 3 : pad[0] == L'Y' ? 4 : 0;
+    const COLORREF *c = palettes[p];
+    const int h = s_px(24);
+    const float k = (float)h / 28.0f;
+    HGDIOBJ of = SelectObject(hdc, g_ui.font_key);
+    SIZE sz;
+    GetTextExtentPoint32W(hdc, key, lstrlenW(key), &sz);
+    int w = sz.cx + (int)(13.0f * k + 0.5f);
+    if (w < h) w = h;
+    const int top = cy - h / 2;
+    RECT rim = { x, top + (int)(1.0f * k), x + w, top + h - (int)(1.0f * k) };
+    fill_round_vgrad(hdc, rim, (int)(5.5f * k + 0.5f), c[0], c[1], 0.70f, RGB(0x07, 0x0d, 0x14));
+    RECT face = { x + (int)(1.75f * k + 0.5f), top + (int)(2.25f * k + 0.5f), x + w - (int)(1.75f * k + 0.5f),
+                  top + (int)(24.05f * k + 0.5f) };
+    fill_round_vgrad(hdc, face, (int)(4.3f * k + 0.5f), c[2], c[3], 1.0f, c[0]);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, c[4]);
+    DrawTextW(hdc, key, -1, &face, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SelectObject(hdc, of);
+    return w;
+}
+
+static int draw_prompt(HDC hdc, int x, int cy, int cell0, int cell1, const wchar_t *pad, COLORREF pad_col,
+                       const wchar_t *key, const wchar_t *label) {
+    SIZE sz;
+    HGDIOBJ of = SelectObject(hdc, g_ui.font_small);
+    int w;
+    SetBkMode(hdc, TRANSPARENT);
+    const int icon = s_px(24);
+    if (g_nav_pad && glyph_icon_draw(hdc, cell0, x, cy - icon / 2, icon)) { // the HD icons
+        w = icon;
+        if (cell1 >= 0 && glyph_icon_draw(hdc, cell1, x + icon, cy - icon / 2, icon)) w += icon;
+    } else if (g_nav_pad) {
+        const int d = s_px(18);
+        const int wide = lstrlenW(pad) > 1;
+        GetTextExtentPoint32W(hdc, pad, lstrlenW(pad), &sz);
+        RECT disc = { x, cy - d / 2, x + (wide ? sz.cx + s_px(14) : d), cy + d / 2 };
+        HBRUSH br = CreateSolidBrush(pad_col);
+        HPEN pen = CreatePen(PS_SOLID, 1, mix_col(pad_col, RGB(255, 255, 255), 0.35f));
+        HGDIOBJ ob = SelectObject(hdc, br), op = SelectObject(hdc, pen);
+        if (wide) RoundRect(hdc, disc.left, disc.top, disc.right, disc.bottom, d, d);
+        else Ellipse(hdc, disc.left, disc.top, disc.right, disc.bottom);
+        SelectObject(hdc, ob); SelectObject(hdc, op);
+        DeleteObject(br); DeleteObject(pen);
+        SetTextColor(hdc, RGB(255, 255, 255));
+        DrawTextW(hdc, pad, -1, &disc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        w = disc.right - disc.left;
     } else {
-        wchar_t text[128];
-        GetWindowTextW(dis->hwndItem, text, 128);
-        HGDIOBJ old = SelectObject(dc, primary ? g_ui.font_action : g_ui.font_body);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, gdi_color(fg));
-        DrawTextW(dc, text, -1, &r, DT_NOPREFIX | DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        SelectObject(dc, old);
+        w = draw_keycap(hdc, x, cy, key, pad);
     }
-    BitBlt(dis->hDC, 0, 0, r.right-r.left, r.bottom-r.top, dc, r.left, r.top, SRCCOPY);
+    SelectObject(hdc, g_ui.font_body);
+    GetTextExtentPoint32W(hdc, label, lstrlenW(label), &sz);
+    RECT lr = { x + w + s_px(8), cy - s_px(12), x + w + s_px(8) + sz.cx + s_px(4), cy + s_px(12) };
+    SetTextColor(hdc, COL_G_WHITE);
+    DrawTextW(hdc, label, -1, &lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    SelectObject(hdc, of);
+    return w + s_px(8) + sz.cx;
 }
 
-static void paint_status(HDC dc) {
-    wchar_t stage[256], detail[512];
-    EnterCriticalSection(&g_ui.lock);
-    wcscpy(stage, g_ui.stage_text);
-    wcscpy(detail, g_ui.detail_text);
-    int pct = g_ui.progress_pct > 100 ? 100 : g_ui.progress_pct, err = g_ui.has_error;
-    LeaveCriticalSection(&g_ui.lock);
+// A row's selection bar (client coordinates), at profile_dy
+static RECT nav_row_rect(int row) {
+    const int dy = profile_dy(), cx = s_px(48), card = s_px(90);
+    int top = 0, bottom = 0, right = cx + s_px(358);
+    switch (row) {
+    case NAV_GAMERTAG: top = 78; bottom = 120; right = cx + s_px(392); break;
+    case NAV_SKIP: top = 130; bottom = 160; right = cx + s_px(180); break;
+    }
+    RECT r = { cx - s_px(10), card + s_px(top) + dy, right, card + s_px(bottom) + dy };
+    return r;
+}
 
-    HFONT old = SelectObject(dc, g_ui.font_stage);
-    SIZE extent;
-    GetTextExtentPoint32W(dc, stage, (int)wcslen(stage), &extent);
-    SelectObject(dc, old);
-    label(dc, (UiRect){44, 101, 382, 38}, extent.cx > s_px(382) ? g_ui.font_section : g_ui.font_stage,
-          err ? COL_ERR : COL_TEXT, stage, LINE_TEXT);
-    label(dc, (UiRect){44, 143, 382, g_ui.busy ? 85 : 50}, err ? g_ui.font_small : g_ui.font_body, COL_TEXT_DIM, detail,
-          DT_WORDBREAK | DT_END_ELLIPSIS);
-    if (g_ui.busy) {
-        UiRect bar = {44,242,382,8};
-        draw_round_rect(dc, scaled_rect(bar), 4, COL_BAR_BG, COL_LINE);
-        if (pct > 0) {
-            bar.w = bar.w * pct / 100;
-            draw_round_rect(dc, scaled_rect(bar), 4, COL_ACCENT, COL_ACCENT);
+static int nav_rows_shown(void) { return !g_ui.busy; }
+
+// The bottom row's buttons that can be chosen now, left to right; returns how many
+static int nav_buttons(HWND out[8]) {
+    HWND all[] = { g_ui.btn_play, g_ui.btn_iso, g_ui.btn_folder, g_ui.btn_import, g_ui.btn_import_maps,
+                   g_ui.btn_cancel };
+    int n = 0;
+    for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); ++i)
+        if (all[i] && IsWindowVisible(all[i]) && IsWindowEnabled(all[i])) out[n++] = all[i];
+    for (int i = 1; i < n; ++i) { // by their place
+        HWND h = out[i];
+        RECT hr; GetWindowRect(h, &hr);
+        int j = i;
+        for (; j > 0; --j) {
+            RECT pr; GetWindowRect(out[j - 1], &pr);
+            if (pr.left <= hr.left) break;
+            out[j] = out[j - 1];
         }
-        wchar_t percent[16];
-        format_wide(percent, 16, L"%d%%", pct);
-        label(dc, (UiRect){44, 254, 382, 28}, g_ui.font_body, COL_ACCENT, percent, LINE_TEXT | DT_RIGHT);
+        out[j] = h;
+    }
+    return n;
+}
+
+static void nav_invalidate(void) {
+    if (!g_ui.hwnd) return;
+    if (g_nav == NAV_BUTTONS) {
+        if (g_nav_button) InvalidateRect(g_nav_button, NULL, FALSE);
+    } else {
+        RECT r = nav_row_rect(g_nav);
+        InvalidateRect(g_ui.hwnd, &r, FALSE); // (the gamertag's field is clipped out: WS_CLIPCHILDREN)
+        if (g_nav == NAV_GAMERTAG && g_ui.btn_prof_menu) InvalidateRect(g_ui.btn_prof_menu, NULL, FALSE);
     }
 }
 
-static void paint_profile(HDC dc) {
-    draw_round_rect(dc, scaled_rect((UiRect){UI_INP_X, UI_INP_Y, UI_INP_W, UI_INP_H}), 8, COL_BAR_BG,
-                    g_ui.profile_err[0] ? COL_ERR : COL_LINE);
-    if (g_ui.busy) {
-        wchar_t name[GAMERTAG_MAX + 1];
-        GetWindowTextW(g_ui.edit_profile, name, GAMERTAG_MAX + 1);
-        label(dc, (UiRect){UI_INP_X+10, UI_INP_Y, UI_INP_W-20, UI_INP_H}, g_ui.font_body,
-              COL_TEXT_DIS, name, LINE_TEXT);
+// Selects `row` (and `button`, NAV_BUTTONS); a change restarts the pulse at its peak
+static void nav_select(int row, HWND button) {
+    if (row != NAV_BUTTONS) button = NULL;
+    if (row == g_nav && button == g_nav_button) return;
+    nav_invalidate();
+    g_nav = row;
+    g_nav_button = button;
+    g_nav_since = GetTickCount();
+    nav_invalidate();
+    if (g_ui.hwnd) {
+        RECT cr; GetClientRect(g_ui.hwnd, &cr);
+        RECT footer = { 0, s_px(556), cr.right, cr.bottom };
+        InvalidateRect(g_ui.hwnd, &footer, FALSE);
     }
-    label(dc, (UiRect){480, 207, 276, 27}, g_ui.font_small, COL_ERR, g_ui.profile_err, LINE_TEXT);
-    RECT cb = scaled_rect((UiRect){UI_CHK_X, UI_CHK_Y+1, 18, 18});
-    draw_round_rect(dc, cb, 4, g_cfg.skip_launcher ? COL_ACCENT : COL_BAR_BG,
-                    g_ui.chk_hover && !g_ui.busy ? COL_ACCENT : COL_LINE);
-    if (g_cfg.skip_launcher) {
-        HPEN pen = CreatePen(PS_SOLID, s_px(2), gdi_color(COL_INK));
-        HGDIOBJ old = SelectObject(dc, pen);
-        MoveToEx(dc, cb.left + s_px(4), cb.top + s_px(9), NULL);
-        LineTo(dc, cb.left + s_px(7), cb.top + s_px(12));
-        LineTo(dc, cb.left + s_px(14), cb.top + s_px(5));
-        SelectObject(dc, old);
-        DeleteObject(pen);
-    }
-    label(dc, (UiRect){508, UI_CHK_Y - 5, 248, 29}, g_ui.font_body, g_ui.busy ? COL_TEXT_DIS : COL_TEXT,
-          L"Skip launcher on startup", LINE_TEXT);
+}
 
-    int orig_en = !g_ui.busy && !g_cfg.custom_shader_pack;
-    RECT ocb = scaled_rect((UiRect){UI_ORIG_CHK_X, UI_ORIG_CHK_Y + 1, 18, 18});
-    draw_round_rect(dc, ocb, 4, (g_cfg.original_shaders && !g_cfg.custom_shader_pack) ? COL_ACCENT : COL_BAR_BG,
-                    g_ui.orig_chk_hover && orig_en ? COL_ACCENT : COL_LINE);
-    if (g_cfg.original_shaders && !g_cfg.custom_shader_pack) {
-        HPEN pen = CreatePen(PS_SOLID, s_px(2), gdi_color(COL_INK));
-        HGDIOBJ old = SelectObject(dc, pen);
-        MoveToEx(dc, ocb.left + s_px(4), ocb.top + s_px(9), NULL);
-        LineTo(dc, ocb.left + s_px(7), ocb.top + s_px(12));
-        LineTo(dc, ocb.left + s_px(14), ocb.top + s_px(5));
-        SelectObject(dc, old);
-        DeleteObject(pen);
+// The button the bottom row selects first: Play Halo 3, else its first
+static HWND nav_default_button(void) {
+    HWND buttons[8];
+    const int n = nav_buttons(buttons);
+    if (g_ui.btn_play && IsWindowVisible(g_ui.btn_play) && IsWindowEnabled(g_ui.btn_play)) return g_ui.btn_play;
+    return n > 0 ? buttons[0] : NULL;
+}
+
+// The selection kept on something that can be chosen (the rows hidden while busy, a button gone)
+static void nav_validate(void) {
+    HWND buttons[8];
+    const int n = nav_buttons(buttons);
+    if (g_nav != NAV_BUTTONS && !nav_rows_shown()) g_nav = NAV_BUTTONS;
+    if (g_nav == NAV_BUTTONS) {
+        int found = 0;
+        for (int i = 0; i < n; ++i) found |= buttons[i] == g_nav_button;
+        if (!found) {
+            g_nav_button = nav_default_button();
+            g_nav_since = GetTickCount();
+        }
     }
-    const wchar_t *orig_sub = g_cfg.custom_shader_pack ? L"Using custom shader pack." :
-                              !g_cfg.original_shaders ? L"Only select this if you're having shader problems." :
-                              managed_pack_current() ? L"Installed. Toggle with F10 in-game." :
-                              L"Will compile from your ODST disc.";
-    label(dc, (UiRect){508, UI_ORIG_CHK_Y - 5, 248, 29}, g_ui.font_body, orig_en ? COL_TEXT : COL_TEXT_DIS,
-          L"Xbox 360 Shaders", LINE_TEXT);
-    label(dc, (UiRect){508, UI_ORIG_CHK_Y + 24, 248, 36}, g_ui.font_small, COL_TEXT_DIM, orig_sub,
-          DT_WORDBREAK | DT_END_ELLIPSIS);
+}
+
+// Left / right on a row: the checkbox, the gamertag row's profile, the bottom row's button
+static void nav_step(int step) {
+    nav_validate();
+    if (g_nav == NAV_BUTTONS) {
+        HWND buttons[8];
+        const int n = nav_buttons(buttons);
+        int at = 0;
+        for (int i = 0; i < n; ++i) if (buttons[i] == g_nav_button) at = i;
+        if (n > 0) nav_select(NAV_BUTTONS, buttons[(at + step + n) % n]);
+        return;
+    }
+    if (g_nav == NAV_SKIP) {
+        g_cfg.skip_launcher = !g_cfg.skip_launcher;
+        save_launcher_prefs();
+        nav_invalidate();
+        return;
+    }
+    if (g_nav == NAV_GAMERTAG) { // the profiles in this data folder, in the order the menu lists them
+        if (g_cfg.profile_count < 1) return;
+        int at = -1;
+        for (int i = 0; i < g_cfg.profile_count; ++i)
+            if (gamertag_ieq(g_cfg.profiles[i], g_cfg.profile_name)) at = i;
+        at = at < 0 ? 0 : (at + step + g_cfg.profile_count) % g_cfg.profile_count;
+        SendMessageW(g_ui.hwnd, WM_COMMAND, MAKEWPARAM(IDM_PROF_BASE + at, 0), 0);
+        return;
+    }
+}
+
+// Up / down: the rows, then the bottom row
+static void nav_move(int step) {
+    nav_validate();
+    if (!nav_rows_shown()) return;
+    const int row = (g_nav + step + NAV_ROWS) % NAV_ROWS;
+    if (row == NAV_BUTTONS) {
+        nav_select(NAV_BUTTONS, nav_default_button());
+    } else {
+        HWND focus = GetFocus();
+        if (focus == g_ui.edit_profile)
+            SetFocus(g_ui.hwnd); // the arrows leave the text field
+        nav_select(row, NULL);
+    }
+}
+
+// A / Enter / Space: the selected button, the checkbox, the gamertag's text field
+static void nav_choose(void) {
+    nav_validate();
+    if (g_nav == NAV_BUTTONS) {
+        if (g_nav_button && IsWindowEnabled(g_nav_button))
+            SendMessageW(g_ui.hwnd, WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(g_nav_button), BN_CLICKED), (LPARAM)g_nav_button);
+    } else if (g_nav == NAV_SKIP) {
+        nav_step(1);
+    } else if (g_nav == NAV_GAMERTAG) {
+        if (g_ui.edit_profile) { SetFocus(g_ui.edit_profile); SendMessageW(g_ui.edit_profile, EM_SETSEL, 0, -1); }
+    }
+}
+
+// The row under the pointer (a hovered row takes the selection), -1 none
+static int nav_row_at(POINT pt) {
+    if (!nav_rows_shown()) return -1;
+    for (int row = 0; row < NAV_BUTTONS; ++row) {
+        RECT r = nav_row_rect(row);
+        if (PtInRect(&r, pt)) return row;
+    }
+    return -1;
+}
+
+// ---- a controller (XInput, loaded at run time): its D-pad and left stick repeat as Halo 3's menus do ----
+typedef struct { DWORD packet; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; } nav_pad_state;
+typedef DWORD(WINAPI *nav_get_state_fn)(DWORD, nav_pad_state *);
+static nav_get_state_fn g_nav_get_state;
+static WORD  g_nav_pad_prev[4];
+static int   g_nav_dir = -1;          // the direction held (0 up, 1 down, 2 left, 3 right), -1 none
+static DWORD g_nav_dir_next;          // ... repeats at
+
+static void nav_pad_init(void) {
+    HMODULE x = LoadLibraryW(L"xinput1_4.dll");
+    if (!x) x = LoadLibraryW(L"xinput9_1_0.dll");
+    if (x) g_nav_get_state = (nav_get_state_fn)(void *)GetProcAddress(x, "XInputGetState");
+}
+
+static void nav_direction(int dir) {
+    if (dir == 0 || dir == 1) nav_move(dir == 0 ? -1 : 1);
+    else nav_step(dir == 2 ? -1 : 1);
+}
+
+static void nav_pad_poll(void) {
+    if (!g_nav_get_state || GetForegroundWindow() != g_ui.hwnd) return;
+    int held = -1;
+    for (DWORD user = 0; user < 4; ++user) {
+        nav_pad_state st;
+        if (g_nav_get_state(user, &st) != ERROR_SUCCESS) { g_nav_pad_prev[user] = 0; continue; }
+        WORD b = st.buttons;
+        if (st.ly > 15000) b |= 0x0001; else if (st.ly < -15000) b |= 0x0002;
+        if (st.lx < -15000) b |= 0x0004; else if (st.lx > 15000) b |= 0x0008;
+        const WORD pressed = (WORD)(b & ~g_nav_pad_prev[user]);
+        g_nav_pad_prev[user] = b;
+        if (b && !g_nav_pad) {
+            g_nav_pad = 1;
+            InvalidateRect(g_ui.hwnd, NULL, FALSE);
+        }
+        if (held < 0) held = (b & 0x0001) ? 0 : (b & 0x0002) ? 1 : (b & 0x0004) ? 2 : (b & 0x0008) ? 3 : -1;
+        if (pressed & 0x1000) nav_choose();                                       // A
+        if (pressed & 0x2000) PostMessageW(g_ui.hwnd, WM_CLOSE, 0, 0);            // B
+        if ((pressed & 0x0010) && !g_ui.busy && g_ui.ready_to_play)               // Start
+            SendMessageW(g_ui.hwnd, WM_COMMAND, MAKEWPARAM(IDC_BTN_PLAY, 0), 0);
+    }
+    const DWORD now = GetTickCount();
+    if (held != g_nav_dir) {
+        g_nav_dir = held;
+        if (held >= 0) { nav_direction(held); g_nav_dir_next = now + 400; }
+    } else if (held >= 0 && (LONG)(now - g_nav_dir_next) >= 0) {
+        nav_direction(held);
+        g_nav_dir_next = now + 120;
+    }
+}
+
+static void draw_owner_button(const DRAWITEMSTRUCT *dis) {
+    HDC hdc = dis->hDC;
+    RECT rc = dis->rcItem;
+    int id = (int)dis->CtlID;
+    int disabled = (dis->itemState & ODS_DISABLED) != 0;
+    int pressed = (dis->itemState & ODS_SELECTED) != 0;
+    int selected = !disabled && g_nav == NAV_BUTTONS && g_nav_button == dis->hwndItem;
+
+    if (id == IDC_BTN_PROF_MENU) { // the gamertag's profiles: a mark beside its field
+        RECT row = nav_row_rect(NAV_GAMERTAG);
+        if (g_nav == NAV_GAMERTAG) { // the row's selection bar runs on under it
+            RECT bar = row;
+            POINT o = { 0, 0 };
+            MapWindowPoints(dis->hwndItem, g_ui.hwnd, &o, 1);
+            OffsetRect(&bar, -o.x, -o.y);
+            int saved = SaveDC(hdc);
+            IntersectClipRect(hdc, rc.left, rc.top, rc.right, rc.bottom);
+            draw_focus_bar(hdc, bar);
+            RestoreDC(hdc, saved);
+        } else {
+            fill_col(hdc, rc, COL_G_CARD_TOP);
+        }
+        RECT box = { rc.left + s_px(2), rc.top + s_px(2), rc.right - s_px(2), rc.bottom - s_px(2) };
+        fill_col(hdc, box, disabled ? COL_G_CARD_BOT : (pressed ? COL_G_PANE_BOT : COL_G_PANE));
+        frame_col(hdc, box, disabled ? COL_G_CARD_BOT : COL_G_BORDER);
+        const COLORREF fg = disabled ? COL_G_DIM : (dis->hwndItem == g_ui.hover_btn ? COL_G_WHITE : COL_G_ICE);
+        int cx = (rc.left + rc.right) / 2;
+        int cy = (rc.top + rc.bottom) / 2;
+        int hw = s_px(5);
+        int hh = s_px(3);
+        POINT tri[3] = {
+            { cx - hw, cy - hh + 1 },
+            { cx + hw, cy - hh + 1 },
+            { cx,      cy + hh + 1 }
+        };
+        HBRUSH tbr = CreateSolidBrush(fg);
+        HPEN tpen = CreatePen(PS_SOLID, 1, fg);
+        HGDIOBJ ob = SelectObject(hdc, tbr);
+        HGDIOBJ op = SelectObject(hdc, tpen);
+        Polygon(hdc, tri, 3);
+        SelectObject(hdc, ob);
+        SelectObject(hdc, op);
+        DeleteObject(tbr);
+        DeleteObject(tpen);
+        return;
+    }
+
+    // as the Guide's list: a dark pane, the selected one Halo 3's pulsing bar; the labels in capitals
+    fill_col(hdc, rc, COL_G_BACK_BOT);
+    COLORREF fg;
+    if (disabled) {
+        fill_col(hdc, rc, COL_G_CARD_BOT);
+        frame_col(hdc, rc, RGB(30, 42, 60));
+        fg = COL_G_DIM;
+    } else if (selected) {
+        draw_focus_bar(hdc, rc);
+        fg = COL_G_WHITE;
+    } else {
+        fill_vgrad(hdc, rc, pressed ? COL_G_PANE_BOT : COL_G_PANE, COL_G_PANE_BOT);
+        frame_col(hdc, rc, id == IDC_BTN_PLAY ? COL_G_AMBER : COL_G_BORDER);
+        fg = COL_G_ICE;
+    }
+    if (selected) { // its marker, as a Guide row's
+        const int cy = (rc.top + rc.bottom) / 2, mx = rc.left + s_px(9), hs = s_px(4);
+        POINT tri[3] = { { mx - hs / 2, cy - hs }, { mx - hs / 2, cy + hs }, { mx + hs, cy } };
+        HBRUSH tbr = CreateSolidBrush(COL_G_WHITE);
+        HPEN tpen = CreatePen(PS_SOLID, 1, COL_G_WHITE);
+        HGDIOBJ ob = SelectObject(hdc, tbr), op = SelectObject(hdc, tpen);
+        Polygon(hdc, tri, 3);
+        SelectObject(hdc, ob); SelectObject(hdc, op);
+        DeleteObject(tbr); DeleteObject(tpen);
+    }
+
+    wchar_t text[128] = {0};
+    GetWindowTextW(dis->hwndItem, text, 127);
+    CharUpperW(text);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, fg);
+    HGDIOBJ old_font = SelectObject(hdc, g_ui.font_body);
+    RECT fit = { 0, 0, 0, 0 };
+    const int room = rc.right - rc.left - s_px(24);
+    DrawTextW(hdc, text, -1, &fit, DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+    if (fit.right - fit.left > room) { // a long label: the small font
+        SelectObject(hdc, g_ui.font_small);
+        RECT small = { 0, 0, 0, 0 };
+        DrawTextW(hdc, text, -1, &small, DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+        if (small.right - small.left > room) { // still too long (Import 360 Content): two lines, centred
+            RECT lines = { rc.left + s_px(12), 0, rc.right - s_px(12), 0 };
+            DrawTextW(hdc, text, -1, &lines, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
+            const int height = lines.bottom - lines.top;
+            RECT at = { rc.left + s_px(12), (rc.top + rc.bottom - height) / 2, rc.right - s_px(12), 0 };
+            at.bottom = at.top + height;
+            DrawTextW(hdc, text, -1, &at, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+            SelectObject(hdc, old_font);
+            return;
+        }
+    }
+    DrawTextW(hdc, text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(hdc, old_font);
+}
+
+// ---- GDI+ (gdiplus.dll, loaded at run time): draws the Xbox 360 button icons of the footer's prompts ----
+typedef struct { UINT32 version; void *debug_callback; BOOL no_background_thread; BOOL no_external_codecs; } gp_input;
+typedef int(WINAPI *gp_startup_fn)(ULONG_PTR *, const gp_input *, void *);
+typedef int(WINAPI *gp_path_fn)(const WCHAR *, void **);
+typedef int(WINAPI *gp_one_fn)(void *);
+typedef int(WINAPI *gp_hdc_fn)(HDC, void **);
+typedef int(WINAPI *gp_mode_fn)(void *, int);
+typedef int(WINAPI *gp_image_rect_fn)(void *, void *, int, int, int, int);
+typedef int(WINAPI *gp_pen_fn)(DWORD, float, int, void **);
+typedef int(WINAPI *gp_lines_fn)(void *, void *, const POINT *, int);
+typedef int(WINAPI *gp_stream_fn)(void *, void **);
+typedef int(WINAPI *gp_image_rect_rect_fn)(void *, void *, int, int, int, int, int, int, int, int, int, void *, void *,
+    void *);
+typedef void *(WINAPI *sh_mem_stream_fn)(const BYTE *, UINT);
+typedef int(WINAPI *gp_fill_fn)(DWORD, void **);
+typedef int(WINAPI *gp_fill_rect_fn)(void *, void *, int, int, int, int);
+typedef int(WINAPI *gp_size_fn)(void *, UINT *);
+
+static struct {
+    int tried, ok;
+    gp_path_fn bitmap_from_file;
+    gp_one_fn dispose_image, delete_graphics, delete_pen;
+    gp_hdc_fn graphics_from_hdc;
+    gp_mode_fn interpolation, smoothing, pixel_offset, start_cap, end_cap, line_join;
+    gp_image_rect_fn draw_image;
+    gp_pen_fn create_pen;
+    gp_lines_fn draw_lines;
+    gp_stream_fn bitmap_from_stream;
+    gp_image_rect_rect_fn draw_image_rect_rect;
+    gp_fill_fn create_fill;
+    gp_one_fn delete_brush;
+    gp_fill_rect_fn fill_rect;
+    gp_size_fn image_width, image_height;
+    void *glyphs;        // controller_glyph_icons.h's atlas, or NULL
+    int glyphs_tried;
+    void *backdrop;      // bin\media\launcher_background.jpg, or NULL
+    int backdrop_tried;
+} g_gp;
+
+static int gdiplus_init(void) {
+    if (g_gp.tried) return g_gp.ok;
+    g_gp.tried = 1;
+    HMODULE gdip = LoadLibraryW(L"gdiplus.dll");
+    if (!gdip) return 0;
+#define GP_PROC(field, type, name) g_gp.field = (type)(void *)GetProcAddress(gdip, name); if (!g_gp.field) return 0
+    gp_startup_fn startup = (gp_startup_fn)(void *)GetProcAddress(gdip, "GdiplusStartup");
+    if (!startup) return 0;
+    GP_PROC(bitmap_from_file, gp_path_fn, "GdipCreateBitmapFromFile");
+    GP_PROC(dispose_image, gp_one_fn, "GdipDisposeImage");
+    GP_PROC(delete_graphics, gp_one_fn, "GdipDeleteGraphics");
+    GP_PROC(delete_pen, gp_one_fn, "GdipDeletePen");
+    GP_PROC(graphics_from_hdc, gp_hdc_fn, "GdipCreateFromHDC");
+    GP_PROC(interpolation, gp_mode_fn, "GdipSetInterpolationMode");
+    GP_PROC(smoothing, gp_mode_fn, "GdipSetSmoothingMode");
+    GP_PROC(pixel_offset, gp_mode_fn, "GdipSetPixelOffsetMode");
+    GP_PROC(start_cap, gp_mode_fn, "GdipSetPenStartCap");
+    GP_PROC(end_cap, gp_mode_fn, "GdipSetPenEndCap");
+    GP_PROC(line_join, gp_mode_fn, "GdipSetPenLineJoin");
+    GP_PROC(draw_image, gp_image_rect_fn, "GdipDrawImageRectI");
+    GP_PROC(create_pen, gp_pen_fn, "GdipCreatePen1");
+    GP_PROC(draw_lines, gp_lines_fn, "GdipDrawLinesI");
+    GP_PROC(bitmap_from_stream, gp_stream_fn, "GdipCreateBitmapFromStream");
+    GP_PROC(draw_image_rect_rect, gp_image_rect_rect_fn, "GdipDrawImageRectRectI");
+    GP_PROC(create_fill, gp_fill_fn, "GdipCreateSolidFill");
+    GP_PROC(delete_brush, gp_one_fn, "GdipDeleteBrush");
+    GP_PROC(fill_rect, gp_fill_rect_fn, "GdipFillRectangleI");
+    GP_PROC(image_width, gp_size_fn, "GdipGetImageWidth");
+    GP_PROC(image_height, gp_size_fn, "GdipGetImageHeight");
+#undef GP_PROC
+    ULONG_PTR token;
+    gp_input input = { 1, NULL, FALSE, FALSE };
+    if (startup(&token, &input, NULL) != 0) return 0;
+    g_gp.ok = 1;
+    return 1;
+}
+
+// One of controller_glyph_icons.h's 64x64 cells at (x, y), `size` square; 0 when it cannot be drawn
+static int glyph_icon_draw(HDC hdc, int cell, int x, int y, int size) {
+    if (cell < 0 || cell > 17 || !gdiplus_init()) return 0;
+    if (!g_gp.glyphs_tried) {
+        g_gp.glyphs_tried = 1;
+        HMODULE shlwapi = LoadLibraryW(L"shlwapi.dll");
+        sh_mem_stream_fn mem_stream = shlwapi ? (sh_mem_stream_fn)(void *)GetProcAddress(shlwapi, "SHCreateMemStream") : NULL;
+        if (!mem_stream && shlwapi) mem_stream = (sh_mem_stream_fn)(void *)GetProcAddress(shlwapi, (LPCSTR)12);
+        IStream *stream = mem_stream ? (IStream *)mem_stream(k_controller_glyph_icons_png,
+                                                             (UINT)sizeof(k_controller_glyph_icons_png)) : NULL;
+        if (stream) {
+            if (g_gp.bitmap_from_stream(stream, &g_gp.glyphs) != 0) g_gp.glyphs = NULL;
+            IStream_Release(stream);
+        }
+    }
+    void *graphics = NULL;
+    if (!g_gp.glyphs || g_gp.graphics_from_hdc(hdc, &graphics) != 0) return 0;
+    g_gp.interpolation(graphics, 7); // high-quality bicubic
+    g_gp.pixel_offset(graphics, 4);  // half
+    const int ok = g_gp.draw_image_rect_rect(graphics, g_gp.glyphs, x, y, size, size, (cell % 8) * 64, (cell / 8) * 64,
+                                             64, 64, 2 /* pixels */, NULL, NULL, NULL) == 0;
+    g_gp.delete_graphics(graphics);
+    return ok;
+}
+
+// ---- the launcher's backdrop: bin\\media\\launcher_background.jpg (not in the repository; none: the Guide's gradient) ----
+// The picture covers the window (cropped to its shape about the soldier), and the header, card and footer are laid
+// over it translucent, so it shows through them.
+static int backdrop_ready(void) {
+    if (!g_gp.backdrop_tried) {
+        g_gp.backdrop_tried = 1;
+        wchar_t path[PATH_CAP];
+        if (gdiplus_init() && join_path(path, PATH_CAP, g_cfg.bin_dir, L"media\\launcher_background.jpg") &&
+            file_exists(path) && g_gp.bitmap_from_file(path, &g_gp.backdrop) != 0)
+            g_gp.backdrop = NULL;
+    }
+    return g_gp.backdrop != NULL;
+}
+
+static void backdrop_draw(HDC hdc, RECT cr) {
+    void *graphics = NULL;
+    UINT iw = 0, ih = 0;
+    if (!backdrop_ready() || g_gp.image_width(g_gp.backdrop, &iw) != 0 || g_gp.image_height(g_gp.backdrop, &ih) != 0 ||
+        !iw || !ih || g_gp.graphics_from_hdc(hdc, &graphics) != 0)
+        return;
+    const int cw = cr.right - cr.left, ch = cr.bottom - cr.top;
+    // cover: the picture's height (or width) whole, the rest cropped, its centre a little left of the middle
+    int sw = (int)iw, sh = (int)ih, sx = 0, sy = 0;
+    if ((long long)iw * ch > (long long)ih * cw) {
+        sw = (int)((long long)ih * cw / ch);
+        sx = (int)(iw * 0.46) - sw / 2;
+        if (sx < 0) sx = 0;
+        if (sx + sw > (int)iw) sx = (int)iw - sw;
+    } else {
+        sh = (int)((long long)iw * ch / cw);
+        sy = ((int)ih - sh) / 2;
+    }
+    g_gp.interpolation(graphics, 7); // high-quality bicubic
+    g_gp.pixel_offset(graphics, 4);  // half
+    g_gp.draw_image_rect_rect(graphics, g_gp.backdrop, cr.left, cr.top, cw, ch, sx, sy, sw, sh, 2 /* pixels */,
+                              NULL, NULL, NULL);
+    g_gp.delete_graphics(graphics);
+}
+
+// `r` filled with `c` at `alpha` (0..255) over what is drawn; 0 when it cannot be (then nothing is drawn)
+static int fill_alpha(HDC hdc, RECT r, COLORREF c, int alpha) {
+    void *graphics = NULL, *brush = NULL;
+    if (!gdiplus_init() || g_gp.graphics_from_hdc(hdc, &graphics) != 0) return 0;
+    const DWORD argb = (DWORD)alpha << 24 | (DWORD)GetRValue(c) << 16 | (DWORD)GetGValue(c) << 8 | GetBValue(c);
+    int ok = g_gp.create_fill(argb, &brush) == 0;
+    if (ok) {
+        ok = g_gp.fill_rect(graphics, brush, r.left, r.top, r.right - r.left, r.bottom - r.top) == 0;
+        g_gp.delete_brush(brush);
+    }
+    g_gp.delete_graphics(graphics);
+    return ok;
 }
 
 static void paint_window(HWND hwnd) {
     PAINTSTRUCT ps;
-    HDC screen = BeginPaint(hwnd, &ps);
-    RECT dirty = ps.rcPaint;
-    if (IsRectEmpty(&dirty) || !ensure_buffers(hwnd, screen)) {
-        EndPaint(hwnd, &ps);
-        return;
+    HDC real_dc = BeginPaint(hwnd, &ps);
+    RECT cr;
+    GetClientRect(hwnd, &cr);
+
+    HDC hdc = CreateCompatibleDC(real_dc);
+    HBITMAP bmp = CreateCompatibleBitmap(real_dc, cr.right, cr.bottom);
+    HGDIOBJ old_bmp = SelectObject(hdc, bmp);
+    nav_validate();
+
+    // Background: the ODST picture (bin\\media\\launcher_background.jpg) darkened, else the Guide's backdrop
+    const int backdrop = backdrop_ready();
+    if (backdrop) {
+        backdrop_draw(hdc, cr);
+        fill_alpha(hdc, cr, COL_G_BACK_BOT, 70);
+    } else {
+        fill_vgrad(hdc, cr, COL_G_BACK_TOP, COL_G_BACK_BOT);
     }
-    HDC dc = g_ui.back_dc;
-    int saved = SaveDC(dc);
-    IntersectClipRect(dc, dirty.left, dirty.top, dirty.right, dirty.bottom);
-    copy_rect(dc, g_ui.art_dc, dirty);
-    RECT status = scaled_rect(ui_status);
-    if (RectVisible(dc, &status)) paint_status(dc);
-    RECT profile = scaled_rect((UiRect){UI_INP_X, UI_INP_Y, 276, 180});
-    if (RectVisible(dc, &profile)) paint_profile(dc);
-    RECT library = scaled_rect((UiRect){44, 408, 382, 23});
-    if (RectVisible(dc, &library)) {
-        const wchar_t *shader_sub = g_cfg.custom_shader_pack ? L"Using custom Vulkan shader pack" :
-                                    !g_cfg.original_shaders ? (bundled_performance_pack(NULL, 0) ? L"Using built-in Performance shaders" : L"Bundled Performance shaders missing") :
-                                    managed_pack_current() ? L"Xbox 360 Shaders cached" :
-                                                             L"Compiled from disc when Xbox 360 Shaders is enabled";
-        label(dc, (UiRect){44, 408, 382, 23}, g_ui.font_small, COL_TEXT_DIM, shader_sub, LINE_TEXT);
+
+    // Header: the Guide card's header band and rule; the ODST icon, the title in capitals
+    RECT head = { 0, 0, cr.right, s_px(84) };
+    if (!backdrop || !fill_alpha(hdc, head, COL_G_HEAD_BOT, 200))
+        fill_vgrad(hdc, head, COL_G_HEAD_TOP, COL_G_HEAD_BOT);
+    RECT head_rule = { 0, s_px(84), cr.right, s_px(85) };
+    fill_col(hdc, head_rule, COL_G_RULE);
+    RECT top_bar = { 0, 0, cr.right, s_px(3) };
+    fill_hgrad(hdc, top_bar, COL_G_AMBER, mix_col(COL_G_AMBER, COL_G_HEAD_TOP, 0.85f));
+    int pad = s_px(28);
+    int icon_sz = s_px(48);
+    if (g_ui.icon_big) {
+        DrawIconEx(hdc, pad, s_px(18), g_ui.icon_big, icon_sz, icon_sz, 0, NULL, DI_NORMAL);
     }
-    RestoreDC(dc, saved);
-    copy_rect(screen, dc, dirty);
+
+    SetBkMode(hdc, TRANSPARENT);
+    int tx = pad + icon_sz + s_px(16);
+    RECT title_rc = { tx, s_px(18), cr.right - pad, s_px(66) };
+    SetTextColor(hdc, COL_G_HILITE);
+    HGDIOBJ old_font = SelectObject(hdc, g_ui.font_title);
+    DrawTextW(hdc, L"ACCOUNT", -1, &title_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+    // Info / Progress card: the Guide's card, its gradient, border and corner brackets
+    RECT card = { pad, s_px(90), cr.right - pad, s_px(492) };
+    if (!backdrop || !fill_alpha(hdc, card, COL_G_CARD_BOT, 185))
+        fill_vgrad(hdc, card, COL_G_CARD_TOP, COL_G_CARD_BOT);
+    frame_col(hdc, card, COL_G_BORDER);
+    draw_brackets(hdc, card, s_px(26));
+
+    int cx = card.left + s_px(20);
+    int cw = card.right - s_px(20);
+
+    wchar_t stage[256], detail[512];
+    int pct, err, busy;
+    EnterCriticalSection(&g_ui.lock);
+    wcsncpy(stage, g_ui.stage_text, 255); stage[255] = 0;
+    wcsncpy(detail, g_ui.detail_text, 511); detail[511] = 0;
+    pct = g_ui.progress_pct;
+    err = g_ui.has_error;
+    busy = g_ui.busy;
+    LeaveCriticalSection(&g_ui.lock);
+
+    const int dy = profile_dy(); // nonzero: nothing to report, the fields centred in the card
+    if (dy == 0) {
+        RECT stage_rc = { cx, card.top + s_px(18), cw, card.top + s_px(42) };
+        SetTextColor(hdc, err ? COL_ERR : (pct == 100 && !busy ? COL_OK : COL_G_HILITE));
+        SelectObject(hdc, g_ui.font_bold);
+        DrawTextW(hdc, stage, -1, &stage_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+        RECT detail_rc = { cx, card.top + s_px(46), cw, card.top + s_px(76) };
+        SetTextColor(hdc, err ? COL_ERR : COL_G_ICE);
+        SelectObject(hdc, g_ui.font_body);
+        DrawTextW(hdc, detail, -1, &detail_rc, DT_LEFT | DT_WORDBREAK);
+    }
+
+    // Progress bar (shown while busy or finished at 100%)
+    if (busy || pct > 0) {
+        RECT bar_bg = { cx, card.top + s_px(116), cw, card.top + s_px(138) };
+        fill_col(hdc, bar_bg, COL_G_FIELD);
+        frame_col(hdc, bar_bg, COL_G_BORDER);
+        if (pct > 0) {
+            int fill_w = ((bar_bg.right - bar_bg.left - 2) * pct) / 100;
+            if (fill_w < s_px(8)) fill_w = s_px(8);
+            if (bar_bg.left + 1 + fill_w > bar_bg.right - 1) fill_w = (bar_bg.right - bar_bg.left) - 2;
+            RECT bar_fill = { bar_bg.left + 1, bar_bg.top + 1, bar_bg.left + 1 + fill_w, bar_bg.bottom - 1 };
+            if (pct >= 100) fill_col(hdc, bar_fill, COL_OK);
+            else draw_focus_bar(hdc, bar_fill);
+        }
+        wchar_t pct_buf[32];
+        format_wide(pct_buf, 32, L"%d%%", pct);
+        RECT pct_rc = { cx, card.top + s_px(144), cw, card.top + s_px(164) };
+        SetTextColor(hdc, COL_G_ICE);
+        SelectObject(hdc, g_ui.font_small);
+        DrawTextW(hdc, pct_buf, -1, &pct_rc, DT_RIGHT | DT_SINGLELINE);
+    } else {
+        if (g_nav != NAV_BUTTONS) // the selected row's bar, under its label and field
+            draw_focus_bar(hdc, nav_row_rect(g_nav));
+
+        // Gamertag label + input border + validation error
+        RECT plbl = { cx, card.top + s_px(82) + dy, cx + s_px(100), card.top + s_px(100) + dy };
+        SetTextColor(hdc, g_nav == NAV_GAMERTAG ? COL_G_WHITE : COL_G_ICE);
+        SelectObject(hdc, g_ui.font_body);
+        DrawTextW(hdc, L"GAMERTAG", -1, &plbl, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+        RECT psub = { cx, card.top + s_px(100) + dy, cx + s_px(100), card.top + s_px(116) + dy };
+        SetTextColor(hdc, g_nav == NAV_GAMERTAG ? COL_G_HILITE : COL_G_DIM);
+        SelectObject(hdc, g_ui.font_small);
+        DrawTextW(hdc, L"1-15 chars", -1, &psub, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+        RECT ibox = { cx + s_px(104), card.top + s_px(82) + dy, cx + s_px(348), card.top + s_px(116) + dy };
+        fill_col(hdc, ibox, COL_BAR_BG);
+        frame_col(hdc, ibox, g_ui.profile_err[0] ? COL_ERR : COL_G_BORDER);
+
+        if (g_ui.profile_err[0]) {
+            RECT perr = { cx + s_px(396), card.top + s_px(82) + dy, cw, card.top + s_px(116) + dy };
+            SetTextColor(hdc, COL_ERR);
+            SelectObject(hdc, g_ui.font_small);
+            DrawTextW(hdc, g_ui.profile_err, -1, &perr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+
+        // Skip launcher checkbox
+        int cbx = cx, cby = card.top + s_px(136) + dy, cbsz = s_px(18);
+        RECT cb_rc = { cbx, cby, cbx + cbsz, cby + cbsz };
+        fill_col(hdc, cb_rc, g_cfg.skip_launcher ? COL_G_AMBER : COL_G_FIELD);
+        frame_col(hdc, cb_rc, (g_cfg.skip_launcher || g_ui.chk_hover || g_nav == NAV_SKIP) ? COL_G_HILITE : COL_G_BORDER);
+        if (g_cfg.skip_launcher) {
+            HPEN cpen = CreatePen(PS_SOLID, s_px(2) > 1 ? s_px(2) : 2, RGB(255, 255, 255));
+            HGDIOBJ op = SelectObject(hdc, cpen);
+            MoveToEx(hdc, cbx + s_px(4), cby + s_px(9), NULL);
+            LineTo(hdc, cbx + s_px(7), cby + s_px(13));
+            LineTo(hdc, cbx + s_px(14), cby + s_px(5));
+            SelectObject(hdc, op);
+            DeleteObject(cpen);
+        }
+        RECT clbl = { cbx + cbsz + s_px(8), cby - s_px(2), cw, cby + cbsz + s_px(2) };
+        SetTextColor(hdc, (g_ui.chk_hover || g_nav == NAV_SKIP) ? COL_G_WHITE : COL_G_ICE);
+        SelectObject(hdc, g_ui.font_body);
+        DrawTextW(hdc, L"Skip account menu", -1, &clbl, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    }
+
+    // Footer: the Guide's, its prompts for the controller or the keys, whichever was used last
+    RECT foot = { 0, s_px(556), cr.right, cr.bottom };
+    if (!backdrop || !fill_alpha(hdc, foot, COL_G_FOOTER, 225))
+        fill_col(hdc, foot, COL_G_FOOTER);
+    RECT foot_rule = { 0, s_px(556), cr.right, s_px(557) };
+    fill_col(hdc, foot_rule, COL_G_RULE);
+    {
+        const int fy = (s_px(557) + cr.bottom) / 2;
+        int fx = pad;
+        fx += draw_prompt(hdc, fx, fy, GLYPH_A, -1, L"A", RGB(84, 160, 56), L"Enter",
+                          g_nav == NAV_SKIP ? L"Toggle" : L"Select") + s_px(22);
+        fx += draw_prompt(hdc, fx, fy, GLYPH_B, -1, L"B", RGB(196, 48, 40), L"Esc", busy ? L"Cancel" : L"Close") +
+              s_px(22);
+        if (!busy && g_nav == NAV_GAMERTAG)
+            fx += draw_prompt(hdc, fx, fy, GLYPH_DPAD_LEFT, GLYPH_DPAD_RIGHT, L"< >", RGB(72, 84, 104), L"< >",
+                              L"Profile") + s_px(22);
+    }
+
+    SelectObject(hdc, old_font);
+    BitBlt(real_dc, 0, 0, cr.right, cr.bottom, hdc, 0, 0, SRCCOPY);
+    SelectObject(hdc, old_bmp);
+    DeleteObject(bmp);
+    DeleteDC(hdc);
     EndPaint(hwnd, &ps);
 }
 
 static RECT skip_checkbox_rect(void) {
-    return scaled_rect((UiRect){UI_CHK_X, UI_CHK_Y, UI_CHK_W, UI_CHK_H});
-}
-
-static RECT orig_checkbox_rect(void) {
-    return scaled_rect((UiRect){UI_ORIG_CHK_X, UI_ORIG_CHK_Y, UI_ORIG_CHK_W, UI_ORIG_CHK_H});
-}
-
-static void set_profile_error(HWND hwnd, const wchar_t *error) {
-    if (wcscmp(error, g_ui.profile_err) == 0) return;
-    wcscpy(g_ui.profile_err, error);
-    RECT r = scaled_rect((UiRect){UI_INP_X, UI_INP_Y, 276, 66});
-    InvalidateRect(hwnd, &r, FALSE);
+    RECT r = { s_px(48), s_px(222) + profile_dy(), s_px(228), s_px(250) + profile_dy() };
+    return r;
 }
 
 static void show_profile_menu(HWND hwnd) {
@@ -1926,343 +2430,45 @@ static void show_profile_menu(HWND hwnd) {
     }
     RECT br;
     GetWindowRect(g_ui.btn_prof_menu, &br);
-    TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN, br.left - s_px(UI_DRP_X - UI_INP_X), br.bottom + s_px(2), 0, hwnd, NULL);
+    TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN, br.left - s_px(248), br.bottom + s_px(2), 0, hwnd, NULL);
     DestroyMenu(menu);
 }
 
-static void relaunch_self_after_update(void);
+// The launcher's pointer (halo3.rc's halo3.cur, as the game's), set by setup_window's class registration.
+static HCURSOR g_launcher_cursor;
 
-static const wchar_t *version_norm_w(const wchar_t *s) {
-    if (!s) return L"";
-    if (s[0] == L'v' || s[0] == L'V') return s + 1;
-    return s;
+// Closes the launcher's window: the field being typed in is saved first (its focus taken while every field is whole),
+// and the fields' notifications while they are destroyed are ignored (g_ui.closing)
+static void close_launcher_window(HWND hwnd) {
+    HWND focus = GetFocus();
+    if (focus && focus != hwnd && IsChild(hwnd, focus)) SetFocus(hwnd);
+    g_ui.closing = 1;
+    DestroyWindow(hwnd);
 }
 
-static int version_eq_w(const wchar_t *a, const wchar_t *b) {
-    return _wcsicmp(version_norm_w(a), version_norm_w(b)) == 0;
-}
-
-static int can_switch_version_win(void) {
-    wchar_t managed[2];
-    if (GetEnvironmentVariableW(L"RECOMPLAUNCHER", managed, 2) == 1 && managed[0] == L'1') return 0;
-    wchar_t ps1[PATH_CAP];
-    join_path(ps1, PATH_CAP, g_cfg.bin_dir, L"update.ps1");
-    return file_exists(ps1) ? 1 : 0;
-}
-
-static void load_pinned_version_win(void) {
-    g_ui.ver_pinned[0] = 0;
-    wchar_t path[PATH_CAP];
-    join_path(path, PATH_CAP, g_cfg.data_dir, L"pinned_version.txt");
-    wchar_t buf[64] = {0};
-    read_small_text_file(path, buf, 64);
-    size_t n = wcslen(buf);
-    while (n > 0 && (buf[n - 1] == L'\r' || buf[n - 1] == L'\n' || buf[n - 1] == L' ' || buf[n - 1] == L'\t'))
-        buf[--n] = 0;
-    if (buf[0] && _wcsicmp(buf, L"latest") != 0 && _wcsicmp(buf, L"auto") != 0) {
-        wcsncpy(g_ui.ver_pinned, buf, 63);
-        g_ui.ver_pinned[63] = 0;
-    }
-}
-
-static void save_pinned_version_win(const wchar_t *tag) {
-    wchar_t path[PATH_CAP];
-    join_path(path, PATH_CAP, g_cfg.data_dir, L"pinned_version.txt");
-    if (!tag || !tag[0] || _wcsicmp(tag, L"latest") == 0 || _wcsicmp(tag, L"auto") == 0) {
-        g_ui.ver_pinned[0] = 0;
-        DeleteFileW(path);
-        return;
-    }
-    ensure_dir_recursive(g_cfg.data_dir);
-    HANDLE hf = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (hf != INVALID_HANDLE_VALUE) {
-        char utf8[96] = {0};
-        int len = WideCharToMultiByte(CP_UTF8, 0, tag, -1, utf8, (int)sizeof(utf8) - 2, NULL, NULL);
-        if (len > 1) {
-            utf8[len - 1] = '\n';
-            DWORD written = 0;
-            WriteFile(hf, utf8, (DWORD)len, &written, NULL);
-        }
-        CloseHandle(hf);
-    }
-    wcsncpy(g_ui.ver_pinned, tag, 63);
-    g_ui.ver_pinned[63] = 0;
-}
-
-static void format_version_label_win(void) {
-    char raw_version[512] = "", tag[560];
-    WideCharToMultiByte(CP_UTF8, 0, g_cfg.local_version, -1, raw_version, sizeof(raw_version), NULL, NULL);
-    version_tag(tag, sizeof(tag), raw_version);
-    wchar_t base[160] = {0};
-    MultiByteToWideChar(CP_UTF8, 0, tag, -1, base, 159);
-    if (g_ui.can_switch_version && g_ui.ver_pinned[0]) {
-        _snwprintf(g_ui.version_tag, 191, L"%ls (Pinned)", base);
-        g_ui.version_tag[191] = 0;
-    } else {
-        wcsncpy(g_ui.version_tag, base, 191);
-        g_ui.version_tag[191] = 0;
-    }
-}
-
-static DWORD WINAPI version_list_worker_win(LPVOID unused) {
-    (void)unused;
-    wchar_t ps1[PATH_CAP], system_dir[PATH_CAP], powershell[PATH_CAP];
-    join_path(ps1, PATH_CAP, g_cfg.bin_dir, L"update.ps1");
-    UINT system_len = GetSystemDirectoryW(system_dir, PATH_CAP);
-    wchar_t tags[VERSION_LIST_MAX][64];
-    int count = 0;
-    if (file_exists(ps1) && system_len && system_len < PATH_CAP &&
-        join_path(powershell, PATH_CAP, system_dir, L"WindowsPowerShell\\v1.0\\powershell.exe")) {
-        wchar_t cmd[CMD_CAP];
-        const wchar_t *argv[] = {
-            powershell, L"-NoProfile", L"-NonInteractive", L"-WindowStyle", L"Hidden", L"-ExecutionPolicy",
-            L"Bypass", L"-File", ps1, L"-InstallDir", g_cfg.here_dir, L"-ListVersions", NULL
-        };
-        if (build_command_line(cmd, CMD_CAP, argv)) {
-            SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
-            HANDLE rd = NULL, wr = NULL;
-            if (CreatePipe(&rd, &wr, &sa, 0)) {
-                SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
-                STARTUPINFOW si;
-                ZeroMemory(&si, sizeof(si));
-                si.cb = sizeof(si);
-                si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-                si.hStdOutput = wr;
-                si.hStdError = wr;
-                si.wShowWindow = SW_HIDE;
-                PROCESS_INFORMATION pi;
-                ZeroMemory(&pi, sizeof(pi));
-                BOOL ok = CreateProcessW(powershell, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, g_cfg.here_dir, &si, &pi);
-                CloseHandle(wr);
-                if (ok) {
-                    char buf[4096];
-                    DWORD total = 0, got = 0;
-                    while (total < sizeof(buf) - 1 && ReadFile(rd, buf + total, (DWORD)(sizeof(buf) - 1 - total), &got, NULL) && got > 0) {
-                        total += got;
-                    }
-                    buf[total] = 0;
-                    WaitForSingleObject(pi.hProcess, 5000);
-                    CloseHandle(pi.hProcess);
-                    CloseHandle(pi.hThread);
-                    char *p = buf;
-                    while (*p && count < VERSION_LIST_MAX) {
-                        char *nl = strchr(p, '\n');
-                        if (nl) *nl = 0;
-                        size_t len = strlen(p);
-                        while (len > 0 && (p[len - 1] == '\r' || p[len - 1] == ' ' || p[len - 1] == '\t')) p[--len] = 0;
-                        if (p[0]) {
-                            MultiByteToWideChar(CP_UTF8, 0, p, -1, tags[count], 63);
-                            tags[count][63] = 0;
-                            count++;
-                        }
-                        if (!nl) break;
-                        p = nl + 1;
-                    }
-                }
-                CloseHandle(rd);
-            }
-        }
-    }
-    EnterCriticalSection(&g_ui.lock);
-    g_ui.ver_count = count;
-    for (int i = 0; i < count; ++i) {
-        wcsncpy(g_ui.ver_tags[i], tags[i], 63);
-        g_ui.ver_tags[i][63] = 0;
-    }
-    g_ui.ver_loading = 0;
-    g_ui.ver_done = 1;
-    LeaveCriticalSection(&g_ui.lock);
-    return 0;
-}
-
-static DWORD WINAPI version_switch_worker_win(LPVOID unused) {
-    (void)unused;
-    wchar_t target[64] = {0};
-    EnterCriticalSection(&g_ui.lock);
-    wcsncpy(target, g_ui.ver_switch_target, 63);
-    g_ui.ver_switch_relaunch = 0;
-    LeaveCriticalSection(&g_ui.lock);
-
-    wchar_t stage[128];
-    _snwprintf(stage, 127, L"Switching to %ls...", target[0] ? target : L"latest");
-    stage[127] = 0;
-    ui_set_status(35, 0, stage, L"Downloading release and verifying SHA-256 checksum...");
-
-    wchar_t ps1[PATH_CAP], system_dir[PATH_CAP], powershell[PATH_CAP];
-    join_path(ps1, PATH_CAP, g_cfg.bin_dir, L"update.ps1");
-    UINT system_len = GetSystemDirectoryW(system_dir, PATH_CAP);
-    DWORD code = 1;
-    if (file_exists(ps1) && system_len && system_len < PATH_CAP &&
-        join_path(powershell, PATH_CAP, system_dir, L"WindowsPowerShell\\v1.0\\powershell.exe")) {
-        wchar_t cmd[CMD_CAP];
-        const wchar_t *argv[] = {
-            powershell, L"-NoProfile", L"-NonInteractive", L"-WindowStyle", L"Hidden", L"-ExecutionPolicy",
-            L"Bypass", L"-File", ps1, L"-InstallDir", g_cfg.here_dir, L"-CurrentVersion",
-            g_cfg.local_version, L"-TargetVersion", target[0] ? target : L"latest", NULL
-        };
-        if (build_command_line(cmd, CMD_CAP, argv)) {
-            STARTUPINFOW si;
-            ZeroMemory(&si, sizeof(si));
-            si.cb = sizeof(si);
-            si.dwFlags = STARTF_USESHOWWINDOW;
-            si.wShowWindow = SW_HIDE;
-            PROCESS_INFORMATION pi;
-            ZeroMemory(&pi, sizeof(pi));
-            if (CreateProcessW(powershell, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, g_cfg.here_dir, &si, &pi)) {
-                EnterCriticalSection(&g_ui.lock);
-                g_ui.active_child = pi.hProcess;
-                LeaveCriticalSection(&g_ui.lock);
-                if (WaitForSingleObject(pi.hProcess, INFINITE) == WAIT_OBJECT_0)
-                    GetExitCodeProcess(pi.hProcess, &code);
-                EnterCriticalSection(&g_ui.lock);
-                g_ui.active_child = NULL;
-                LeaveCriticalSection(&g_ui.lock);
-                CloseHandle(pi.hProcess);
-                CloseHandle(pi.hThread);
-            }
-        }
-    }
-
-    if (code == 10) {
-        g_ui.ver_switch_relaunch = 1;
-        ui_set_status(100, 0, L"Version updated", L"Relaunching Halo 3: ODST...");
-    } else if (code == 0) {
-        ui_set_status(0, 0, L"Ready to play", L"Already running the selected version.");
-    } else {
-        ui_set_status(0, 1, L"Version switch failed", L"Could not download or verify the selected release. Check your internet connection.");
-    }
-    if (g_ui.hwnd) PostMessageW(g_ui.hwnd, WM_APP_DONE, (WPARAM)(code == 10 || code == 0), 0);
-    return 0;
-}
-
-static void start_version_switch_win(const wchar_t *target) {
-    if (g_ui.busy) return;
-    g_ui.busy = 1;
-    g_ui.has_error = 0;
-    InterlockedExchange(&g_ui.cancel_requested, 0);
-    EnterCriticalSection(&g_ui.lock);
-    wcsncpy(g_ui.ver_switch_target, target ? target : L"latest", 63);
-    g_ui.ver_switch_target[63] = 0;
-    g_ui.ver_switch_relaunch = 0;
-    LeaveCriticalSection(&g_ui.lock);
-    update_button_states();
-    g_ui.worker_thread = CreateThread(NULL, 0, version_switch_worker_win, NULL, 0, NULL);
-    if (!g_ui.worker_thread) {
-        g_ui.busy = 0;
-        update_button_states();
-    }
-}
-
-static void show_version_menu(HWND hwnd) {
-    if (!g_ui.can_switch_version) return;
-    HMENU menu = CreatePopupMenu();
-    if (!menu) return;
-    UINT latest_flags = MF_STRING | (g_ui.ver_pinned[0] == 0 ? MF_CHECKED : 0);
-    AppendMenuW(menu, latest_flags, (UINT_PTR)IDM_VER_LATEST, L"Latest (Auto-Update)");
-    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    EnterCriticalSection(&g_ui.lock);
-    int vcount = g_ui.ver_count;
-    int vloading = g_ui.ver_loading;
-    wchar_t vtags[VERSION_LIST_MAX][64];
-    for (int i = 0; i < vcount; ++i) wcsncpy(vtags[i], g_ui.ver_tags[i], 64);
-    LeaveCriticalSection(&g_ui.lock);
-    if (vcount == 0) {
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, vloading ? L"Fetching versions..." : L"No releases available");
-    } else {
-        for (int i = 0; i < vcount; ++i) {
-            wchar_t label_buf[96];
-            if (version_eq_w(vtags[i], g_cfg.local_version))
-                _snwprintf(label_buf, 95, L"%ls (current)", vtags[i]);
-            else
-                _snwprintf(label_buf, 95, L"%ls", vtags[i]);
-            label_buf[95] = 0;
-            UINT flags = MF_STRING | (g_ui.ver_pinned[0] && version_eq_w(vtags[i], g_ui.ver_pinned) ? MF_CHECKED : 0);
-            AppendMenuW(menu, flags, (UINT_PTR)(IDM_VER_BASE + i), label_buf);
-        }
-    }
-    RECT br;
-    GetWindowRect(g_ui.btn_version, &br);
-    TrackPopupMenu(menu, TPM_RIGHTALIGN | TPM_TOPALIGN, br.right, br.bottom + s_px(2), 0, hwnd, NULL);
-    DestroyMenu(menu);
-}
-
-static HFONT make_font(int size, int weight) {
-    return CreateFontW(-s_px(size), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET,
-                       OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FF_SWISS, L"Segoe UI");
-}
-
-static void delete_fonts(void) {
-    DeleteObject(g_ui.font_title);
-    DeleteObject(g_ui.font_stage);
-    DeleteObject(g_ui.font_section);
-    DeleteObject(g_ui.font_body);
-    DeleteObject(g_ui.font_small);
-    DeleteObject(g_ui.font_action);
-}
-
-static void size_fonts(void) {
-    if (g_ui.font_body) {
-        // Release the edit's reference before replacing its font.
-        SendMessageW(g_ui.edit_profile, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), FALSE);
-        delete_fonts();
-    }
-    g_ui.font_title = make_font(28, FW_MEDIUM);
-    g_ui.font_stage = make_font(25, FW_SEMIBOLD);
-    g_ui.font_section = make_font(20, FW_SEMIBOLD);
-    g_ui.font_body = make_font(15, FW_NORMAL);
-    g_ui.font_small = make_font(13, FW_NORMAL);
-    g_ui.font_action = make_font(16, FW_SEMIBOLD);
-    if (g_ui.edit_profile) SendMessageW(g_ui.edit_profile, WM_SETFONT, (WPARAM)g_ui.font_body, TRUE);
-}
-
-// A fixed layout can exceed a laptop's work area at large text scales. Keep the
-// native frame at monitor DPI and fit the client, including its footer, inside it.
-static void fit_launcher(HWND hwnd, UINT dpi, RECT anchor, BOOL center) {
-    typedef BOOL (WINAPI *AdjustForDpi)(LPRECT, DWORD, BOOL, DWORD, UINT);
-    AdjustForDpi adjust = (AdjustForDpi)(void *)GetProcAddress(GetModuleHandleW(L"user32.dll"), "AdjustWindowRectExForDpi");
-    DWORD style = (DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE);
-    DWORD ex_style = (DWORD)GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-    RECT frame = {0};
-    if (!adjust || !adjust(&frame, style, FALSE, ex_style, dpi))
-        AdjustWindowRectEx(&frame, style, FALSE, ex_style);
-    int fw = frame.right - frame.left, fh = frame.bottom - frame.top;
-    MONITORINFO mi = {0};
-    mi.cbSize = sizeof(mi);
-    BOOL has_work = GetMonitorInfoW(MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST), &mi);
-    RECT work = mi.rcWork;
-    int scale = (int)dpi;
-    if (has_work) {
-        scale = min(scale, (work.right - work.left - fw) * 96 / UI_WIDTH);
-        scale = min(scale, (work.bottom - work.top - fh) * 96 / UI_HEIGHT);
-    }
-    UINT next = (UINT)max(scale, 1);
-    BOOL changed = next != g_ui.dpi;
-    g_ui.dpi = next;
-    int w = s_px(UI_WIDTH) + fw, h = s_px(UI_HEIGHT) + fh;
-    int x = anchor.left, y = anchor.top;
-    if (has_work) {
-        if (center) {
-            x = (work.left + work.right - w) / 2;
-            y = (work.top + work.bottom - h) / 2;
-        }
-        x = max(work.left, min(x, work.right - w));
-        y = max(work.top, min(y, work.bottom - h));
-    }
-    if (changed && g_ui.font_body) size_fonts();
-    SetWindowPos(hwnd, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
-    if (changed && g_ui.btn_cancel) update_button_states();
-}
+static void start_prewarm_then_play(HWND hwnd);
+static void launcher_music_again(void);
+static int g_prewarm_done; // the prewarm ran (run_prewarm)
 
 static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
-    case WM_DPICHANGED:
-        if (g_ui.hwnd) fit_launcher(hwnd, HIWORD(wp), *(RECT *)lp, FALSE);
-        return 0;
-    case WM_SIZE:
-        // Rebuild both surfaces at the new client size on the next paint.
-        if (g_ui.back_dc && (LOWORD(lp) != g_ui.buffer_w || HIWORD(lp) != g_ui.buffer_h))
-            release_buffers();
-        return 0;
+    case WM_SETCURSOR: {
+        // over the window's buttons and lists too (a child asks its parent first); a text field keeps its I-beam
+        wchar_t cls[16];
+        if (g_launcher_cursor && LOWORD(lp) == HTCLIENT &&
+            (!GetClassNameW((HWND)wp, cls, 16) || lstrcmpiW(cls, L"Edit") != 0)) {
+            SetCursor(g_launcher_cursor);
+            return TRUE;
+        }
+        break;
+    }
+    case WM_ACTIVATE:
+        // a profile imported while the launcher was open (by another launcher): list it
+        if (LOWORD(wp) != WA_INACTIVE && !g_ui.busy) {
+            add_catalog_profiles();
+            update_button_states();
+        }
+        break;
     case WM_PAINT:
         paint_window(hwnd);
         return 0;
@@ -2272,28 +2478,55 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
 
     case WM_CTLCOLOREDIT: {
         HDC hdc = (HDC)wp;
-        SetTextColor(hdc, gdi_color(COL_TEXT));
-        SetBkColor(hdc, gdi_color(COL_BAR_BG));
+        SetTextColor(hdc, COL_TEXT);
+        SetBkColor(hdc, COL_BAR_BG);
         return (LRESULT)g_ui.brush_input;
     }
 
-    case WM_DRAWITEM:
-        draw_owner_button((const DRAWITEMSTRUCT *)lp);
+    case WM_DRAWITEM: { // drawn off screen, then shown whole (its gradients and the pulse, drawn on screen, flickered)
+        const DRAWITEMSTRUCT *dis = (const DRAWITEMSTRUCT *)lp;
+        const int w = dis->rcItem.right - dis->rcItem.left, h = dis->rcItem.bottom - dis->rcItem.top;
+        HDC mem = w > 0 && h > 0 ? CreateCompatibleDC(dis->hDC) : NULL;
+        HBITMAP bmp = mem ? CreateCompatibleBitmap(dis->hDC, w, h) : NULL;
+        if (!bmp) {
+            if (mem) DeleteDC(mem);
+            draw_owner_button(dis);
+            return TRUE;
+        }
+        HGDIOBJ old = SelectObject(mem, bmp);
+        DRAWITEMSTRUCT off = *dis;
+        off.hDC = mem;
+        OffsetRect(&off.rcItem, -dis->rcItem.left, -dis->rcItem.top);
+        draw_owner_button(&off);
+        BitBlt(dis->hDC, dis->rcItem.left, dis->rcItem.top, w, h, mem, 0, 0, SRCCOPY);
+        SelectObject(mem, old);
+        DeleteObject(bmp);
+        DeleteDC(mem);
         return TRUE;
+    }
+
+    case WM_TIMER:
+        if (wp == 7) {
+            nav_pad_poll();
+            nav_invalidate(); // the selection's pulse
+            return 0;
+        }
+        break;
 
     case WM_MOUSEMOVE: {
         POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
+        static LPARAM last_move = -1;
+        if (lp != last_move) { // a real move: the keys' prompts, the row under the pointer selected
+            last_move = lp;
+            if (g_nav_pad) { g_nav_pad = 0; InvalidateRect(hwnd, NULL, FALSE); }
+            const int row = nav_row_at(pt);
+            if (row >= 0 && row != g_nav) nav_select(row, NULL);
+        }
         RECT cbr = skip_checkbox_rect();
         int ch = (!g_ui.busy && PtInRect(&cbr, pt)) ? 1 : 0;
         if (ch != g_ui.chk_hover) {
             g_ui.chk_hover = ch;
             InvalidateRect(hwnd, &cbr, FALSE);
-        }
-        RECT ocbr = orig_checkbox_rect();
-        int och = (!g_ui.busy && !g_cfg.custom_shader_pack && PtInRect(&ocbr, pt)) ? 1 : 0;
-        if (och != g_ui.orig_chk_hover) {
-            g_ui.orig_chk_hover = och;
-            InvalidateRect(hwnd, &ocbr, FALSE);
         }
         HWND child = ChildWindowFromPoint(hwnd, pt);
         if (child == hwnd) child = NULL;
@@ -2316,22 +2549,10 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                 InvalidateRect(hwnd, &cbr, FALSE);
                 return 0;
             }
-            RECT ocbr = orig_checkbox_rect();
-            if (!g_cfg.custom_shader_pack && PtInRect(&ocbr, pt)) {
-                g_cfg.original_shaders = !g_cfg.original_shaders;
-                save_launcher_prefs();
-                if (g_cfg.original_shaders && select_setup_disc() && !managed_pack_current()) {
-                    g_ui.original_compile_job = 1;
-                    start_setup_worker();
-                } else {
-                    g_ui.ready_to_play = check_setup_ready(NULL, 0);
-                    if (g_ui.ready_to_play) {
-                        ui_set_status(0, 0, L"Ready to play",
-                                      g_cfg.original_shaders ? L"Retail disc and Xbox 360 Shaders ready." :
-                                      L"Retail disc ready.");
-                    }
-                    update_button_states();
-                }
+            const int row = nav_row_at(pt);
+            if (row >= 0) {
+                nav_select(row, NULL);
+                if (row != NAV_GAMERTAG && GetFocus() == g_ui.edit_profile) SetFocus(hwnd);
                 return 0;
             }
         }
@@ -2339,14 +2560,14 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
     }
 
     case WM_DROPFILES: {
+        if (g_ui.busy) return 0;
         HDROP hdrop = (HDROP)wp;
-        if (g_ui.busy) { DragFinish(hdrop); return 0; }
         wchar_t dropped[PATH_CAP] = {0};
         UINT dropped_len = DragQueryFileW(hdrop, 0, NULL, 0);
         if (dropped_len >= PATH_CAP) {
-            ui_set_status(0, 1, L"ODST Path Is Too Long", L"Choose a media path shorter than 2048 characters.");
+            ui_set_status(0, 1, L"Halo 3: ODST Path Is Too Long", L"Choose a media path shorter than 2048 characters.");
         } else if (DragQueryFileW(hdrop, 0, dropped, PATH_CAP) > 0) {
-            wchar_t reason[256] = {0};
+            wchar_t reason[256];
             if (dir_exists(dropped)) {
                 if (validate_odst_disc_dir(g_cfg.disc_path, dropped, reason, 256)) {
                     g_cfg.iso_path[0] = 0;
@@ -2354,7 +2575,8 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                     commit_selected_profile(NULL, 0);
                     start_setup_worker();
                 } else {
-                    ui_set_status(0, 1, L"Invalid ODST Disc Folder", reason);
+                    ui_set_status(0, 1, L"Not a Halo 3: ODST Disc Folder", reason);
+                    update_button_states();
                 }
             } else if (file_exists(dropped)) {
                 if (validate_odst_iso(dropped, reason, 256)) {
@@ -2364,7 +2586,8 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                     commit_selected_profile(NULL, 0);
                     start_setup_worker();
                 } else {
-                    ui_set_status(0, 1, L"Invalid ODST Disc Image", reason);
+                    ui_set_status(0, 1, L"Not a Halo 3: ODST Disc Image", reason);
+                    update_button_states();
                 }
             }
         }
@@ -2374,9 +2597,15 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
 
     case WM_COMMAND: {
         int id = LOWORD(wp);
-        if (g_ui.prewarming && id != IDC_BTN_CANCEL) return 0;
+        if (id == IDC_EDIT_PROFILE && HIWORD(wp) == EN_SETFOCUS) {
+            nav_select(NAV_GAMERTAG, NULL);
+            return 0;
+        }
         if (id == IDC_EDIT_PROFILE && HIWORD(wp) == EN_CHANGE) {
-            set_profile_error(hwnd, L"");
+            if (g_ui.profile_err[0]) {
+                g_ui.profile_err[0] = 0;
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
             return 0;
         }
         if (id >= IDM_PROF_BASE && id < IDM_PROF_BASE + g_cfg.profile_count) {
@@ -2384,61 +2613,31 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             snprintf(g_cfg.profile_name, sizeof(g_cfg.profile_name), "%s", g_cfg.profiles[idx]);
             wchar_t wname[64] = {0};
             MultiByteToWideChar(CP_UTF8, 0, g_cfg.profile_name, -1, wname, 63);
-            if (g_ui.edit_profile) set_control_text(g_ui.edit_profile, wname);
-            set_profile_error(hwnd, L"");
+            if (g_ui.edit_profile) SetWindowTextW(g_ui.edit_profile, wname);
+            g_ui.profile_err[0] = 0;
             save_launcher_prefs();
+            InvalidateRect(hwnd, NULL, FALSE);
+            if (g_ui.edit_profile) InvalidateRect(g_ui.edit_profile, NULL, TRUE);
             return 0;
-        }
-        if (id == IDM_VER_LATEST) {
-            save_pinned_version_win(NULL);
-            format_version_label_win();
-            update_button_states();
-            EnterCriticalSection(&g_ui.lock);
-            int has_newer = g_ui.ver_count > 0 && !version_eq_w(g_ui.ver_tags[0], g_cfg.local_version);
-            LeaveCriticalSection(&g_ui.lock);
-            if (has_newer) start_version_switch_win(L"latest");
-            return 0;
-        }
-        if (id >= IDM_VER_BASE && id < IDM_VER_BASE + VERSION_LIST_MAX) {
-            int idx = id - IDM_VER_BASE;
-            wchar_t chosen[64] = {0};
-            EnterCriticalSection(&g_ui.lock);
-            if (idx >= 0 && idx < g_ui.ver_count) {
-                wcsncpy(chosen, g_ui.ver_tags[idx], 63);
-                chosen[63] = 0;
-            }
-            LeaveCriticalSection(&g_ui.lock);
-            if (chosen[0]) {
-                save_pinned_version_win(chosen);
-                format_version_label_win();
-                update_button_states();
-                if (!version_eq_w(chosen, g_cfg.local_version)) {
-                    start_version_switch_win(chosen);
-                }
-            }
-            return 0;
-        }
-        if (id == IDC_BTN_ISO || id == IDC_BTN_FOLDER || id == IDC_BTN_PLAY) {
-            wchar_t error[128] = L"";
-            int valid = commit_selected_profile(error, 128);
-            set_profile_error(hwnd, error);
-            if (!valid) return 0;
         }
         switch (id) {
         case IDC_BTN_PROF_MENU:
             show_profile_menu(hwnd);
             return 0;
-        case IDC_BTN_VERSION:
-            show_version_menu(hwnd);
-            return 0;
         case IDC_BTN_ISO:
+            if (!commit_selected_profile(g_ui.profile_err, 128)) { InvalidateRect(hwnd, NULL, FALSE); return 0; }
+            g_ui.profile_err[0] = 0;
             pick_iso_file(hwnd);
             return 0;
         case IDC_BTN_FOLDER:
+            if (!commit_selected_profile(g_ui.profile_err, 128)) { InvalidateRect(hwnd, NULL, FALSE); return 0; }
+            g_ui.profile_err[0] = 0;
             pick_disc_folder(hwnd);
             return 0;
         case IDC_BTN_PLAY:
-            start_prewarm();
+            if (!commit_selected_profile(g_ui.profile_err, 128)) { InvalidateRect(hwnd, NULL, FALSE); return 0; }
+            g_ui.profile_err[0] = 0;
+            start_prewarm_then_play(hwnd);
             return 0;
         case IDC_BTN_REBUILD:
             g_cfg.rebuild_shaders = 1;
@@ -2448,6 +2647,9 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             ensure_dir_recursive(g_cfg.data_dir);
             ShellExecuteW(hwnd, L"open", g_cfg.data_dir, NULL, NULL, SW_SHOWNORMAL);
             return 0;
+        case IDC_BTN_IMPORT_MAPS:
+            import_maps_and_modes(hwnd);
+            return 0;
         case IDC_BTN_CANCEL:
             PostMessageW(hwnd, WM_CLOSE, 0, 0);
             return 0;
@@ -2455,18 +2657,14 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         break;
     }
 
-    case WM_APP_PROGRESS: {
-        EnterCriticalSection(&g_ui.lock);
-        g_ui.progress_pending = 0;
-        LeaveCriticalSection(&g_ui.lock);
-        if (g_ui.prewarming && !g_ui.prewarm_visible) {
-            g_ui.prewarm_visible = 1;
-            update_button_states();
-        }
-        RECT status = scaled_rect(ui_status);
-        InvalidateRect(hwnd, &status, FALSE);
+    case WM_APP_MUSIC_END:
+        launcher_music_again();
         return 0;
-    }
+
+    case WM_APP_PROGRESS:
+        layout_profile_controls();
+        InvalidateRect(hwnd, NULL, FALSE);
+        return 0;
 
     case WM_APP_DONE:
         if (g_ui.worker_thread) {
@@ -2475,21 +2673,19 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             g_ui.worker_thread = NULL;
         }
         g_ui.busy = 0;
-        if (g_ui.ver_switch_relaunch) {
-            DestroyWindow(hwnd);
+        if (g_ui.prewarming) { // Play's prewarm: the game next, unless it was cancelled
+            g_ui.prewarming = 0;
+            if (!InterlockedCompareExchange(&g_ui.cancel_requested, 0, 0)) {
+                close_launcher_window(hwnd);
+                return 0;
+            }
+            g_prewarm_done = 0;
+            g_ui.launch_after_ui = 0;
+            ui_set_status(0, 0, L"Ready to Play", L"");
+            update_button_states();
             return 0;
         }
-        if (g_ui.prewarming) {
-            g_ui.launch_after_ui = !g_ui.cancel_requested;
-            DestroyWindow(hwnd);
-            return 0;
-        }
-        if (wp == 0 && g_ui.original_compile_job && !managed_pack_current()) {
-            g_cfg.original_shaders = 0;
-            save_launcher_prefs();
-        }
-        g_ui.original_compile_job = 0;
-        g_ui.ready_to_play = check_setup_ready(NULL, 0);
+        g_ui.ready_to_play = wp != 0 && check_setup_ready(NULL, 0);
         update_button_states();
         return 0;
 
@@ -2503,10 +2699,11 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             LeaveCriticalSection(&g_ui.lock);
             return 0;
         }
-        DestroyWindow(hwnd);
+        close_launcher_window(hwnd);
         return 0;
 
     case WM_DESTROY:
+        g_ui.closing = 1;
         PostQuitMessage(0);
         return 0;
     }
@@ -2516,8 +2713,11 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
 static WNDPROC g_orig_btn_proc = NULL;
 
 static LRESULT CALLBACK btn_subclass_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == WM_ERASEBKGND) return 1;
+    if (msg == WM_ERASEBKGND) return 1; // WM_DRAWITEM draws all of it
     if (msg == WM_MOUSEMOVE) {
+        if (g_nav_pad) { g_nav_pad = 0; InvalidateRect(g_ui.hwnd, NULL, FALSE); }
+        if (hwnd != g_ui.btn_prof_menu && IsWindowEnabled(hwnd) && !(g_nav == NAV_BUTTONS && g_nav_button == hwnd))
+            nav_select(NAV_BUTTONS, hwnd); // hovering selects, as in the Guide
         if (g_ui.hover_btn != hwnd) {
             HWND prev = g_ui.hover_btn;
             g_ui.hover_btn = hwnd;
@@ -2535,9 +2735,9 @@ static LRESULT CALLBACK btn_subclass_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
     return CallWindowProcW(g_orig_btn_proc, hwnd, msg, wp, lp);
 }
 
-static HWND make_button(HWND parent, HINSTANCE hInst, int id, const wchar_t *label) {
-    HWND b = CreateWindowExW(0, L"BUTTON", label, WS_CHILD | WS_CLIPSIBLINGS | BS_OWNERDRAW,
-                             0, 0, 0, 0, parent, (HMENU)(INT_PTR)id, hInst, NULL);
+static HWND make_button(HWND parent, HINSTANCE hInst, int id, const wchar_t *label, int x, int y, int w, int h) {
+    HWND b = CreateWindowExW(0, L"BUTTON", label, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                             x, y, w, h, parent, (HMENU)(INT_PTR)id, hInst, NULL);
     if (b) {
         WNDPROC prev = (WNDPROC)SetWindowLongPtrW(b, GWLP_WNDPROC, (LONG_PTR)btn_subclass_proc);
         if (!g_orig_btn_proc) g_orig_btn_proc = prev;
@@ -2545,20 +2745,107 @@ static HWND make_button(HWND parent, HINSTANCE hInst, int id, const wchar_t *lab
     return b;
 }
 
+// ---- the launcher's music: bin\\media\\launcher_music.m4a (not in the repository), looped while the window shows ----
+// Media Foundation's player (mfplay.dll, loaded at run time: without it, or the file, the launcher is silent). Its
+// end posts WM_APP_MUSIC_END, which starts it again from the top.
+typedef HRESULT(WINAPI *music_create_fn)(LPCWSTR, BOOL, MFP_CREATION_OPTIONS, IMFPMediaPlayerCallback *, HWND,
+    IMFPMediaPlayer **);
+static IMFPMediaPlayer *g_music;
+
+static HRESULT STDMETHODCALLTYPE music_query_interface(IMFPMediaPlayerCallback *self, REFIID iid, void **out)
+{
+    (void)iid;
+    *out = self; // only the player asks, for IUnknown or IMFPMediaPlayerCallback
+    return S_OK;
+}
+static ULONG STDMETHODCALLTYPE music_add_ref(IMFPMediaPlayerCallback *self) { (void)self; return 2; }
+static ULONG STDMETHODCALLTYPE music_release(IMFPMediaPlayerCallback *self) { (void)self; return 1; }
+static void STDMETHODCALLTYPE music_on_event(IMFPMediaPlayerCallback *self, MFP_EVENT_HEADER *event)
+{
+    (void)self;
+    if (event->eEventType == MFP_EVENT_TYPE_PLAYBACK_ENDED && g_ui.hwnd)
+        PostMessageW(g_ui.hwnd, WM_APP_MUSIC_END, 0, 0);
+}
+static IMFPMediaPlayerCallbackVtbl g_music_vtbl = {
+    music_query_interface, music_add_ref, music_release, music_on_event,
+};
+static IMFPMediaPlayerCallback g_music_callback = { &g_music_vtbl };
+
+static void launcher_music_start(void) {
+    wchar_t path[PATH_CAP];
+    if (g_music || !join_path(path, PATH_CAP, g_cfg.bin_dir, L"media\\launcher_music.m4a") || !file_exists(path))
+        return;
+    HMODULE mfplay = LoadLibraryW(L"mfplay.dll");
+    music_create_fn create = mfplay ? (music_create_fn)(void *)GetProcAddress(mfplay, "MFPCreateMediaPlayer") : NULL;
+    if (!create || FAILED(create(path, TRUE, 0, &g_music_callback, NULL, &g_music)))
+        g_music = NULL;
+    if (g_music) IMFPMediaPlayer_SetVolume(g_music, 0.6f);
+}
+
+static void launcher_music_again(void) {
+    if (!g_music) return;
+    PROPVARIANT start;
+    PropVariantInit(&start);
+    start.vt = VT_I8;
+    start.hVal.QuadPart = 0;
+    static const GUID position_100ns = { 0 }; // MFP_POSITIONTYPE_100NS (GUID_NULL)
+    IMFPMediaPlayer_SetPosition(g_music, &position_100ns, &start);
+    IMFPMediaPlayer_Play(g_music);
+}
+
+static void launcher_music_stop(void) {
+    if (!g_music) return;
+    IMFPMediaPlayer_Stop(g_music);
+    IMFPMediaPlayer_Shutdown(g_music);
+    IMFPMediaPlayer_Release(g_music);
+    g_music = NULL;
+}
+
 static int run_setup_gui(HINSTANCE hInst, int auto_start) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    InitializeCriticalSection(&g_ui.lock);
 
-    SetProcessDPIAware(); // system-aware fallback for launches without the packaged PMv2 manifest
     // Query system DPI
     HDC sc = GetDC(NULL);
     g_ui.dpi = sc ? (UINT)GetDeviceCaps(sc, LOGPIXELSX) : 96;
     if (sc) ReleaseDC(NULL, sc);
 
-    g_ui.brush_input = CreateSolidBrush(gdi_color(COL_BAR_BG));
+    g_ui.brush_input = CreateSolidBrush(COL_BAR_BG);
     g_ui.icon_big = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(IDI_ODST), IMAGE_ICON,
                                       s_px(48), s_px(48), LR_DEFAULTCOLOR);
     g_ui.icon_small = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(IDI_ODST), IMAGE_ICON,
                                         s_px(16), s_px(16), LR_DEFAULTCOLOR);
+
+    static const struct { const wchar_t *path, *face; } fonts[] = {
+        { L"fonts\\halo3.otf", L"Halo 3 Conduit" },   // halo3.otf's family since v0.10.0 (it was "Halo 3 Display")
+        { L"fonts\\D-DIN.ttf", L"D-DIN" },
+    };
+    wchar_t font_path[PATH_CAP];
+    const wchar_t *face = NULL;
+    for (size_t i = 0; i < sizeof(fonts) / sizeof(fonts[0]); i++) {
+        join_path(font_path, PATH_CAP, g_cfg.bin_dir, fonts[i].path);
+        if (AddFontResourceExW(font_path, FR_PRIVATE, NULL) > 0) {
+            face = fonts[i].face;
+            break;
+        }
+    }
+    int has_private_font = face != NULL;
+    if (!face) face = L"Segoe UI";
+    join_path(font_path, PATH_CAP, g_cfg.bin_dir, L"fonts\\halo3_body.otf");
+    const wchar_t *key_face = AddFontResourceExW(font_path, FR_PRIVATE, NULL) > 0 ? L"Halo 3 Body" : face;
+
+    g_ui.font_title = CreateFontW(-s_px(26), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                                  0, 0, CLEARTYPE_QUALITY, 0, face);
+    g_ui.font_sub   = CreateFontW(-s_px(13), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                                  0, 0, CLEARTYPE_QUALITY, 0, face);
+    g_ui.font_bold  = CreateFontW(-s_px(16), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                                  0, 0, CLEARTYPE_QUALITY, 0, face);
+    g_ui.font_body  = CreateFontW(-s_px(13), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                                  0, 0, CLEARTYPE_QUALITY, 0, face);
+    g_ui.font_small = CreateFontW(-s_px(11), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                                  0, 0, CLEARTYPE_QUALITY, 0, face);
+    g_ui.font_key   = CreateFontW(-s_px(13), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                                  0, 0, CLEARTYPE_QUALITY, 0, key_face);
 
     WNDCLASSEXW wc;
     ZeroMemory(&wc, sizeof(wc));
@@ -2568,12 +2855,13 @@ static int run_setup_gui(HINSTANCE hInst, int auto_start) {
     wc.hInstance = hInst;
     wc.hIcon = g_ui.icon_big;
     wc.hIconSm = g_ui.icon_small;
-    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    g_launcher_cursor = LoadCursorW(hInst, MAKEINTRESOURCEW(102)); // halo3-odst.rc's halo3.cur, the game's pointer
+    wc.hCursor = g_launcher_cursor ? g_launcher_cursor : LoadCursorW(NULL, IDC_ARROW);
     wc.lpszClassName = L"Halo3ODSTSetupWindow";
     RegisterClassExW(&wc);
 
-    int cw = s_px(UI_WIDTH), ch = s_px(UI_HEIGHT);
-    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+    int cw = s_px(660), ch = s_px(604); // 572, and the Guide's footer of prompts
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
     RECT wr = { 0, 0, cw, ch };
     AdjustWindowRectEx(&wr, style, FALSE, 0);
     int ww = wr.right - wr.left;
@@ -2583,20 +2871,7 @@ static int run_setup_gui(HINSTANCE hInst, int auto_start) {
 
     HWND hwnd = CreateWindowExW(WS_EX_ACCEPTFILES, L"Halo3ODSTSetupWindow", L"Halo 3: ODST",
                                 style, sx, sy, ww, wh, NULL, NULL, hInst, NULL);
-    EnterCriticalSection(&g_ui.lock);
     g_ui.hwnd = hwnd;
-    int finished = g_ui.prewarm_finished;
-    if (hwnd && finished) PostMessageW(hwnd, WM_APP_DONE, 0, 0);
-    LeaveCriticalSection(&g_ui.lock);
-    if (!hwnd) goto cleanup;
-    typedef UINT (WINAPI *WindowDpiFn)(HWND);
-    WindowDpiFn window_dpi = (WindowDpiFn)(void *)GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow");
-    GetWindowRect(hwnd, &wr);
-    fit_launcher(hwnd, window_dpi ? window_dpi(hwnd) : g_ui.dpi, wr, TRUE);
-    load_pinned_version_win();
-    g_ui.can_switch_version = can_switch_version_win();
-    format_version_label_win();
-    size_fonts();
 
     // Enable Windows 10/11 dark titlebar if dwmapi.dll is available
     HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
@@ -2612,47 +2887,58 @@ static int run_setup_gui(HINSTANCE hInst, int auto_start) {
         FreeLibrary(dwm);
     }
 
+    int pad = s_px(28);
+    int cx = pad + s_px(20);
+    // Gamertag text input + dropdown menu button inside card
     wchar_t wprof[64] = {0};
     MultiByteToWideChar(CP_UTF8, 0, g_cfg.profile_name[0] ? g_cfg.profile_name : "Player 1", -1, wprof, 63);
-    g_ui.edit_profile = CreateWindowExW(0, L"EDIT", wprof, WS_CHILD | WS_CLIPSIBLINGS | ES_AUTOHSCROLL,
-                                        0, 0, 0, 0,
+    g_ui.edit_profile = CreateWindowExW(0, L"EDIT", wprof, WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+                                        cx + s_px(112), s_px(180), s_px(228), s_px(22),
                                         hwnd, (HMENU)IDC_EDIT_PROFILE, hInst, NULL);
     if (g_ui.edit_profile) {
         SendMessageW(g_ui.edit_profile, WM_SETFONT, (WPARAM)g_ui.font_body, TRUE);
         SendMessageW(g_ui.edit_profile, EM_SETLIMITTEXT, GAMERTAG_MAX, 0);
     }
-    g_ui.btn_prof_menu = make_button(hwnd, hInst, IDC_BTN_PROF_MENU, L"Choose profile");
-    g_ui.btn_version = make_button(hwnd, hInst, IDC_BTN_VERSION, g_ui.version_tag);
-    if (g_ui.can_switch_version && !g_ui.ver_done && !g_ui.ver_loading) {
-        g_ui.ver_loading = 1;
-        HANDLE vt = CreateThread(NULL, 0, version_list_worker_win, NULL, 0, NULL);
-        if (vt) CloseHandle(vt);
-        else g_ui.ver_loading = 0;
+    g_ui.btn_prof_menu = make_button(hwnd, hInst, IDC_BTN_PROF_MENU, L"v",
+                                     cx + s_px(352), s_px(172), s_px(34), s_px(34));
+    if (g_ui.btn_prof_menu) {
+        EnableWindow(g_ui.btn_prof_menu, g_cfg.profile_count > 1);
+    }
+    layout_profile_controls();
+
+    int bw = s_px(142), bh = s_px(36), gap = s_px(12);
+    int y1 = s_px(508);
+    int c0 = pad;
+    int c1 = pad + (bw + gap);
+    int c3 = pad + (bw + gap) * 3;
+
+    wchar_t reason[256];
+    g_ui.ready_to_play = check_setup_ready(reason, 256);
+    if (g_ui.ready_to_play && !auto_start) {
+        ui_set_status(0, 0, L"Ready to Play", L"");
+    } else {
+        ui_set_status(0, 0, L"Halo 3: ODST Setup", reason[0] ? reason : L"Preparing Halo 3: ODST data...");
     }
 
-    if (!g_ui.prewarming) {
-        wchar_t reason[256];
-        g_ui.ready_to_play = check_setup_ready(reason, 256);
-        if (g_ui.ready_to_play && !auto_start) {
-            ui_set_status(0, 0, L"Ready to play",
-                          g_cfg.custom_shader_pack ? L"Retail disc and custom shader pack ready." :
-                          g_cfg.original_shaders ? L"Retail disc and Xbox 360 Shaders ready." :
-                          L"Retail disc ready.");
-        } else {
-            ui_set_status(0, 0, L"Set up Halo 3: ODST", reason[0] ? reason : L"Preparing ODST data...");
-        }
-    }
+    // Only these: Play Halo 3: ODST and Import 360 Content, with the media pickers while ODST is not set up yet
+    // (update_button_states places and shows them)
+    g_ui.btn_play    = make_button(hwnd, hInst, IDC_BTN_PLAY,    L"Play ODST",       c0, y1, bw, bh);
+    g_ui.btn_iso     = make_button(hwnd, hInst, IDC_BTN_ISO,     L"ODST Disc",       c0, y1, bw, bh);
+    g_ui.btn_folder  = make_button(hwnd, hInst, IDC_BTN_FOLDER,  L"Disc Folder...",  c1, y1, bw, bh);
+    g_ui.btn_import_maps = make_button(hwnd, hInst, IDC_BTN_IMPORT_MAPS, L"Import 360 Content",
+                                       c1, y1, bw, bh);
+    g_ui.btn_cancel  = make_button(hwnd, hInst, IDC_BTN_CANCEL,  L"Cancel",          c3, y1, bw, bh);
 
-    g_ui.btn_play = make_button(hwnd, hInst, IDC_BTN_PLAY, L"Play ODST");
-    g_ui.btn_iso = make_button(hwnd, hInst, IDC_BTN_ISO, L"Select ODST Disc 1 ISO");
-    g_ui.btn_folder = make_button(hwnd, hInst, IDC_BTN_FOLDER, L"Choose extracted folder");
-    g_ui.btn_rebuild = make_button(hwnd, hInst, IDC_BTN_REBUILD, L"Rebuild Shaders");
-    g_ui.btn_data = make_button(hwnd, hInst, IDC_BTN_DATA, L"Open data folder");
-    g_ui.btn_cancel = make_button(hwnd, hInst, IDC_BTN_CANCEL, L"Close");
     update_button_states();
+    g_nav = NAV_BUTTONS;
+    g_nav_button = NULL;
+    nav_validate(); // Play ODST selected, else the first button
+    nav_pad_init();
+    SetTimer(hwnd, 7, 33, NULL);
 
-    if (!finished) ShowWindow(hwnd, SW_SHOW);
+    ShowWindow(hwnd, SW_SHOW);
     UpdateWindow(hwnd);
+    launcher_music_start();
 
     if (auto_start) {
         start_setup_worker();
@@ -2660,157 +2946,284 @@ static int run_setup_gui(HINSTANCE hInst, int auto_start) {
 
     MSG m;
     while (GetMessageW(&m, NULL, 0, 0) > 0) {
-        if (m.message == WM_KEYDOWN && m.wParam == VK_RETURN && !g_ui.busy && g_ui.ready_to_play) {
-            SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(IDC_BTN_PLAY, 0), 0);
-            continue;
+        if (m.message == WM_KEYDOWN) {
+            // the keys as a controller's: the arrows move the selection (left / right type in the gamertag's field),
+            // Enter and Space choose, Escape closes (or leaves the field)
+            HWND focus = GetFocus();
+            const int in_name = focus == g_ui.edit_profile;
+            const int in_edit = in_name;
+            int used = 1;
+            if (g_nav_pad) { g_nav_pad = 0; InvalidateRect(hwnd, NULL, FALSE); }
+            switch (m.wParam) {
+            case VK_UP: nav_move(-1); break;
+            case VK_DOWN: nav_move(1); break;
+            case VK_LEFT: case VK_RIGHT:
+                if (in_edit) used = 0;
+                else nav_step(m.wParam == VK_LEFT ? -1 : 1);
+                break;
+            case VK_RETURN:
+                if (in_name && !g_ui.busy && g_ui.ready_to_play)
+                    SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(IDC_BTN_PLAY, 0), 0);
+                else if (in_edit)
+                    SetFocus(hwnd);
+                else
+                    nav_choose();
+                break;
+            case VK_SPACE:
+                if (in_edit) used = 0;
+                else nav_choose();
+                break;
+            case VK_ESCAPE:
+                if (in_edit) SetFocus(hwnd);
+                else PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                break;
+            default: used = 0; break;
+            }
+            if (used) continue;
         }
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
 
+    launcher_music_stop();
     if (g_ui.worker_thread) {
         WaitForSingleObject(g_ui.worker_thread, INFINITE);
         CloseHandle(g_ui.worker_thread);
-        g_ui.worker_thread = NULL;
     }
-cleanup:
-    release_buffers();
-    delete_fonts();
     DeleteObject(g_ui.brush_input);
+    DeleteObject(g_ui.font_title);
+    DeleteObject(g_ui.font_sub);
+    DeleteObject(g_ui.font_bold);
+    DeleteObject(g_ui.font_body);
+    DeleteObject(g_ui.font_small);
+    DeleteObject(g_ui.font_key);
+    if (has_private_font) RemoveFontResourceExW(font_path, FR_PRIVATE, NULL);
     if (g_ui.icon_big) DestroyIcon(g_ui.icon_big);
     if (g_ui.icon_small) DestroyIcon(g_ui.icon_small);
-    g_ui.hwnd = NULL;
+    DeleteCriticalSection(&g_ui.lock);
     CoUninitialize();
-    if (g_ui.ver_switch_relaunch) {
-        relaunch_self_after_update();
-    }
     return g_ui.launch_after_ui;
 }
 
-static void relaunch_self_after_update(void) {
-    wchar_t self[PATH_CAP];
-    if (!join_path(self, PATH_CAP, g_cfg.here_dir, L"Halo3ODST.exe")) return;
+// ---- the startup video: bin\media\startup.mp4, played fullscreen before the game starts ----
+// Media Foundation's player (mfplay.dll, loaded at run time so a Windows without Media Foundation still starts the
+// game). Any key, click or controller button skips it; a file that cannot be played is skipped silently.
+typedef HRESULT(WINAPI *mfp_create_fn)(LPCWSTR, BOOL, MFP_CREATION_OPTIONS, IMFPMediaPlayerCallback *, HWND,
+    IMFPMediaPlayer **);
+typedef DWORD(WINAPI *xinput_get_state_fn)(DWORD, void *);
 
-    // Preserve quoting, relative paths, and every original CLI option.
-    const wchar_t *original = GetCommandLineW();
-    size_t bytes = (wcslen(original) + 1) * sizeof(*original);
-    wchar_t *relaunch = malloc(bytes);
-    if (!relaunch) return;
-    memcpy(relaunch, original, bytes);
-    STARTUPINFOW rsi;
-    ZeroMemory(&rsi, sizeof(rsi));
-    rsi.cb = sizeof(rsi);
-    PROCESS_INFORMATION rpi;
-    ZeroMemory(&rpi, sizeof(rpi));
-    BOOL started = FALSE;
-    if (SetEnvironmentVariableW(L"ODST_UPDATE_RELAUNCHED", L"1")) {
-        started = CreateProcessW(self, relaunch, NULL, NULL, FALSE, 0, NULL, NULL, &rsi, &rpi);
-        SetEnvironmentVariableW(L"ODST_UPDATE_RELAUNCHED", NULL);
+typedef struct {
+    IMFPMediaPlayerCallback iface;
+    volatile LONG done;
+} startup_video_callback;
+
+static HRESULT STDMETHODCALLTYPE svc_query_interface(IMFPMediaPlayerCallback *self, REFIID iid, void **out)
+{
+    (void)iid;
+    *out = self; // only the player asks, for IUnknown or IMFPMediaPlayerCallback
+    return S_OK;
+}
+static ULONG STDMETHODCALLTYPE svc_add_ref(IMFPMediaPlayerCallback *self) { (void)self; return 2; }
+static ULONG STDMETHODCALLTYPE svc_release(IMFPMediaPlayerCallback *self) { (void)self; return 1; }
+static void STDMETHODCALLTYPE svc_on_event(IMFPMediaPlayerCallback *self, MFP_EVENT_HEADER *event)
+{
+    startup_video_callback *callback = (startup_video_callback *)self;
+    if (event->eEventType == MFP_EVENT_TYPE_PLAYBACK_ENDED || event->eEventType == MFP_EVENT_TYPE_ERROR ||
+        FAILED(event->hrEvent))
+        InterlockedExchange(&callback->done, 1);
+}
+static IMFPMediaPlayerCallbackVtbl g_startup_video_vtbl = {
+    svc_query_interface, svc_add_ref, svc_release, svc_on_event,
+};
+
+static IMFPMediaPlayer *g_startup_video_player;
+static volatile LONG g_startup_video_skip;
+
+static LRESULT CALLBACK startup_video_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(hwnd, &ps);
+        if (g_startup_video_player)
+            IMFPMediaPlayer_UpdateVideo(g_startup_video_player);
+        else
+            FillRect(dc, &ps.rcPaint, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        EndPaint(hwnd, &ps);
+        return 0;
     }
-    free(relaunch);
-    if (started) {
-        CloseHandle(rpi.hProcess);
-        CloseHandle(rpi.hThread);
-        ExitProcess(0);
+    case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
+        InterlockedExchange(&g_startup_video_skip, 1);
+        return 0;
+    case WM_SETCURSOR:
+        SetCursor(NULL);
+        return TRUE;
+    case WM_ERASEBKGND:
+        return 1;
     }
+    return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-static void maybe_auto_update(void) {
-    wchar_t managed[2];
-    if (GetEnvironmentVariableW(L"RECOMPLAUNCHER", managed, 2) == 1 && managed[0] == L'1') return;
-    wchar_t relaunched[2];
-    if (GetEnvironmentVariableW(L"ODST_UPDATE_RELAUNCHED", relaunched, 2) == 1 && relaunched[0] == L'1') {
-        SetEnvironmentVariableW(L"ODST_UPDATE_RELAUNCHED", NULL);
+static void play_startup_video(void)
+{
+    wchar_t path[PATH_CAP];
+    if (!join_path(path, PATH_CAP, g_cfg.bin_dir, L"media\\startup.mp4") || !file_exists(path))
         return;
-    }
-    if (g_cfg.do_update < 0) return;
-    wchar_t env_buf[32] = {0};
-    if (g_cfg.do_update == 0 && GetEnvironmentVariableW(L"ODST_NO_UPDATE", env_buf, 32) > 0 && wcscmp(env_buf, L"1") == 0) {
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED); // Media Foundation's player needs COM (S_FALSE when it is up)
+    HMODULE mfplay = LoadLibraryW(L"mfplay.dll");
+    mfp_create_fn create = mfplay ? (mfp_create_fn)(void *)GetProcAddress(mfplay, "MFPCreateMediaPlayer") : NULL;
+    if (!create)
         return;
-    }
-    if (g_cfg.headless && g_cfg.do_update == 0) return;
+    HMODULE xinput = LoadLibraryW(L"xinput1_4.dll");
+    if (!xinput)
+        xinput = LoadLibraryW(L"xinput9_1_0.dll");
+    xinput_get_state_fn get_state = xinput ? (xinput_get_state_fn)(void *)GetProcAddress(xinput, "XInputGetState") : NULL;
 
-    wchar_t ps1[PATH_CAP];
-    join_path(ps1, PATH_CAP, g_cfg.bin_dir, L"update.ps1");
-    if (!file_exists(ps1)) return;
-
-    wchar_t system_dir[PATH_CAP], powershell[PATH_CAP];
-    UINT system_len = GetSystemDirectoryW(system_dir, PATH_CAP);
-    if (!system_len || system_len >= PATH_CAP ||
-        !join_path(powershell, PATH_CAP, system_dir, L"WindowsPowerShell\\v1.0\\powershell.exe")) return;
-
-    wchar_t pin_path[PATH_CAP];
-    join_path(pin_path, PATH_CAP, g_cfg.data_dir, L"pinned_version.txt");
-
-    wchar_t cmd[CMD_CAP];
-    const wchar_t *argv[] = {
-        powershell, L"-NoProfile", L"-NonInteractive", L"-WindowStyle", L"Hidden", L"-ExecutionPolicy",
-        L"Bypass", L"-File", ps1, L"-InstallDir", g_cfg.here_dir, L"-CurrentVersion",
-        g_cfg.local_version, L"-PinnedVersionFile", pin_path, g_cfg.do_update > 0 ? L"-Force" : NULL, NULL
-    };
-    if (!build_command_line(cmd, CMD_CAP, argv)) return;
-
-    STARTUPINFOW si;
-    ZeroMemory(&si, sizeof(si));
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    PROCESS_INFORMATION pi;
-    ZeroMemory(&pi, sizeof(pi));
-    if (!CreateProcessW(powershell, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, g_cfg.here_dir, &si, &pi)) {
+    WNDCLASSW wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = startup_video_proc;
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+    wc.lpszClassName = L"Halo3ODSTStartupVideo";
+    RegisterClassW(&wc);
+    // the monitor the launcher is on (else the primary)
+    MONITORINFO mi;
+    mi.cbSize = sizeof(mi);
+    HMONITOR monitor = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
+    if (!GetMonitorInfoW(monitor, &mi))
+        SetRect(&mi.rcMonitor, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, L"Halo 3: ODST", WS_POPUP | WS_VISIBLE, mi.rcMonitor.left,
+        mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top, NULL, NULL,
+        wc.hInstance, NULL);
+    if (!hwnd)
         return;
-    }
-    // The script bounds the release check. Wait for any file replacement to finish.
-    DWORD code = 0;
-    if (WaitForSingleObject(pi.hProcess, INFINITE) == WAIT_OBJECT_0)
-        GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
+    SetForegroundWindow(hwnd);
+    ShowCursor(FALSE);
 
-    if (code == 10) {
-        relaunch_self_after_update();
+    startup_video_callback callback;
+    callback.iface.lpVtbl = &g_startup_video_vtbl;
+    callback.done = 0;
+    g_startup_video_skip = 0;
+    if (SUCCEEDED(create(path, TRUE, 0, &callback.iface, hwnd, &g_startup_video_player)) && g_startup_video_player) {
+        IMFPMediaPlayer_SetAspectRatioMode(g_startup_video_player, 1 /* MFVideoARMode_PreservePicture */);
+        const DWORD started = GetTickCount();
+        WORD held = 0xffff; // buttons already down when it starts do not skip it
+        while (!callback.done && !g_startup_video_skip && GetTickCount() - started < 60000) {
+            MsgWaitForMultipleObjects(0, NULL, FALSE, 16, QS_ALLINPUT);
+            MSG msg;
+            while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if (get_state) {
+                WORD down = 0;
+                for (DWORD pad = 0; pad < 4; pad++) {
+                    BYTE state[16]; // XINPUT_STATE: dwPacketNumber, then wButtons
+                    if (get_state(pad, state) == ERROR_SUCCESS)
+                        down |= (WORD)(state[4] | state[5] << 8);
+                }
+                if (down & ~held & 0xf030) // A B X Y, Start, Back
+                    g_startup_video_skip = 1;
+                held = down;
+            }
+        }
+        IMFPMediaPlayer_Stop(g_startup_video_player);
+        IMFPMediaPlayer_Shutdown(g_startup_video_player);
+        IMFPMediaPlayer_Release(g_startup_video_player);
+        g_startup_video_player = NULL;
     }
+    ShowCursor(TRUE);
+    DestroyWindow(hwnd);
+    MSG msg;
+    while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
+        DispatchMessageW(&msg);
 }
 
-static int launch_game(void) {
-    ensure_dir_recursive(g_cfg.data_dir);
-
-    set_graphics_environment();
+// The game's environment (bin\\halo3-odst.exe reads it, port/sdk/runtime/port_config.c): the data folder, its profiles
+// and halo3_odst.ini, the disc, the shader pack, the console's startup movie and the profile to sign in as
+static void set_game_environment(void) {
+    SetEnvironmentVariableW(L"ODST_DATA", g_cfg.data_dir);
+    SetEnvironmentVariableW(L"ODST_PROFILES", g_cfg.profiles_dir);
+    SetEnvironmentVariableW(L"ODST_DISC", g_cfg.disc_path);
+    SetEnvironmentVariableW(L"ODST_SHADER_PACK", g_cfg.custom_shader_pack ? g_cfg.shader_pack : NULL);
+    // the console's startup animation, which the game plays at the head of its opening movie (bin\\media\\startup.mpg:
+    // port/sdk/bink/bink_mpeg.h); without it, the older bin\\media\\startup.mp4 plays in its own window first
+    wchar_t startup_movie[PATH_CAP];
+    const int in_game_startup = join_path(startup_movie, PATH_CAP, g_cfg.bin_dir, L"media\\startup.mpg") &&
+                                file_exists(startup_movie);
+    SetEnvironmentVariableW(L"ODST_STARTUP_MOVIE", in_game_startup ? startup_movie : NULL);
     wchar_t wprof[64] = {0};
     MultiByteToWideChar(CP_UTF8, 0, g_cfg.profile_name, -1, wprof, 63);
     SetEnvironmentVariableW(L"ODST_PROFILE_NAME", NULL);
-    SetEnvironmentVariableW(L"ODST_STARTUP_PROFILE", wprof);
+    SetEnvironmentVariableW(L"ODST_STARTUP_PROFILE", wprof); // made by the game if it is new (port/sdk/xam/profiles.c)
     if (g_cfg.profile_name[0] && !gamertag_ieq(g_cfg.profile_name, "Player 1")) {
         SetEnvironmentVariableW(L"ODST_GAMERTAG", wprof);
     } else if (!g_cfg.profile_from_cli) {
         SetEnvironmentVariableW(L"ODST_GAMERTAG", NULL);
     }
-
     wchar_t tmp[64];
+    if (GetEnvironmentVariableW(L"ODST_VULKAN", tmp, 64) == 0)
+        SetEnvironmentVariableW(L"ODST_VULKAN", L"1");
     if (GetEnvironmentVariableW(L"PORT_STUB_CONTINUE", tmp, 64) == 0)
         SetEnvironmentVariableW(L"PORT_STUB_CONTINUE", L"1");
+}
+
+// The game's pipeline prewarm (ODST_PREWARM_ONLY=1: port/sdk/runtime/desktop_prewarm.c builds this device's Vulkan
+// pipelines into its cache, reporting "PREWARM <done> <total>", and exits) before each start, as Aaron's launcher does
+
+static void run_prewarm(void) {
+    wchar_t exe[PATH_CAP], error[128] = {0};
+    if (g_prewarm_done || !join_path(exe, PATH_CAP, g_cfg.bin_dir, L"halo3-odst.exe") || !file_exists(exe)) return;
+    set_game_environment();
+    if (SetEnvironmentVariableW(L"ODST_PREWARM_ONLY", L"1")) {
+        const wchar_t *argv[] = { exe, NULL };
+        run_tool_with_progress(argv, NULL, 0, 100, L"Optimizing Shaders", error, 128);
+        SetEnvironmentVariableW(L"ODST_PREWARM_ONLY", NULL);
+    }
+    g_prewarm_done = 1;
+}
+
+static DWORD WINAPI prewarm_worker_proc(LPVOID param) {
+    (void)param;
+    run_prewarm();
+    if (g_ui.hwnd) PostMessageW(g_ui.hwnd, WM_APP_DONE, 2, 0);
+    return 0;
+}
+
+// Play: the prewarm in the window (its progress shown), then the window closes and the game starts
+static void start_prewarm_then_play(HWND hwnd) {
+    g_ui.launch_after_ui = 1;
+    if (g_ui.busy) return;
+    InterlockedExchange(&g_ui.cancel_requested, 0);
+    g_ui.publishing = 0;
+    g_ui.busy = 1;
+    g_ui.prewarming = 1;
+    ui_set_status(0, 0, L"Optimizing Shaders", L"Preparing graphics for this device...");
+    update_button_states();
+    g_ui.worker_thread = CreateThread(NULL, 0, prewarm_worker_proc, NULL, 0, NULL);
+    if (!g_ui.worker_thread) {
+        g_ui.busy = g_ui.prewarming = 0;
+        close_launcher_window(hwnd);
+    }
+}
+
+static int launch_game(void) {
+    ensure_dir_recursive(g_cfg.data_dir);
+    ensure_dir_recursive(g_cfg.profiles_dir);
+
     wchar_t game_exe[PATH_CAP];
     join_path(game_exe, PATH_CAP, g_cfg.bin_dir, L"halo3-odst.exe");
     if (!file_exists(game_exe)) {
-        launcher_error(L"bin\\halo3-odst.exe was not found next to Halo3ODST.exe.", L"Halo 3: ODST - Missing Binary");
+        MessageBoxW(NULL, L"bin\\halo3-odst.exe was not found next to Halo3ODST.exe.", L"Halo 3: ODST - Missing Binary",
+                    MB_ICONERROR);
         return 1;
     }
-
-    if (!g_ui.prewarming) {
-        start_prewarm();
-        HANDLE events[] = {g_ui.worker_thread, g_ui.prewarm_progress};
-        if (g_ui.worker_thread && g_ui.prewarm_progress && !g_cfg.headless &&
-            WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1)
-            run_setup_gui(GetModuleHandleW(NULL), 0);
-        if (g_ui.worker_thread) {
-            WaitForSingleObject(g_ui.worker_thread, INFINITE);
-            CloseHandle(g_ui.worker_thread);
-            g_ui.worker_thread = NULL;
-        }
-    }
-    if (g_ui.prewarm_progress) CloseHandle(g_ui.prewarm_progress);
-    if (g_ui.cancel_requested) return 0;
-    SetEnvironmentVariableW(L"ODST_PREWARM_ONLY", NULL);
+    run_prewarm(); // (done already when Play was chosen in the window)
+    set_game_environment();
+    // the console's own startup first, then the game's: in the game when it has bin\\media\\startup.mpg
+    wchar_t startup_movie[PATH_CAP];
+    if (GetEnvironmentVariableW(L"ODST_STARTUP_MOVIE", startup_movie, PATH_CAP) == 0)
+        play_startup_video();
 
     wchar_t cmd[CMD_CAP];
     const wchar_t *argv[] = { game_exe, NULL };
@@ -2848,7 +3261,7 @@ static int launch_game(void) {
         if (log_file != INVALID_HANDLE_VALUE) CloseHandle(log_file);
         wchar_t msg[512];
         format_wide(msg, 512, L"Failed to start Halo 3: ODST (Windows error %lu).", err);
-        launcher_error(msg, L"Halo 3: ODST - Launch Failed");
+        MessageBoxW(NULL, msg, L"Halo 3: ODST - Launch Failed", MB_ICONERROR);
         return 1;
     }
 
@@ -2867,23 +3280,9 @@ static int launch_game(void) {
                    L"If this is your first launch, ensure your GPU drivers support Vulkan 1.3.\n\n"
                    L"Log file:\n%ls\\halo3-odst.log",
                    exit_code, g_cfg.data_dir);
-        launcher_error(msg, L"Halo 3: ODST - Launch Error");
+        MessageBoxW(NULL, msg, L"Halo 3: ODST - Launch Error", MB_ICONERROR);
     }
     return (int)exit_code;
-}
-
-static int portable_folder(const wchar_t *folder) {
-    static const wchar_t *const markers[] = { L"portable.txt", L"halo3_odst.ini" };
-    wchar_t path[PATH_CAP], h100[PATH_CAP];
-    for (size_t i = 0; i < sizeof(markers) / sizeof(markers[0]); ++i)
-        if (join_path(path, PATH_CAP, folder, markers[i]) && file_exists(path)) return 1;
-    return join_path(path, PATH_CAP, folder, L"maps\\mainmenu.map") && file_exists(path) &&
-           join_path(h100, PATH_CAP, folder, L"maps\\h100.map") && file_exists(h100);
-}
-
-static DWORD user_data_directory(wchar_t path[PATH_CAP]) {
-    DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", path, PATH_CAP);
-    return len ? len : GetEnvironmentVariableW(L"APPDATA", path, PATH_CAP);
 }
 
 static int init_defaults(void) {
@@ -2902,20 +3301,16 @@ static int init_defaults(void) {
     join_path(f, PATH_CAP, g_cfg.here_dir, L"SHADER_ABI");
     read_small_text_file(f, g_cfg.shader_abi, 64);
 
-    g_cfg.portable_mode = portable_folder(g_cfg.here_dir);
+    // always portable: data, profiles and halo3_odst.ini in .\data next to Halo3ODST.exe (ODST_DATA, ODST_PROFILES and
+    // ODST_CONFIG still override)
+    g_cfg.portable_mode = 1;
 
-    len = GetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", g_cfg.data_dir, PATH_CAP);
-    if (!len) len = GetEnvironmentVariableW(L"ODST_DATA", g_cfg.data_dir, PATH_CAP);
+    len = GetEnvironmentVariableW(L"ODST_DATA", g_cfg.data_dir, PATH_CAP);
     if (len >= PATH_CAP) return 0;
-    g_cfg.data_scoped = len != 0 || g_cfg.portable_mode;
-    if (!len) {
-        wchar_t local_app[PATH_CAP];
-        len = g_cfg.portable_mode ? 0 : user_data_directory(local_app);
-        const wchar_t *fallback = g_cfg.portable_mode ? g_cfg.here_dir : g_cfg.bin_dir;
-        if (len >= PATH_CAP ||
-            !join_path(g_cfg.data_dir, PATH_CAP, len ? local_app : fallback, len ? L"halo3-odst" : L"userdata"))
-            return 0;
-    }
+    if (!len && !join_path(g_cfg.data_dir, PATH_CAP, g_cfg.here_dir, L"data"))
+        return 0;
+    len = GetEnvironmentVariableW(L"ODST_PROFILES", g_cfg.profiles_dir, PATH_CAP);
+    if (len >= PATH_CAP) return 0;
 
     if (GetEnvironmentVariableW(L"ODST_DISC", g_cfg.disc_path, PATH_CAP) >= PATH_CAP) return 0;
     len = GetEnvironmentVariableW(L"ODST_SHADER_PACK", g_cfg.shader_pack, PATH_CAP);
@@ -2943,10 +3338,6 @@ static int parse_args(int argc, wchar_t **argv) {
         } else if (_wcsicmp(a, L"--version") == 0) {
             print_version();
             return 100;
-        } else if (_wcsicmp(a, L"--prepare") == 0) {
-            prepare_only = 1;
-        } else if (_wcsicmp(a, L"--play") == 0) {
-            direct_play = 1;
         } else if (_wcsicmp(a, L"--setup") == 0) {
             g_cfg.force_setup = 1;
         } else if (_wcsicmp(a, L"--iso") == 0 && v) {
@@ -2957,7 +3348,6 @@ static int parse_args(int argc, wchar_t **argv) {
             i++;
         } else if (_wcsicmp(a, L"--data") == 0 && v) {
             if (!absolute_path(g_cfg.data_dir, v)) goto path_error;
-            g_cfg.data_scoped = 1;
             i++;
 #ifndef ODST_RELEASE_BUILD
         } else if (_wcsicmp(a, L"--shader-pack") == 0 && v) {
@@ -3030,30 +3420,27 @@ static int parse_args(int argc, wchar_t **argv) {
         } else if (_wcsicmp(a, L"--lan-slots") == 0 && v) { SetEnvironmentVariableW(L"ODST_LAN_SLOTS", v); i++;
         } else if (_wcsicmp(a, L"--lan-peer") == 0 && v) { SetEnvironmentVariableW(L"ODST_LAN_PEER", v); i++;
 #endif
-        } else if (_wcsicmp(a, L"--live") == 0 && v) { SetEnvironmentVariableW(L"ODST_LIVE_SERVER", v); i++;
 #ifndef ODST_RELEASE_BUILD
-        } else if (_wcsicmp(a, L"--live-account") == 0 && v) { SetEnvironmentVariableW(L"ODST_LIVE_ACCOUNT", v); i++;
         } else if (_wcsicmp(a, L"--map") == 0 && v) { SetEnvironmentVariableW(L"ODST_PROBE_MAP", v); i++;
         } else if (_wcsicmp(a, L"--frame-stats") == 0 && v) { SetEnvironmentVariableW(L"ODST_FRAME_STATS", v); i++;
 #endif
         } else if (_wcsicmp(a, L"--reextract") == 0) { g_cfg.reextract = 1;
-        } else if (_wcsicmp(a, L"--original-shaders") == 0) { g_cfg.original_shaders = 1; g_cfg.original_shaders_from_cli = 1;
-        } else if (_wcsicmp(a, L"--rebuild-shaders") == 0) { g_cfg.original_shaders = 1; g_cfg.original_shaders_from_cli = 1; g_cfg.rebuild_shaders = 1;
-        } else if (_wcsicmp(a, L"--update") == 0) { g_cfg.do_update = 1;
-        } else if (_wcsicmp(a, L"--no-update") == 0) { g_cfg.do_update = -1;
+        } else if (_wcsicmp(a, L"--rebuild-shaders") == 0) { g_cfg.rebuild_shaders = 1;
         } else if ((_wcsicmp(a, L"-j") == 0 || _wcsicmp(a, L"--jobs") == 0) && v) {
             int j = _wtoi(v);
             if (j > 0) g_cfg.jobs = j;
             i++;
         } else if (a[0] != L'-') {
             if (dir_exists(a)) {
-                if (!absolute_path(g_cfg.disc_path, a)) goto path_error;
+                if (!absolute_path(g_cfg.disc_path, a))
+                    goto path_error;
             } else if (file_exists(a)) {
-                if (!absolute_path(g_cfg.iso_path, a)) goto path_error;
+                if (!absolute_path(g_cfg.iso_path, a))
+                    goto path_error;
             } else {
                 wchar_t msg[PATH_CAP + 64];
                 format_wide(msg, PATH_CAP + 64, L"Path not found:\n%ls", a);
-                launcher_error(msg, L"Halo 3: ODST - Path Not Found");
+                MessageBoxW(NULL, msg, L"Halo 3: ODST - Path Not Found", MB_ICONERROR);
                 return 1;
             }
         }
@@ -3062,24 +3449,25 @@ static int parse_args(int argc, wchar_t **argv) {
     if (!absolute_path(g_cfg.data_dir, g_cfg.data_dir) ||
         (g_cfg.disc_path[0] && !absolute_path(g_cfg.disc_path, g_cfg.disc_path)))
         goto path_error;
+    if (!g_cfg.profiles_dir[0] && !join_path(g_cfg.profiles_dir, PATH_CAP, g_cfg.data_dir, L"profiles"))
+        goto path_error;
+    if (!absolute_path(g_cfg.profiles_dir, g_cfg.profiles_dir) || !game_path_supported(g_cfg.profiles_dir, 64))
+        goto game_path_error;
     if (!game_path_supported(g_cfg.data_dir, sizeof("\\shaders\\odst_shaders.abi6.pack") - 1))
         goto game_path_error;
-    if (prepare_only || direct_play) g_cfg.custom_shader_pack = 0;
     if (g_cfg.custom_shader_pack) {
         if (!absolute_path(g_cfg.shader_pack, g_cfg.shader_pack)) goto path_error;
         if (!game_path_supported(g_cfg.shader_pack, 0)) goto game_path_error;
     } else if (!join_path(g_cfg.shader_pack, PATH_CAP, g_cfg.data_dir, L"shaders\\odst_shaders.pack")) {
         goto path_error;
     }
-    if ((g_cfg.portable_mode || GetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", NULL, 0)) &&
-        GetEnvironmentVariableW(L"ODST_CONFIG", NULL, 0) == 0) {
+    if (g_cfg.portable_mode && GetEnvironmentVariableW(L"ODST_CONFIG", NULL, 0) == 0) {
         wchar_t portable_cfg[PATH_CAP];
-        const wchar_t *cfg_root = GetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", NULL, 0) ? g_cfg.data_dir : g_cfg.here_dir;
-        if (!join_path(portable_cfg, PATH_CAP, cfg_root, L"halo3_odst.ini") ||
+        if (!join_path(portable_cfg, PATH_CAP, g_cfg.data_dir, L"halo3_odst.ini") ||
             !SetEnvironmentVariableW(L"ODST_CONFIG", portable_cfg))
             goto path_error;
     }
-    const wchar_t *relative_vars[] = { L"ODST_DLC", L"ODST_CONFIG", L"ODST_PROFILES" };
+    const wchar_t *relative_vars[] = { L"ODST_DLC", L"ODST_CONFIG" };
     for (size_t i = 0; i < sizeof(relative_vars) / sizeof(relative_vars[0]); ++i) {
         wchar_t path[PATH_CAP];
         DWORD len = GetEnvironmentVariableW(relative_vars[i], path, PATH_CAP);
@@ -3088,73 +3476,50 @@ static int parse_args(int argc, wchar_t **argv) {
             (!absolute_path(path, path) || !SetEnvironmentVariableW(relative_vars[i], path)))
             goto path_error;
     }
-    DWORD profile_len = GetEnvironmentVariableW(L"ODST_PROFILES", g_cfg.profiles_dir, PATH_CAP);
-    if (profile_len >= PATH_CAP) goto path_error;
-    if (!profile_len) {
-        wchar_t local_app[PATH_CAP];
-        DWORD len = g_cfg.data_scoped ? 0 : user_data_directory(local_app);
-        if (len >= PATH_CAP ||
-            !join_path(g_cfg.profiles_dir, PATH_CAP, len ? local_app : g_cfg.data_dir, len ? L"halo-profiles" : L"profiles"))
-            goto path_error;
-    }
     return 0;
 
 path_error:
-    launcher_error(L"An ODST path could not be resolved within the launcher’s path limit.", L"Halo 3: ODST - Path Error");
+    MessageBoxW(NULL, L"An ODST path could not be resolved within the launcher’s path limit.",
+                L"Halo 3: ODST - Path Error", MB_ICONERROR);
     return 1;
 
 game_path_error:
-    launcher_error(L"The game data or shader pack path is too long or uses characters outside the Windows system code page.",
-                   L"Halo 3: ODST - Path Error");
+    MessageBoxW(NULL, L"The game data or shader pack path is too long or uses characters outside the Windows system code page.",
+                L"Halo 3: ODST - Path Error", MB_ICONERROR);
     return 1;
 }
 
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdShow) {
     (void)hPrev; (void)lpCmdLine; (void)nCmdShow;
 
-    int argc = 0;
-    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    // Easy Setup passes the mode first. Initialization errors must be windowless too.
-    prepare_only = argc > 1 && _wcsicmp(argv[1], L"--prepare") == 0;
-    direct_play = argc > 1 && _wcsicmp(argv[1], L"--play") == 0;
     if (!init_defaults()) {
-        if (argv) LocalFree(argv);
-        launcher_error(L"The installation path or an ODST environment path is too long.", L"Halo 3: ODST - Path Error");
+        MessageBoxW(NULL, L"The installation path or an ODST environment path is too long.",
+                    L"Halo 3: ODST - Path Error", MB_ICONERROR);
         return 1;
     }
 
+    int argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     int pr = parse_args(argc, argv);
     if (argv) LocalFree(argv);
     if (pr == 100) return 0;
     if (pr != 0) return pr;
 
-    InitializeCriticalSection(&g_ui.lock);
     load_launcher_prefs();
-    if (prepare_only) {
-        DWORD rc = setup_worker_proc(NULL);
-        DeleteCriticalSection(&g_ui.lock);
-        return (int)rc;
-    }
-    if (direct_play) {
-        wchar_t reason[256];
-        if (!prepared_version_current()) wcscpy(reason, L"Run Easy Setup to prepare Halo 3: ODST.");
-        else if (check_setup_ready(reason, 256)) return launch_game();
-        launcher_error(reason, L"Halo 3: ODST Setup Required");
-        return 78;
-    }
 
     // Hold Shift on launch to reopen launcher even when "Skip launcher" is checked
     if (!g_cfg.headless && (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0) {
         g_cfg.force_setup = 1;
     }
 
-    maybe_auto_update();
 
     int ready = check_setup_ready(NULL, 0);
 
     if (g_cfg.headless) {
         if (!ready) {
+            InitializeCriticalSection(&g_ui.lock);
             DWORD rc = setup_worker_proc(NULL);
+            DeleteCriticalSection(&g_ui.lock);
             if (rc != 0) return (int)rc;
         }
         return launch_game();
@@ -3162,7 +3527,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
 
     if (!ready || g_cfg.force_setup || !g_cfg.skip_launcher) {
         // Auto-start setup if we already have an ISO or valid disc
-        int auto_start = !ready && (g_cfg.iso_path[0] || select_setup_disc());
+        int auto_start = 0;
+        if (!ready) auto_start = g_cfg.iso_path[0] || select_setup_disc();
         if (!run_setup_gui(hInst, auto_start)) {
             return 0;
         }

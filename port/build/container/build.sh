@@ -110,11 +110,8 @@ fi
       for sz in 16 32 48 64 128 256 512; do
         rsvg-convert -w "$sz" -h "$sz" /src/port/packaging/halo3-odst.svg -o "$ICON_DIR/halo3-odst_${sz}.png"
       done
-      odin build /src/port/tools/png2ico -out:"$ICON_DIR/png2ico" -o:speed
-      "$ICON_DIR/png2ico" "$ICON_DIR/halo3-odst.ico" \
-        "$ICON_DIR/halo3-odst_16.png" "$ICON_DIR/halo3-odst_32.png" \
-        "$ICON_DIR/halo3-odst_48.png" "$ICON_DIR/halo3-odst_64.png" \
-        "$ICON_DIR/halo3-odst_128.png" "$ICON_DIR/halo3-odst_256.png"
+      # the Windows icon (16-256 px) is the committed port/packaging/halo3-odst.ico, on every .exe
+      cp /src/port/packaging/halo3-odst.ico "$ICON_DIR/halo3-odst.ico"
       ICONS_READY=1
     }
 
@@ -192,6 +189,7 @@ fi
       install -Dm644 "$src/halo3.otf" "$dest/halo3.otf"
       install -Dm644 "$src/halo3_tvnord.otf" "$dest/halo3_tvnord.otf"
       install -Dm644 "$src/halo3_agency.otf" "$dest/halo3_agency.otf"
+      install -Dm644 "$src/halo3_body.otf" "$dest/halo3_body.otf" # keycap legends (the launcher)
       if [[ -f "$src/D-DIN.ttf" ]]; then
         install -m644 "$src/D-DIN.ttf" "$src/COPYING.txt" "$dest/"
       fi
@@ -220,7 +218,7 @@ fi
     }
 
     build_windows_tools_and_launcher() {
-      local wdir=$1 res_launcher=$2
+      local wdir=$1 res_launcher=$2 res_tool=$3
       mkdir -p "$wdir"
       local launcher_defs=()
       if [[ $build_type == Release ]]; then
@@ -231,8 +229,15 @@ fi
 
       clang --target=x86_64-w64-mingw32 --sysroot=/opt/mingw64 -isystem /opt/mingw64/include \
         -O2 -Wall -Wextra "${launcher_defs[@]}" -c /src/port/packaging/launcher_windows.c -o "$wdir/launcher_windows.obj"
+      # Import 360 Content, a launcher button: the 360 screenshot importer built in (port/tools/import-variants)
+      clang --target=x86_64-w64-mingw32 --sysroot=/opt/mingw64 -isystem /opt/mingw64/include \
+        -O2 -Wall -Wextra -DIMPORT_VARIANTS_EMBED -c /src/port/tools/import-variants/import_variants.c \
+        -o "$wdir/import_variants_embed.obj"
+      clang --target=x86_64-w64-mingw32 --sysroot=/opt/mingw64 -isystem /opt/mingw64/include \
+        -O2 -Wall -Wextra -c /src/port/sdk/kernel/stfs.c -o "$wdir/import_stfs.obj"
       lld-link /nologo /machine:x64 /subsystem:windows /entry:WinMainCRTStartup /nodefaultlib /Brepro \
-        /out:"$wdir/Halo3ODST.exe" "$wdir/launcher_windows.obj" "$wdir/win64_crt_glue.obj" "$res_launcher" \
+        /out:"$wdir/Halo3ODST.exe" "$wdir/launcher_windows.obj" "$wdir/import_variants_embed.obj" "$wdir/import_stfs.obj" \
+        "$wdir/win64_crt_glue.obj" "$res_launcher" \
         "$MINGW64_LIB/crt2.o" "$MINGW64_LIB/libmingw32.a" "$MINGW64_LIB/libmsvcrt.a" "$MINGW64_LIB/libmingwex.a" \
         "$MINGW64_LIB/libkernel32.a" "$MINGW64_LIB/libuser32.a" "$MINGW64_LIB/libgdi32.a" \
         "$MINGW64_LIB/libshell32.a" "$MINGW64_LIB/libcomdlg32.a" "$MINGW64_LIB/libole32.a" "$MINGW64_LIB/libadvapi32.a"
@@ -243,7 +248,7 @@ fi
       link_win64_tool() {
         local name=$1; shift
         lld-link /nologo /machine:x64 /subsystem:console /entry:mainCRTStartup /nodefaultlib /force:multiple /Brepro \
-          /out:"$wdir/$name.exe" "$wdir/$name.obj" "$wdir/win64_crt_glue.obj" "$@" \
+          /out:"$wdir/$name.exe" "$wdir/$name.obj" "$wdir/win64_crt_glue.obj" "$res_tool" "$@" \
           "$MINGW64_LIB/crt2u.o" "$MINGW64_LIB/libmingw32.a" "$MINGW64_LIB/libmsvcrt.a" "$MINGW64_LIB/libmingwex.a" \
           "$MINGW64_LIB/libkernel32.a" "$MINGW64_LIB/libntdll.a" "$MINGW64_LIB/libshell32.a" "$MINGW64_LIB/libadvapi32.a" \
           "$MINGW64_LIB/libuser32.a" "$MINGW64_LIB/libbcrypt.a" "$MINGW64_LIB/libsynchronization.a"
@@ -542,32 +547,48 @@ EOF
       local rcdir="/tmp/odst-win-rc"
       mkdir -p "$rcdir" "$WIN_STAGE/bin"
 
-      cp "$ICON_DIR/halo3-odst.ico" /src/port/packaging/halo3-odst.rc /src/port/packaging/halo3-odst.manifest "$rcdir/"
+      cp "$ICON_DIR/halo3-odst.ico" /src/port/packaging/halo3-odst.rc /src/port/packaging/halo3-odst.manifest \
+        /src/port/packaging/halo3.cur "$rcdir/"
       llvm-rc -I /opt/mingw64/include -I "$rcdir" -DODST_RC_VER_STR="\"$version\"" \
         /FO "$rcdir/odst_launcher.res" "$rcdir/halo3-odst.rc"
       llvm-rc -I /opt/mingw64/include -I "$rcdir" -DODST_RC_ICON_ONLY \
         /FO "$rcdir/odst_game.res" "$rcdir/halo3-odst.rc"
+      llvm-rc -I /opt/mingw64/include -I "$rcdir" -DODST_RC_TOOL \
+        /FO "$rcdir/odst_tool.res" "$rcdir/halo3-odst.rc"
 
       configure_and_build_windows "$bdir" "$odir" 1 0 "$rcdir/odst_game.res" "$@"
-      build_windows_tools_and_launcher "$wdir" "$rcdir/odst_launcher.res"
+      build_windows_tools_and_launcher "$wdir" "$rcdir/odst_launcher.res" "$rcdir/odst_tool.res"
 
       cp "$wdir/Halo3ODST.exe"                    "$WIN_STAGE/Halo3ODST.exe"
       cp "$odir/odst_probe.exe"                   "$WIN_STAGE/bin/halo3-odst.exe"
       cp "$wdir/xiso.exe"                         "$WIN_STAGE/bin/xiso.exe"
       cp "$wdir/xex2pe.exe"                       "$WIN_STAGE/bin/xex2pe.exe"
       cp "$wdir/shaderpack.exe"                   "$WIN_STAGE/bin/shaderpack.exe"
-      cp /src/port/packaging/update-windows.ps1   "$WIN_STAGE/bin/update.ps1"
       stage_pipeline_keys "$WIN_STAGE/bin"
       stage_fonts "$WIN_STAGE/bin/fonts"
+      # Optional local media (not in the repository): build-pc/media/startup.mpg is played by the game at the head of
+      # its opening movie (else build-pc/media/startup.mp4 by the launcher before the game starts);
+      # launcher_background.jpg and launcher_music.m4a are the launcher's backdrop and music; achievement.wav replaces
+      # the achievement toast sound. bin/media, when present.
+      if [ -d /src/build-pc/media ]; then
+        install -d -m 0755 "$WIN_STAGE/bin/media"
+        for m in startup.mpg startup.mp4 launcher_background.jpg launcher_music.m4a achievement.wav; do
+          if [ "$m" = startup.mp4 ] && [ -f /src/build-pc/media/startup.mpg ]; then
+            continue # the game plays the startup movie itself
+          fi
+          if [ -f "/src/build-pc/media/$m" ]; then
+            install -m 0644 "/src/build-pc/media/$m" "$WIN_STAGE/bin/media/$m"
+          fi
+        done
+      fi
       printf "%s\n" "$version"                    > "$WIN_STAGE/VERSION"
       printf "%s\n" "$shader_abi"                 > "$WIN_STAGE/SHADER_ABI"
       cp /etc/odst-build-manifest                 "$WIN_STAGE/BUILD_MANIFEST.txt"
-      install -m644 /src/recomplauncher.json      "$WIN_STAGE/recomplauncher.json"
 
       chmod 0755 "$WIN_STAGE" "$WIN_STAGE/bin" "$WIN_STAGE/Halo3ODST.exe" \
                  "$WIN_STAGE/bin/halo3-odst.exe" "$WIN_STAGE/bin/xiso.exe" \
                  "$WIN_STAGE/bin/xex2pe.exe" "$WIN_STAGE/bin/shaderpack.exe"
-      chmod 0644 "$WIN_STAGE/bin/update.ps1" "$WIN_STAGE/VERSION" \
+      chmod 0644 "$WIN_STAGE/VERSION" \
                  "$WIN_STAGE/SHADER_ABI" "$WIN_STAGE/BUILD_MANIFEST.txt"
       find "$WIN_STAGE" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 
@@ -581,14 +602,9 @@ EOF
       mkdir -p "$dist"
       local out_zip="$dist/Halo3ODST-Windows-Portable.zip"
       local tmp_zip="/tmp/Halo3ODST-Windows-Portable.zip"
-      printf "%s\r\n%s\r\n" \
-        "Portable mode marker: ODST uses .\\userdata, .\\userdata\\profiles and .\\halo3_odst.ini." \
-        "Installed defaults: %LOCALAPPDATA%\\halo3-odst, %LOCALAPPDATA%\\halo-profiles and %APPDATA%\\halo3-odst\\halo3_odst.ini." \
-        > "$WIN_STAGE/portable.txt"
-      chmod 0644 "$WIN_STAGE/portable.txt"
-      touch -h -d "@$SOURCE_DATE_EPOCH" "$WIN_STAGE/portable.txt"
-      (cd "$WIN_STAGE" && find . -type f -printf "%P\n" | LC_ALL=C sort | zip -9 -X -q "$tmp_zip" -@)
-      rm -f "$WIN_STAGE/portable.txt"
+      # the launcher is always portable (data, profiles and halo3_odst.ini in .\\data): no portable.txt marker
+      rm -f "$WIN_STAGE/portable.txt" "$tmp_zip"
+      (cd "$WIN_STAGE_PARENT" && find Halo3ODST-Windows-Portable -type f | LC_ALL=C sort | zip -9 -X -q "$tmp_zip" -@)
       cp "$tmp_zip" "$out_zip"
       touch -d "@$SOURCE_DATE_EPOCH" "$out_zip"
       unzip -tq "$out_zip"

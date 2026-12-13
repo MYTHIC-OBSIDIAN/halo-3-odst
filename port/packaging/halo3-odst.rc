@@ -1,7 +1,19 @@
 #include <winresrc.h>
 
+// ODST_RC_ICON_ONLY: icon, pointer and manifest (the game, bin\halo3-odst.exe).
+// ODST_RC_TOOL: icon alone (the console tools in bin\).
+#ifdef ODST_RC_TOOL
+#ifndef ODST_RC_ICON_ONLY
+#define ODST_RC_ICON_ONLY
+#endif
+#endif
+
 101 ICON "halo3-odst.ico"
+#ifndef ODST_RC_TOOL
+// the pointer over the launcher, the game and its Guide (the game's own, as on Halo 3)
+102 CURSOR "halo3.cur"
 1 RT_MANIFEST "halo3-odst.manifest"
+#endif
 
 #ifndef ODST_RC_ICON_ONLY
 
