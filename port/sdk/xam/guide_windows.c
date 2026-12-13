@@ -309,8 +309,8 @@ typedef struct guide_window {
 
 static void *volatile g_newest; // the newest window, which guide_host_wake posts to
 
-static const unsigned long k_background = 0x16191d, k_panel = 0x22272d, k_foreground = 0xf2f2f2, k_dim = 0xa4acb4,
-                           k_disabled = 0x646b72, k_accent = 0x6cc417, k_accent_dim = 0x3c4650, k_field = 0x0d0f12;
+static const unsigned long k_background = 0x0a0e0c, k_panel = 0x141815, k_foreground = 0xe8e8e8, k_dim = 0x7c887e,
+                           k_disabled = 0x464c47, k_accent = 0x7a3a30, k_accent_dim = 0x3d211d, k_field = 0x050706;
 
 // UTF-8 into UTF-16 (to has `capacity` units, NUL-terminated); returns the units written.
 static int guide_utf16(const char *from, utf16 *to, int capacity)

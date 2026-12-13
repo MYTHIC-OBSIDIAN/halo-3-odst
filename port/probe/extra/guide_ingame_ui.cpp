@@ -95,56 +95,55 @@ const long k_font_heading = 4; // conduit-23
 const long k_font_body = 6;    // conduit-18
 const long k_font_small = 1;   // conduit-16
 
-// Colours, 0xAARRGGBB. Matched to Halo 3: ODST's dark charcoal glass, warm stone-gray text,
-// deep crimson selection bar, and VISR gold-amber accents (instead of Halo 3's steel-blue palette).
-const unsigned long k_white = 0xffe6e3dc;       // crisp warm white (selected item)
-const unsigned long k_hilite = 0xffeae6df;      // warm off-white heading (matches ODST lobby titles)
-const unsigned long k_ice = 0xffb4afa6;         // warm muted gray (matches ODST unselected lobby items)
-const unsigned long k_dim = 0x99a6a096;         // warm dim gray for secondary/small text
-const unsigned long k_disabled = 0x668e8880;    // muted warm gray
+// Colours, 0xAARRGGBB. Matched to Halo 3: ODST's own menus (its main menu as the game draws it): near-black
+// green-grey panels, grey rules, white selected text over sage-grey items, and the crimson selection bar, whose colour
+// is the accent too (k_amber, the name kept: caret, focused pane, earned marks, header accent).
+const unsigned long k_white = 0xffe8e8e8;       // crisp warm white (selected item)
+const unsigned long k_hilite = 0xffe0e0e0;      // warm off-white heading (matches ODST lobby titles)
+const unsigned long k_ice = 0xff7c887e;         // warm muted gray (matches ODST unselected lobby items)
+const unsigned long k_dim = 0x99788279;         // warm dim gray for secondary/small text
+const unsigned long k_disabled = 0x66464c47;    // muted warm gray
 const unsigned long k_text_shadow = 0x80000000; // the text widgets' shadow
 // Flat colours are given as they show on the display and taken into the UI's colour space by ui_fill_color: the
 // display surface holds linear 7e3 colour (the UI's bitmaps are degammaed as they are sampled; a vertex colour is not)
 // and the display's gamma ramp lifts it, about out = in^0.585, measured on the game's own dialog text colours.
 const unsigned long k_backdrop_top = 0xa8000000;
 const unsigned long k_backdrop_bottom = 0xc8000000;
-const unsigned long k_card_top = 0xd8101113;    // ODST dark charcoal over frosted glass
-const unsigned long k_card_bottom = 0xee07080a;
-const unsigned long k_card_border = 0x736b665e;
-const unsigned long k_header_top = 0x52342420;
-const unsigned long k_header_bottom = 0x10181616;
-const unsigned long k_rule = 0x59736c64;
+const unsigned long k_card_top = 0xd80b0e0c;    // ODST dark charcoal over frosted glass
+const unsigned long k_card_bottom = 0xee060807;
+const unsigned long k_card_border = 0x73666766;
+const unsigned long k_header_top = 0x52262c28;
+const unsigned long k_header_bottom = 0x10101412;
+const unsigned long k_rule = 0x99666766;
 const unsigned long k_footer = 0x73000000;
-const unsigned long k_pane = 0x380c0d0f;
-const unsigned long k_pane_focused = 0x5c241b19;
-const unsigned long k_pane_border = 0x4d736b62;
-const unsigned long k_amber = 0xffd9a54c;       // ODST VISR gold-amber: caret, focused pane, earned marks, header accent
-const unsigned long k_bar_unfocused = 0x594a443e;
-// ODST's selection bar (deep crimson/rust-red highlight matching ODST's Campaign & Firefight lobbies):
-// flat for its first 2%, then darkening to the right, its last 5% flat again.
+const unsigned long k_pane = 0x380a0e0c;
+const unsigned long k_pane_focused = 0x5c3d211d;
+const unsigned long k_pane_border = 0x4d666766;
+const unsigned long k_amber = 0xff7a3a30;       // the menus' crimson: caret, focused pane, earned marks, header accent
+const unsigned long k_bar_unfocused = 0x59302a27;
+// ODST's selection bar (its menus' crimson): dark at both ends, glowing through the middle.
 struct s_bar_stop
 {
     float at;
     unsigned long peak, trough;
 };
 const s_bar_stop k_bar_stops[] = {
-    { 0.00f, 0xff6e2c24, 0xff52221d },
-    { 0.02f, 0xff6e2c24, 0xff52221d },
-    { 0.23f, 0xff662922, 0xff4c201b },
-    { 0.40f, 0xff5d2620, 0xff461e19 },
-    { 0.56f, 0xff54221d, 0xff3f1b17 },
-    { 0.72f, 0xff481e1a, 0xff361815 },
-    { 0.85f, 0xff3a1917, 0xff2c1513 },
-    { 0.95f, 0xff2d1514, 0xff231211 },
-    { 1.00f, 0xff2d1514, 0xff231211 },
+    { 0.00f, 0xff0c0a09, 0xff0a0908 },
+    { 0.07f, 0xff150f0d, 0xff110c0b },
+    { 0.20f, 0xff36211c, 0xff2b1a16 },
+    { 0.35f, 0xff3f2520, 0xff321e1a },
+    { 0.62f, 0xff3d201c, 0xff311a16 },
+    { 0.78f, 0xff301916, 0xff261412 },
+    { 0.92f, 0xff120b0a, 0xff0e0908 },
+    { 1.00f, 0xff0b0908, 0xff090706 },
 };
 const float k_bar_edge_rows = 3.0f / 25.0f; // the brighter top and bottom rows, of the bar's height
 const float k_bar_middle_level = 0.965f;
 const unsigned long k_pulse_milliseconds = 2000;
 const unsigned long k_unfocus_milliseconds = 128;
-const unsigned long k_mark = 0xffc8b89a;        // a list's "more" marks
-const unsigned long k_field = 0xc8090a0c;
-const unsigned long k_field_border = 0x997c746a;
+const unsigned long k_mark = 0xff7c887e;        // a list's "more" marks
+const unsigned long k_field = 0xc8050706;
+const unsigned long k_field_border = 0x99666766;
 
 const unsigned long k_fade_in_milliseconds = 140;
 const unsigned long k_fade_out_milliseconds = 110;
@@ -168,7 +167,7 @@ const float k_tabs_height = 30.0f;           // LB / RB's blades, under the head
 const float k_slide = 10.0f;                 // the card rises this far as it fades in
 const long k_single_rows = 9;                // rows a one-pane card shows at most
 const long k_hint_lines = 3;
-const unsigned long k_bracket = 0xb0d9a54c;  // ODST amber corner brackets
+const unsigned long k_bracket = 0xb0666766;  // grey corner brackets, as the menus' rules
 
 // ---- the frame being drawn ----
 
@@ -1262,7 +1261,7 @@ static void draw_list(s_frame *frame, const guide_view_pane *pane, long index, f
         wchar_t detail[GUIDE_LABEL * 2];
         to_wide(item->detail, detail, GUIDE_LABEL * 2, false);
         if (detail[0] != 0 && label_width + 18.0f + text_width(frame, detail, k_font_small) <= room) {
-            const unsigned long detail_color = !item->enabled ? k_disabled : selected ? 0xcce6e3dc : 0xccb4afa6;
+            const unsigned long detail_color = !item->enabled ? k_disabled : selected ? 0xcce8e8e8 : 0xcc7c887e;
             text(frame, detail, k_font_small, item_text_left + label_width + 18.0f, line_top + 2.0f, detail_right,
                  line_top + k_line_small + 6.0f, detail_color, _text_justification_right, false);
         }
@@ -1756,21 +1755,21 @@ static void draw_signin_grid(s_frame *frame, const guide_view *view, float x0, f
         const bool connected = vp->item_count > 0 && vp->items[0].name != 0;
 
         // Quadrant surface (disconnected empty slots are visibly quieter)
-        const unsigned long top_fill = focused ? k_pane_focused : (connected || signed_in) ? k_pane : 0x1f0b0c0e;
+        const unsigned long top_fill = focused ? k_pane_focused : (connected || signed_in) ? k_pane : 0x1f0a0e0c;
         const unsigned long bot_fill = focused ? 0x66221816 : (connected || signed_in) ? 0x260b0c0e : 0x1808090b;
         fill_vertical(frame, px0, py0, px1, py1, top_fill, bot_fill);
-        const unsigned long border = focused ? k_amber : (connected || signed_in) ? k_pane_border : 0x2a736b62;
+        const unsigned long border = focused ? k_amber : (connected || signed_in) ? k_pane_border : 0x2a666766;
         outline(frame, px0, py0, px1, py1, border);
         if (focused) {
             const float pulse = focus_pulse(frame->now);
-            const unsigned long accent = mix(0xff9e6f2e, k_amber, pulse);
+            const unsigned long accent = mix(0xff5a2a23, k_amber, pulse);
             fill(frame, px0, py0, px0 + 4.0f, py1, accent);
         }
 
         if (!signed_in && !connected) {
             // Disconnected slot: centered Xbox 360 "?" controller silhouette + prompt.
             text_line(frame, vp->heading, k_font_small, px0 + 16.0f, py0 + 10.0f, px1 - 16.0f, k_line_small + 2.0f,
-                      focused ? k_hilite : 0x668e8880, _text_justification_left, false);
+                      focused ? k_hilite : 0x66464c47, _text_justification_left, false);
             const float cx = (px0 + px1) * 0.5f;
             const unsigned long icon_tint = focused ? 0xffffffffu : 0xccffffffu;
             draw_disconnected_controller_icon(frame, cx, py0 + 60.0f, 103.0f, 74.0f, icon_tint);
@@ -1816,7 +1815,7 @@ static void draw_signin_grid(s_frame *frame, const guide_view *view, float x0, f
         sub[sn] = 0;
         const unsigned long sub_color = (signed_in && !connected) ? k_amber
                                                                   : (signed_in || connected) ? (focused ? k_hilite : k_ice)
-                                                                                             : 0x668e8880;
+                                                                                             : 0x66464c47;
         text_line(frame, sub, k_font_small, tx0, ty0 + 32.0f, tx1, k_line_small + 4.0f, sub_color,
                   _text_justification_left, false);
 

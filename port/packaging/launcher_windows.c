@@ -76,10 +76,10 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #define COL_AMBER_BD_HI RGB(255, 174, 61)
 #define COL_AMBER_TEXT  RGB(255, 226, 176)
 #define COL_BTN_DIS     RGB(22, 31, 43)
-#define COL_TEXT        RGB(230, 227, 220)
-#define COL_TEXT_DIM    RGB(180, 175, 166)
-#define COL_TEXT_DIS    RGB(102, 99, 94)
-#define COL_BAR_BG      RGB(9, 10, 12)
+#define COL_TEXT        RGB(232, 232, 232)
+#define COL_TEXT_DIM    RGB(124, 136, 126)
+#define COL_TEXT_DIS    RGB(70, 76, 71)
+#define COL_BAR_BG      RGB(5, 7, 6)
 #define COL_ERR         RGB(255, 112, 112)
 #define COL_OK          RGB(94, 227, 158)
 
@@ -1648,26 +1648,26 @@ static void pick_disc_folder(HWND hwnd) {
 }
 
 
-// ODST's Guide's colours as they show (port/probe/extra/guide_ingame_ui.cpp: its charcoal card, warm grey text and
-// VISR amber, over the frosted backdrop of a dark scene)
-#define COL_G_BACK_TOP   RGB(9, 9, 9)
-#define COL_G_BACK_BOT   RGB(6, 6, 6)
-#define COL_G_HEAD_TOP   RGB(27, 22, 22)
-#define COL_G_HEAD_BOT   RGB(16, 16, 17)
-#define COL_G_CARD_TOP   RGB(15, 16, 17)
-#define COL_G_CARD_BOT   RGB(7, 8, 10)
-#define COL_G_BORDER     RGB(56, 55, 52)
-#define COL_G_RULE       RGB(50, 48, 46)
-#define COL_G_BRACKET    RGB(154, 119, 58)
-#define COL_G_PANE       RGB(24, 23, 23)
-#define COL_G_PANE_BOT   RGB(14, 14, 15)
-#define COL_G_FOOTER     RGB(4, 4, 5)
-#define COL_G_WHITE      RGB(230, 227, 220)
-#define COL_G_HILITE     RGB(234, 230, 223)
-#define COL_G_ICE        RGB(180, 175, 166)
-#define COL_G_DIM        RGB(102, 99, 94)
-#define COL_G_AMBER      RGB(217, 165, 76)
-#define COL_G_FIELD      RGB(9, 10, 12)
+// ODST's menu colours (its main menu, as the game draws it): near-black green-grey panels, grey rules, white
+// selected text and sage-grey items, the crimson selection bar (COL_G_AMBER: its accent, where Halo 3's was amber)
+#define COL_G_BACK_TOP   RGB(8, 9, 8)
+#define COL_G_BACK_BOT   RGB(3, 3, 3)
+#define COL_G_HEAD_TOP   RGB(14, 17, 15)
+#define COL_G_HEAD_BOT   RGB(10, 12, 11)
+#define COL_G_CARD_TOP   RGB(11, 14, 12)
+#define COL_G_CARD_BOT   RGB(6, 8, 7)
+#define COL_G_BORDER     RGB(52, 54, 52)
+#define COL_G_RULE       RGB(102, 103, 102)
+#define COL_G_BRACKET    RGB(102, 103, 102)
+#define COL_G_PANE       RGB(20, 23, 21)
+#define COL_G_PANE_BOT   RGB(10, 13, 11)
+#define COL_G_FOOTER     RGB(10, 14, 12)
+#define COL_G_WHITE      RGB(232, 232, 232)
+#define COL_G_HILITE     RGB(224, 224, 224)
+#define COL_G_ICE        RGB(124, 136, 126)
+#define COL_G_DIM        RGB(70, 76, 71)
+#define COL_G_AMBER      RGB(122, 58, 48)
+#define COL_G_FIELD      RGB(5, 7, 6)
 
 static COLORREF mix_col(COLORREF a, COLORREF b, float t) {
     if (t < 0.0f) t = 0.0f;
@@ -1717,15 +1717,13 @@ static void draw_brackets(HDC hdc, RECT rc, int len) {
     for (int i = 0; i < 8; ++i) fill_col(hdc, parts[i], COL_G_BRACKET);
 }
 
-// ODST's selection bar (the Guide's: the deep crimson of ODST's Campaign and Firefight lobbies): darkening to the
-// right, brighter top and bottom rows, pulsing between its peak and trough every 2 seconds from the peak as the row
-// takes the selection
+// ODST's selection bar (its menus'): dark at both ends, glowing crimson through the middle, pulsing between its
+// peak and trough every 2 seconds from the peak as the row takes the selection
 static const struct { float at; COLORREF peak, trough; } k_bar_stops[] = {
-    { 0.00f, RGB(110, 44, 36), RGB(82, 34, 29) }, { 0.02f, RGB(110, 44, 36), RGB(82, 34, 29) },
-    { 0.23f, RGB(102, 41, 34), RGB(76, 32, 27) }, { 0.40f, RGB(93, 38, 32), RGB(70, 30, 25) },
-    { 0.56f, RGB(84, 34, 29), RGB(63, 27, 23) },  { 0.72f, RGB(72, 30, 26), RGB(54, 24, 21) },
-    { 0.85f, RGB(58, 25, 23), RGB(44, 21, 19) },  { 0.95f, RGB(45, 21, 20), RGB(35, 18, 17) },
-    { 1.00f, RGB(45, 21, 20), RGB(35, 18, 17) },
+    { 0.00f, RGB(12, 10, 9), RGB(10, 9, 8) },    { 0.07f, RGB(21, 15, 13), RGB(17, 12, 11) },
+    { 0.20f, RGB(54, 33, 28), RGB(43, 26, 22) }, { 0.35f, RGB(63, 37, 32), RGB(50, 30, 26) },
+    { 0.62f, RGB(61, 32, 28), RGB(49, 26, 22) }, { 0.78f, RGB(48, 25, 22), RGB(38, 20, 18) },
+    { 0.92f, RGB(18, 11, 10), RGB(14, 9, 8) },   { 1.00f, RGB(11, 9, 8), RGB(9, 7, 6) },
 };
 
 static float nav_pulse(void) {
@@ -2103,7 +2101,7 @@ static void draw_owner_button(const DRAWITEMSTRUCT *dis) {
     COLORREF fg;
     if (disabled) {
         fill_col(hdc, rc, COL_G_CARD_BOT);
-        frame_col(hdc, rc, RGB(40, 39, 37));
+        frame_col(hdc, rc, RGB(34, 36, 34));
         fg = COL_G_DIM;
     } else if (selected) {
         draw_focus_bar(hdc, rc);
@@ -2395,7 +2393,7 @@ static void paint_window(HWND hwnd) {
         fx += draw_prompt(hdc, fx, fy, GLYPH_B, -1, L"B", RGB(196, 48, 40), L"Esc", busy ? L"Cancel" : L"Close") +
               s_px(22);
         if (!busy && g_nav == NAV_GAMERTAG)
-            fx += draw_prompt(hdc, fx, fy, GLYPH_DPAD_LEFT, GLYPH_DPAD_RIGHT, L"< >", RGB(84, 80, 74), L"< >",
+            fx += draw_prompt(hdc, fx, fy, GLYPH_DPAD_LEFT, GLYPH_DPAD_RIGHT, L"< >", RGB(70, 76, 71), L"< >",
                               L"Profile") + s_px(22);
     }
 
