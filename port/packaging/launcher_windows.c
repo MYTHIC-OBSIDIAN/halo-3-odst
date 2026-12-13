@@ -2737,7 +2737,6 @@ static HWND make_button(HWND parent, HINSTANCE hInst, int id, const wchar_t *lab
 
 static int run_setup_gui(HINSTANCE hInst, int auto_start) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-    InitializeCriticalSection(&g_ui.lock);
 
     // Query system DPI
     HDC sc = GetDC(NULL);
@@ -2933,7 +2932,6 @@ static int run_setup_gui(HINSTANCE hInst, int auto_start) {
     if (has_private_font) RemoveFontResourceExW(font_path, FR_PRIVATE, NULL);
     if (g_ui.icon_big) DestroyIcon(g_ui.icon_big);
     if (g_ui.icon_small) DestroyIcon(g_ui.icon_small);
-    DeleteCriticalSection(&g_ui.lock);
     CoUninitialize();
     return g_ui.launch_after_ui;
 }
@@ -3454,6 +3452,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     if (pr != 0) return pr;
 
     load_launcher_prefs();
+    // The setup and prewarm workers report through g_ui.lock on every path: the window's, the headless one and
+    // "Skip launcher"'s (which opens no window but still runs the prewarm). It lives as long as the process.
+    InitializeCriticalSection(&g_ui.lock);
 
     // Hold Shift on launch to reopen launcher even when "Skip launcher" is checked
     if (!g_cfg.headless && (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0) {
@@ -3470,9 +3471,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
 
     if (g_cfg.headless) {
         if (!ready) {
-            InitializeCriticalSection(&g_ui.lock);
             DWORD rc = setup_worker_proc(NULL);
-            DeleteCriticalSection(&g_ui.lock);
             if (rc != 0) return (int)rc;
         }
         return launch_game();
