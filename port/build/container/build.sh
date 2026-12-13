@@ -229,6 +229,10 @@ fi
 
       clang --target=x86_64-w64-mingw32 --sysroot=/opt/mingw64 -isystem /opt/mingw64/include \
         -O2 -Wall -Wextra "${launcher_defs[@]}" -c /src/port/packaging/launcher_windows.c -o "$wdir/launcher_windows.obj"
+      # Import 360 Profile, a launcher button: the profile importer built in (port/tools/import-profile)
+      clang --target=x86_64-w64-mingw32 --sysroot=/opt/mingw64 -isystem /opt/mingw64/include \
+        -O2 -Wall -Wextra -DIMPORT_PROFILE_EMBED -c /src/port/tools/import-profile/import_profile.c \
+        -o "$wdir/import_profile_embed.obj"
       # Import 360 Content, a launcher button: the 360 screenshot importer built in (port/tools/import-variants)
       clang --target=x86_64-w64-mingw32 --sysroot=/opt/mingw64 -isystem /opt/mingw64/include \
         -O2 -Wall -Wextra -DIMPORT_VARIANTS_EMBED -c /src/port/tools/import-variants/import_variants.c \
@@ -236,7 +240,8 @@ fi
       clang --target=x86_64-w64-mingw32 --sysroot=/opt/mingw64 -isystem /opt/mingw64/include \
         -O2 -Wall -Wextra -c /src/port/sdk/kernel/stfs.c -o "$wdir/import_stfs.obj"
       lld-link /nologo /machine:x64 /subsystem:windows /entry:WinMainCRTStartup /nodefaultlib /Brepro \
-        /out:"$wdir/Halo3ODST.exe" "$wdir/launcher_windows.obj" "$wdir/import_variants_embed.obj" "$wdir/import_stfs.obj" \
+        /out:"$wdir/Halo3ODST.exe" "$wdir/launcher_windows.obj" "$wdir/import_profile_embed.obj" \
+        "$wdir/import_variants_embed.obj" "$wdir/import_stfs.obj" \
         "$wdir/win64_crt_glue.obj" "$res_launcher" \
         "$MINGW64_LIB/crt2.o" "$MINGW64_LIB/libmingw32.a" "$MINGW64_LIB/libmsvcrt.a" "$MINGW64_LIB/libmingwex.a" \
         "$MINGW64_LIB/libkernel32.a" "$MINGW64_LIB/libuser32.a" "$MINGW64_LIB/libgdi32.a" \

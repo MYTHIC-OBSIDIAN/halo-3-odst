@@ -1415,8 +1415,8 @@ static void update_button_states(void) {
     BOOL idle = !g_ui.busy;
     BOOL ready_idle = g_ui.ready_to_play && idle;
 
-    // Set up: Play Halo 3: ODST and Import 360 Content. Not yet (first run, or Setup reopened): ODST Disc and Disc
-    // Folder... Busy: Cancel at the right (there is no Close button: Esc, B or the title bar's close).
+    // Set up: Play Halo 3: ODST, Import 360 Profile and Import 360 Content. Not yet (first run, or Setup reopened): ODST
+    // Disc and Disc Folder... Busy: Cancel at the right (there is no Close button: Esc, B or the title bar's close).
     int pad = s_px(28), bw = s_px(142), bh = s_px(36), gap = s_px(12), y1 = s_px(508);
     int c0 = pad;
     int c3 = pad + (bw + gap) * 3;
@@ -1426,8 +1426,10 @@ static void update_button_states(void) {
     const int disc_x = next_x;
     if (show_disc) next_x += bw + gap;
     const int folder_x = next_x;
-    // Import 360 Content once ODST is set up
-    const int import_maps_x = next_x;
+    // Import 360 Profile and Import 360 Content once ODST is set up
+    const int import_x = next_x;
+    const int import_maps_x = import_x + bw + gap;
+    const BOOL show_import = g_ui.ready_to_play && import_x <= c3;
     const BOOL show_import_maps = g_ui.ready_to_play && import_maps_x <= c3;
 
     if (g_ui.btn_play) {
@@ -1454,6 +1456,12 @@ static void update_button_states(void) {
     }
     if (g_ui.edit_profile) ShowWindow(g_ui.edit_profile, idle ? SW_SHOW : SW_HIDE);
     layout_profile_controls();
+    if (g_ui.btn_import) {
+        MoveWindow(g_ui.btn_import, import_x, y1, bw, bh, TRUE);
+        ShowWindow(g_ui.btn_import, show_import ? SW_SHOW : SW_HIDE);
+        EnableWindow(g_ui.btn_import, idle && show_import);
+        InvalidateRect(g_ui.btn_import, NULL, FALSE);
+    }
     if (g_ui.btn_import_maps) {
         MoveWindow(g_ui.btn_import_maps, import_maps_x, y1, bw, bh, TRUE);
         ShowWindow(g_ui.btn_import_maps, show_import_maps ? SW_SHOW : SW_HIDE);
@@ -1509,6 +1517,55 @@ static void pick_iso_file(HWND hwnd) {
         g_cfg.reextract = 1;
         start_setup_worker();
     }
+}
+
+// The Xbox 360 profile importer (port/tools/import-profile/import_profile.c, built into the launcher)
+int import_profile_embedded(const char *folder, const char *profile_folder, int force, const char **report_text);
+
+static void show_import_report(HWND hwnd, const char *text, UINT icon) {
+    static wchar_t wide[8192];
+    if (!MultiByteToWideChar(CP_ACP, 0, text, -1, wide, (int)(sizeof(wide) / sizeof(wide[0])))) wide[0] = 0;
+    MessageBoxW(hwnd, wide, L"Import 360 Profile", icon | MB_OK);
+}
+
+// Import 360 Profile: asks for the profile's folder (a copied Content\<XUID> folder, or any folder holding the
+// profile package), imports its Halo 3: ODST progress into the profile folder (data\profiles), and lists it in the
+// gamertag menu.
+static void import_360_profile(HWND hwnd) {
+    BROWSEINFOW bi;
+    ZeroMemory(&bi, sizeof(bi));
+    bi.hwndOwner = hwnd;
+    bi.lpszTitle = L"Select the Xbox 360 profile folder to import (the folder named with the profile's ID, "
+                   L"holding FFFE07D1\\00010000\\<profile>)";
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_NONEWFOLDERBUTTON;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
+    if (!pidl) return;
+    wchar_t folder[MAX_PATH] = {0};
+    const BOOL have = SHGetPathFromIDListW(pidl, folder);
+    CoTaskMemFree(pidl);
+    char path[PATH_CAP], data[PATH_CAP];
+    BOOL lossy = FALSE, data_lossy = FALSE;
+    ensure_dir_recursive(g_cfg.profiles_dir);
+    if (!have || !WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, folder, -1, path, sizeof(path), NULL, &lossy) || lossy ||
+        !WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, g_cfg.profiles_dir, -1, data, sizeof(data), NULL, &data_lossy) ||
+        data_lossy) {
+        MessageBoxW(hwnd, L"That folder's path cannot be read. Move the profile folder somewhere with a plain name "
+                          L"(for example C:\\360 Profile) and try again.",
+                    L"Import 360 Profile", MB_ICONERROR | MB_OK);
+        return;
+    }
+    const char *report_text = "";
+    int result = import_profile_embedded(path, data, 0, &report_text);
+    if (result == 2) { // already imported, with progress here
+        if (MessageBoxW(hwnd, L"This profile has already been imported, and it has progress here.\n\n"
+                              L"Replace that progress with the Xbox 360 profile's? (The old files are kept as .bak.)",
+                        L"Import 360 Profile", MB_ICONQUESTION | MB_YESNO) != IDYES)
+            return;
+        result = import_profile_embedded(path, data, 1, &report_text);
+    }
+    show_import_report(hwnd, report_text, result == 0 ? MB_ICONINFORMATION : MB_ICONERROR);
+    add_catalog_profiles();
+    update_button_states();
 }
 
 // The 360 screenshot importer (port/tools/import-variants/import_variants.c, built into the launcher)
@@ -2583,6 +2640,9 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             ensure_dir_recursive(g_cfg.data_dir);
             ShellExecuteW(hwnd, L"open", g_cfg.data_dir, NULL, NULL, SW_SHOWNORMAL);
             return 0;
+        case IDC_BTN_IMPORT:
+            import_360_profile(hwnd);
+            return 0;
         case IDC_BTN_IMPORT_MAPS:
             import_maps_and_modes(hwnd);
             return 0;
@@ -2796,11 +2856,12 @@ static int run_setup_gui(HINSTANCE hInst, int auto_start) {
         ui_set_status(0, 0, L"Halo 3: ODST Setup", reason[0] ? reason : L"Preparing Halo 3: ODST data...");
     }
 
-    // Only these: Play Halo 3: ODST and Import 360 Content, with the media pickers while ODST is not set up yet
+    // Only these: Play Halo 3: ODST, Import 360 Profile and Import 360 Content, with the media pickers while ODST is not set up yet
     // (update_button_states places and shows them)
     g_ui.btn_play    = make_button(hwnd, hInst, IDC_BTN_PLAY,    L"Play ODST",       c0, y1, bw, bh);
     g_ui.btn_iso     = make_button(hwnd, hInst, IDC_BTN_ISO,     L"ODST Disc",       c0, y1, bw, bh);
     g_ui.btn_folder  = make_button(hwnd, hInst, IDC_BTN_FOLDER,  L"Disc Folder...",  c1, y1, bw, bh);
+    g_ui.btn_import  = make_button(hwnd, hInst, IDC_BTN_IMPORT,  L"Import 360 Profile", c1, y1, bw, bh);
     g_ui.btn_import_maps = make_button(hwnd, hInst, IDC_BTN_IMPORT_MAPS, L"Import 360 Content",
                                        c1, y1, bw, bh);
     g_ui.btn_cancel  = make_button(hwnd, hInst, IDC_BTN_CANCEL,  L"Cancel",          c3, y1, bw, bh);

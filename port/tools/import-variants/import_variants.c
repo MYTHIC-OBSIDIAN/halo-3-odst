@@ -77,6 +77,7 @@ __declspec(dllimport) int __stdcall MoveFileExA(const char *from, const char *to
 #define IMPORT_OK 0
 #define IMPORT_FAILED 1
 
+#if !defined(IMPORT_VARIANTS_EMBED) // (in the launcher, import_profile.c's XeCryptSha serves both)
 // ---- SHA-1, for the STFS reader's hash checks (port/sdk/kernel/stfs.c calls XeCryptSha) ----
 
 typedef struct {
@@ -139,6 +140,7 @@ void XeCryptSha(const void *in1, unsigned int size1, const void *in2, unsigned i
     for (int i = 0; i < 20; i++) digest[i] = (unsigned char)(s.h[i / 4] >> (24 - 8 * (i % 4)));
     memcpy(out, digest, out_size < 20 ? out_size : 20);
 }
+#endif
 
 // ---- what the import says ----
 
