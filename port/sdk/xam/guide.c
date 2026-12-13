@@ -36,8 +36,8 @@ __declspec(dllimport) char *__cdecl getenv(const char *name);
 char *getenv(const char *name);
 #endif
 
-#include "guide.h"
 #include "../runtime/port_cpu.h"
+#include "guide.h"
 #include "clipboard.h"
 #include "guide_host.h"
 #include "guide_ingame.h"
@@ -146,6 +146,8 @@ typedef struct {
     unsigned long stale;                       // D-pad directions held since before the first poll (ignored)
     guide_repeat repeat;                       // ... and its left stick and D-pad's repeat
     int signin_user;                           // player slot (0..3) being edited by GUIDE_PAGE_SIGNIN/CREATE/LIVE_CONNECT, -1 own
+    int achievement_filter;                    // the Achievements page shows (Y): k_achievement_filters
+    int achievement_sort;                      // ... in the order (D-pad left / right): k_achievement_sorts
 } guide_pane;
 
 static const char *const k_review_choices[] = {
@@ -793,7 +795,7 @@ static void signin_items(unsigned long user, guide_item *items, int *count)
 
 // The menu's lobby items: Copy Lobby Code (while the players are in a lobby another console can join), Join by Lobby
 // Code (a profile signed in to join with).
-static void lobby_items(const port_profile_user_info *info, guide_item *items, int *count)
+__attribute__((unused)) static void lobby_items(const port_profile_user_info *info, guide_item *items, int *count)
 {
     const char *why = "";
     guide_item *item = &items[(*count)++];
@@ -837,6 +839,60 @@ static void friend_items(int blade, guide_item *items, int *count)
     }
 }
 
+// Whether the game is on its main menu (no game under way): the menu's Account item shows then only. Set every frame
+// by the game's UI update (src/interfacelibxbox/user_interface.cpp).
+static volatile int g_guide_main_menu;
+
+void port_guide_set_main_menu(int main_menu)
+{
+    g_guide_main_menu = main_menu != 0;
+}
+
+// The Achievements page: Y shows all, the unlocked or the locked; the D-pad's left and right sort them by the date
+// unlocked (the newest first, then the locked in the game's order, as the console's Guide listed them) or by gamerscore
+// (the highest first).
+static const char *const k_achievement_filters[3] = { "All", "Unlocked", "Locked" };
+static const char *const k_achievement_sorts[2] = { "Date Unlocked", "Gamerscore" };
+
+// Whether achievement `a` goes before `b` in `sort`'s order.
+static int achievement_before(int sort, const guide_achievement *a, int ai, const guide_achievement *b, int bi)
+{
+    if (sort == 1) {
+        if (a->gamerscore != b->gamerscore)
+            return a->gamerscore > b->gamerscore;
+    } else {
+        if ((a->earned != 0) != (b->earned != 0))
+            return a->earned != 0;
+        if (a->earned) {
+            const unsigned long long at = ((unsigned long long)a->earned_high << 32) | a->earned_low;
+            const unsigned long long bt = ((unsigned long long)b->earned_high << 32) | b->earned_low;
+            if (at != bt)
+                return at > bt;
+        }
+    }
+    return ai < bi;
+}
+
+// The indices of the achievements pane `pane` shows, in its order; returns how many.
+static int achievement_order(const guide_pane *pane, int order[GUIDE_ITEMS])
+{
+    const int filter = pane->achievement_filter % 3, sort = pane->achievement_sort % 2;
+    int count = 0;
+    for (unsigned long i = 0; i < g_guide.achievement_count && count < GUIDE_ITEMS; i++) {
+        const int earned = g_guide.achievements[i].earned != 0;
+        if ((filter == 1 && !earned) || (filter == 2 && earned))
+            continue;
+        int at = count++;
+        while (at > 0 && achievement_before(sort, &g_guide.achievements[i], (int)i,
+                                            &g_guide.achievements[order[at - 1]], order[at - 1])) {
+            order[at] = order[at - 1];
+            at--;
+        }
+        order[at] = (int)i;
+    }
+    return count;
+}
+
 static int build_level_items(int pane_index, const guide_level *level, guide_item *items)
 {
     __builtin_memset(items, 0, sizeof(guide_item) * GUIDE_ITEMS);
@@ -866,19 +922,13 @@ static int build_level_items(int pane_index, const guide_level *level, guide_ite
             int id, blade;
             const char *text;
         } k_menu[] = {
-            { GUIDE_ITEM_RESUME, 0, "Resume Game" },
-            { GUIDE_ITEM_CONNECT_LIVE, 0, 0 },
             { GUIDE_ITEM_PROFILES, 0, "Profiles" },
             { GUIDE_ITEM_BLADE, GUIDE_BLADE_ACHIEVEMENTS, "Achievements" },
-            { GUIDE_ITEM_BLADE, GUIDE_BLADE_FRIENDS, "Friends" },
-            { GUIDE_ITEM_BLADE, GUIDE_BLADE_PLAYERS, "Recent Players" },
-            { GUIDE_ITEM_BLADE, GUIDE_BLADE_MESSAGES, "Messages" },
         };
+        // the menu is these, then Sign Out (when signed in) and, on the main menu, Account (back to the launcher): no
+        // Resume Game (the guide button closes it), Live, friends, players, messages, lobby codes (System Link and
+        // splitscreen only) or Close Game (QUIT on the main menu closes the game)
         for (unsigned i = 0; i < sizeof(k_menu) / sizeof(k_menu[0]); i++) {
-            if (k_menu[i].id == GUIDE_ITEM_CONNECT_LIVE) {
-                add_live_signin(user, &info, items, &count);
-                continue;
-            }
             guide_item *item = &items[count++];
             item->id = k_menu[i].id;
             item->arg = (unsigned long)k_menu[i].blade;
@@ -891,15 +941,8 @@ static int build_level_items(int pane_index, const guide_level *level, guide_ite
                        info.kind == PORT_SIGNIN_GUEST) {
                 item->enabled = 0;
                 item->why = "Guests do not earn achievements.";
-            } else if (item->id == GUIDE_ITEM_BLADE && k_menu[i].blade == GUIDE_BLADE_MESSAGES) {
-                const unsigned long invites = port_invite_inbox_count();
-                if (invites != 0) {
-                    append_number(item->detail, GUIDE_LABEL, invites);
-                    append(item->detail, GUIDE_LABEL, invites == 1 ? " game invite" : " game invites");
-                }
             }
         }
-        lobby_items(&info, items, &count);
         if (info.kind != PORT_SIGNIN_NONE) {
             guide_item *item = &items[count++];
             item->id = GUIDE_ITEM_SIGN_OUT;
@@ -907,10 +950,11 @@ static int build_level_items(int pane_index, const guide_level *level, guide_ite
             user_name(user, item->detail);
             item->enabled = 1;
         }
-        {
+        if (g_guide_main_menu) {
             guide_item *item = &items[count++];
-            item->id = GUIDE_ITEM_CLOSE_GAME;
-            copy(item->text, GUIDE_LABEL, "Close Game");
+            item->id = GUIDE_ITEM_ACCOUNT;
+            copy(item->text, GUIDE_LABEL, "Account");
+            copy(item->about, sizeof(item->about), "Closes Halo 3: ODST and opens the launcher.");
             item->enabled = 1;
         }
         break;
@@ -963,9 +1007,13 @@ static int build_level_items(int pane_index, const guide_level *level, guide_ite
         break;
     case GUIDE_PAGE_BLADE:
         if (level->arg == GUIDE_BLADE_ACHIEVEMENTS && achievements_current(pane_index)) {
-            for (unsigned long i = 0; i < g_guide.achievement_count && count < GUIDE_ITEMS; i++) {
+            int order[GUIDE_ITEMS];
+            const int shown = achievement_order(pane, order);
+            for (int k = 0; k < shown && count < GUIDE_ITEMS; k++) {
+                const unsigned long i = (unsigned long)order[k];
                 guide_item *item = &items[count++];
                 item->id = GUIDE_ITEM_INFO;
+                item->arg = i;
                 item->image_id = g_guide.achievements[i].image_id;
                 copy(item->text, GUIDE_LABEL, g_guide.achievements[i].label);
                 append_number(item->detail, GUIDE_LABEL, g_guide.achievements[i].gamerscore);
@@ -1165,6 +1213,14 @@ static void blade_text(int pane_index, int blade, guide_view_pane *view)
             append(view->body, GUIDE_TEXT, " of ");
             append_number(view->body, GUIDE_TEXT, total);
             append(view->body, GUIDE_TEXT, " G");
+            const guide_pane *pane = &g_guide.panes[pane_index];
+            append(view->body, GUIDE_TEXT, "\nShowing ");
+            append(view->body, GUIDE_TEXT, k_achievement_filters[pane->achievement_filter % 3]);
+            append(view->body, GUIDE_TEXT, ", by ");
+            append(view->body, GUIDE_TEXT, k_achievement_sorts[pane->achievement_sort % 2]);
+            int order[GUIDE_ITEMS];
+            if (achievement_order(pane, order) == 0)
+                append(view->body, GUIDE_TEXT, pane->achievement_filter == 1 ? "\nNone unlocked yet." : "\nAll unlocked.");
         }
         break;
     case GUIDE_BLADE_FRIENDS:
@@ -1358,8 +1414,8 @@ static void pane_view(int pane_index, guide_view_pane *view)
         else if (!item->enabled && item->why != 0)
             copy(view->hint, sizeof(view->hint), item->why);
         else if (level->page == GUIDE_PAGE_BLADE && level->arg == GUIDE_BLADE_ACHIEVEMENTS &&
-                 (unsigned long)view->selected < g_guide.achievement_count) {
-            const guide_achievement *achievement = &g_guide.achievements[view->selected];
+                 items[view->selected].arg < g_guide.achievement_count) {
+            const guide_achievement *achievement = &g_guide.achievements[items[view->selected].arg];
             copy(view->hint, sizeof(view->hint), achievement->earned ? "Unlocked. " : "Locked. ");
             append(view->hint, sizeof(view->hint), achievement->description);
         }
@@ -1757,6 +1813,11 @@ static void choose(int pane_index, guide_effects *fx)
         changed(fx);
         break;
     }
+    case GUIDE_ITEM_ACCOUNT: // the launcher, then the game closes
+        guide_host_open_launcher();
+        port_exit_flush();
+        port_exit(0);
+        break;
     case GUIDE_ITEM_CLOSE_GAME:
         port_exit_flush();
         port_exit(0);
@@ -2160,6 +2221,24 @@ static int osk_pad_key(int pane_index, int key, unsigned long *character, int *s
 
 static int guide_button_event(unsigned button);
 
+// The Achievements page's Y (`step` 0: the next filter) and D-pad left / right (`step` -1 / 1: the sort before or
+// after): 1 when pane `pane_index` shows that page (the list back at its top), else 0.
+static int achievements_key(int pane_index, int step, guide_effects *fx)
+{
+    guide_pane *pane = &g_guide.panes[pane_index];
+    guide_level *level = pane_level(pane);
+    if (level->page != GUIDE_PAGE_BLADE || level->arg != GUIDE_BLADE_ACHIEVEMENTS || !achievements_current(pane_index))
+        return 0;
+    if (step == 0)
+        pane->achievement_filter = (pane->achievement_filter + 1) % 3;
+    else
+        pane->achievement_sort = (pane->achievement_sort + 1) % 2; // two orders: either way swaps them
+    level->selected = 0;
+    pane->notice[0] = 0;
+    changed(fx);
+    return 1;
+}
+
 int guide_host_navigation_key(int code, int shift)
 {
     // Printable keys arrive as text, where the focused field gets first use of them.
@@ -2293,7 +2372,9 @@ static void act(int pane_index, int key, unsigned long character, int keyboard, 
     case GUIDE_KEY_LEFT:
     case GUIDE_KEY_RIGHT:
     {
-        if (keyboard) { // the panes side by side
+        if (achievements_key(pane_index, key == GUIDE_KEY_LEFT ? -1 : 1, fx)) {
+            sound = GUIDE_SOUND_HORIZONTAL_NAVIGATION; // the Achievements page: its order
+        } else if (keyboard) { // the panes side by side
             if (next_pane(key == GUIDE_KEY_LEFT ? -1 : 1, fx))
                 sound = GUIDE_SOUND_HORIZONTAL_NAVIGATION;
         } else if (g_guide.focus != pane_index) { // a controller's own pane: the window's keys follow it, silently
@@ -2302,6 +2383,10 @@ static void act(int pane_index, int key, unsigned long character, int keyboard, 
         }
         break;
     }
+    case OSK_SHIFT: // Y (outside the keyboards and the sign-in grid)
+        if (achievements_key(pane_index, 0, fx))
+            sound = GUIDE_SOUND_Y_BUTTON; // the Achievements page: its filter
+        break;
     case GUIDE_KEY_PREVIOUS_TAB:
     case GUIDE_KEY_NEXT_TAB:
         if (switch_tab(pane_index, key == GUIDE_KEY_PREVIOUS_TAB ? -1 : 1, keyboard, fx))

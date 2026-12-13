@@ -30,6 +30,7 @@
 #include <string.h>
 #include <poll.h>
 #include <unistd.h>
+#include <stdio.h>
 
 int guide_view_get_osk(guide_view *view, const char **grids, int *selected);
 const char *guide_osk_label(char key, int compact, char literal[2]);
@@ -1001,3 +1002,53 @@ int guide_host_thread_start(void (*entry)(void *argument), void *argument)
     return started;
 }
 #endif // !_WIN32
+
+// ---- the launcher (the guide's Account item) ----
+
+void guide_host_open_launcher(void)
+{
+    // halo3-odst-launcher beside the game's folder (a release: bin/halo3-odst and halo3-odst-launcher beside bin/), or beside the game
+    char path[1024];
+    const ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - 32);
+    if (n <= 0)
+        return;
+    path[n] = 0;
+    char *slash = strrchr(path, '/');
+    if (slash == 0)
+        return;
+    *slash = 0;
+    char candidates[2][1100];
+    char *parent = strrchr(path, '/');
+    snprintf(candidates[0], sizeof(candidates[0]), "%.*s/halo3-odst-launcher", parent ? (int)(parent - path) : 0, path);
+    snprintf(candidates[1], sizeof(candidates[1]), "%s/halo3-odst-launcher", path);
+    for (int i = 0; i < 2; i++) {
+        if (access(candidates[i], X_OK) != 0)
+            continue;
+        const pid_t child = fork();
+        if (child == 0) {
+            setsid();
+            // not the game's ODST_* / PORT_* settings (guide_windows.c: guide_clear_launch_environment)
+            extern char **environ;
+            for (int again = 1; again;) {
+                again = 0;
+                for (char **entry = environ; entry && *entry; entry++) {
+                    if (strncmp(*entry, "ODST_", 5) == 0 || strncmp(*entry, "PORT_", 5) == 0) {
+                        char name[256];
+                        const char *equals = strchr(*entry, '=');
+                        const size_t length = equals ? (size_t)(equals - *entry) : strlen(*entry);
+                        if (length > 0 && length < sizeof(name)) {
+                            memcpy(name, *entry, length);
+                            name[length] = 0;
+                            unsetenv(name);
+                            again = 1;
+                            break;
+                        }
+                    }
+                }
+            }
+            execl(candidates[i], candidates[i], "--setup", (char *)0);
+            _exit(127);
+        }
+        return;
+    }
+}

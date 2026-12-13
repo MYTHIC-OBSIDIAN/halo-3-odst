@@ -83,7 +83,8 @@ static const config_setting k_settings[PORT_SETTING_COUNT] = {
     { k_section_display, "renderer", "ODST_RENDERER", k_kind_choice, 0, 0, 0, k_renderers, "auto",
       "the graphics API: auto (Vulkan) or vulkan" },
     { k_section_display, "hd_text", "ODST_HD_TEXT", k_kind_flag, 1, 0, 0, 0, "1",
-      "1: use high-resolution fonts, menu logos, and map icons where available; 0: use the original assets" },
+      "1: use high-resolution fonts, menu logos, map icons, controller button icons, and weapon and vehicle textures\n"
+      "where available (Settings > Graphics > HD Assets, or F9); 0: the original assets" },
     { k_section_display, "draw_distance", "ODST_DRAW_DISTANCE", k_kind_choice, 1, 0, 0, k_draw_distances, "2",
       "object and decorator draw distance: 1 (original), 2 (high), or 4 (ultra)" },
     { k_section_display, "anisotropy", "ODST_ANISOTROPY", k_kind_choice, 1, 0, 0, k_anisotropies, "16",
@@ -1568,12 +1569,15 @@ static int flag_now(int setting, int fallback)
     return on >= 0 ? on : fallback;
 }
 
+// One setting (hd_text, "HD Assets" in Settings > Graphics) for the high-resolution fonts, logos, map icons, button
+// icons and textures, as the Halo 3 port's hd_assets
 PORT_MS_ABI int port_config_hd_text(void)
 {
     if (__builtin_expect(__atomic_load_n(&g_config.initialized, __ATOMIC_ACQUIRE), 1))
         return __atomic_load_n(&g_config_cache.hd_text, __ATOMIC_RELAXED);
     return flag_now(PORT_SETTING_HD_TEXT, 1);
 }
+PORT_MS_ABI int port_config_hd_assets(void) { return port_config_hd_text(); }
 
 PORT_MS_ABI float port_config_draw_distance(void)
 {

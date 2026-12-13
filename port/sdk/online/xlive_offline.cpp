@@ -1856,7 +1856,14 @@ unsigned int port_guide_achievements(unsigned int user_index, guide_achievement 
         achievement->id = get16_be(entry);
         achievement->image_id = get32_be(entry + 8);
         achievement->gamerscore = get16_be(entry + 12);
-        achievement->earned = achievement_record_find(table, achievement->id) != 0;
+        const s_achievement_record *record = achievement_record_find(table, achievement->id);
+        achievement->earned = record != 0;
+        if (record) {
+            unsigned __int64 when = 0;
+            memcpy(&when, &record->achieved, sizeof(when));
+            achievement->earned_low = (unsigned int)when;
+            achievement->earned_high = (unsigned int)(when >> 32);
+        }
         const bool secret = !achievement->earned && (get32_be(entry + 16) & 0x8) == 0;
         WCHAR text[k_achievement_description_chars];
         spa_string(get16_be(entry + 2), text, k_achievement_label_chars);

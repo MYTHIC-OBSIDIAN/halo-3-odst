@@ -133,6 +133,7 @@ int port_config_window_mode(void);  // port_window_mode
 unsigned long port_config_fps_cap(void); // 0 uncapped, 30..1000
 int port_config_vsync(void);        // -1 auto (on at 30 FPS, off above), 0 off, 1 on
 PORT_MS_ABI int port_config_hd_text(void);     // 0 original fonts, 1 HD fonts
+PORT_MS_ABI int port_config_hd_assets(void);   // the same setting: 0 original textures, 1 bin/hd/hd_assets.pack's
 PORT_MS_ABI float port_config_draw_distance(void); // 1 original, 2 high, 4 ultra
 PORT_MS_ABI unsigned int port_config_anisotropy(void); // 0 original, 4, 8, 16
 PORT_MS_ABI unsigned int port_config_antialiasing(void); // 0 off, 1 fxaa, 2 smaa

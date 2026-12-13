@@ -112,6 +112,7 @@
 #include "interface/gui_screens/scoreboard/gui_screen_scoreboard_types.h"
 
 
+extern "C" void port_guide_set_main_menu(int main_menu); // port/sdk/xam/guide.c
 extern "C" {
 
 
@@ -190,6 +191,10 @@ void user_interface_update(float elapsed_seconds)
     bool in_progress = false;
     if (game && game->game_in_progress && !game->initializing && game->map_active)
         in_progress = true;
+#if !defined(_XBOX) || defined(__clang__)
+    // PC: the guide's Account item is offered on the main menu only (port/sdk/xam/guide.c)
+    port_guide_set_main_menu(game == 0 || !in_progress || game->options.game_mode == 3);
+#endif
     if (in_progress)
     {
 #if defined(HALO3_64BIT)

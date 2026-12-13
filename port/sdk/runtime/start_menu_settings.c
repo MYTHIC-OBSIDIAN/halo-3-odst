@@ -37,7 +37,7 @@ static port_setting_descriptor k_display_rows[] = {
 };
 
 static const port_setting_descriptor k_graphics_rows[] = {
-    { PORT_SETTING_HD_TEXT, "HD Assets", "Use HD fonts, menu logos, and map banners when available.",
+    { PORT_SETTING_HD_TEXT, "HD Assets", "High-resolution fonts, menu logos, map banners, button icons, weapons and vehicles (also F9).",
       { "0", "1" }, { "Off", "On" } },
     { PORT_SETTING_DRAW_DISTANCE, "Draw Distance", "Extends object and decorator visibility and keeps higher object detail farther away.",
       { "1", "2", "4" }, { "Original", "High (2x)", "Ultra (4x)" } },

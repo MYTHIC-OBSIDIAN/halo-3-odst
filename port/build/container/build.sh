@@ -585,6 +585,11 @@ EOF
           fi
         done
       fi
+      # Optional local HD Assets pack (not in the repository: the texture pack art of the Halo 3 port, made by its
+      # port/tools/hd-assets/build_pack.py): build-pc/hd/hd_assets.pack, staged as bin/hd/hd_assets.pack
+      if [ -f /src/build-pc/hd/hd_assets.pack ]; then
+        install -D -m 0644 /src/build-pc/hd/hd_assets.pack "$WIN_STAGE/bin/hd/hd_assets.pack"
+      fi
       printf "%s\n" "$version"                    > "$WIN_STAGE/VERSION"
       printf "%s\n" "$shader_abi"                 > "$WIN_STAGE/SHADER_ABI"
       cp /etc/odst-build-manifest                 "$WIN_STAGE/BUILD_MANIFEST.txt"

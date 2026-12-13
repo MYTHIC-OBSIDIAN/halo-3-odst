@@ -421,27 +421,6 @@ void c_gui_bitmap_widget::assemble_render_data(s_gui_widget_render_data *render_
             bitmap_render_data->sprite.frame_index = m_animated_state.bitmap_frame_index;
         }
     }
-#if !defined(_XBOX) || defined(__clang__)
-    bool is_network_mode_live_logo = false;
-    if (m_animated_state.bitmap_sequence_index == 0 && m_animated_state.bitmap_frame_index == 0 &&
-        bitmap_definition_index != -1 && !scaled && !player_emblem)
-    {
-        for (c_gui_widget *w = this; w != 0; w = robust_pointer_get_repaired_value(&w->m_parent))
-        {
-            if (w->m_name == 0x1038c || w->m_name == 0x10331)
-            {
-                is_network_mode_live_logo = true;
-                break;
-            }
-        }
-    }
-    // the game's own Xbox Live logo (the Network Mode selector's): no rebranded logo over it
-    (void)is_network_mode_live_logo;
-    if (false)
-        bitmap_render_data->flags |= 0x8000;
-    else
-        bitmap_render_data->flags &= ~0x8000;
-#endif
     {
         real_argb_color tint;
         const real_argb_color *cumulative_tint = get_cumulative_color_tint(&tint);
@@ -506,8 +485,6 @@ static __forceinline void c_gui_bitmap_widget_offset_bounds(unsigned long remain
         }
     }
 }
-
-extern "C" void *port_get_slopbox_live_logo_texture(void);
 
 // @address 0x4e70c0 c_gui_bitmap_widget_render
 extern "C" void c_gui_bitmap_widget_render(const s_gui_bitmap_widget_render_data *render_data, const rectangle2d *window_bounds)
@@ -668,52 +645,6 @@ void gui_render_bitmap_with_texture_bounds(const s_gui_bitmap_widget_render_data
                         shader_index = 88;
                     }
                 }
-            }
-        }
-        else if ((render_data->flags & 0x8000) != 0)
-        {
-            void *logo_tex = port_get_slopbox_live_logo_texture();
-            if (logo_tex)
-            {
-                texture = c_rasterizer_texture_ref(static_cast<D3DBaseTexture *>(logo_tex));
-                u0 = 0.0f;
-                texture_top = 0.0f;
-                u1 = 1.0f;
-                texture_bottom = 1.0f;
-                flipped = false;
-                const float box_w = effective_bounds.points[2].x - effective_bounds.points[0].x;
-                const float box_h = effective_bounds.points[1].y - effective_bounds.points[0].y;
-                const float logo_aspect = 2.0f; // 512x256
-                if (box_w > 0.0f && box_h > 0.0f)
-                {
-                    const float box_aspect = box_w / box_h;
-                    if (box_aspect > logo_aspect)
-                    {
-                        const float fit_w = box_h * logo_aspect;
-                        const float dx = (box_w - fit_w) * 0.5f;
-                        effective_bounds.points[0].x += dx;
-                        effective_bounds.points[1].x += dx;
-                        effective_bounds.points[2].x -= dx;
-                        effective_bounds.points[3].x -= dx;
-                    }
-                    else if (box_aspect < logo_aspect)
-                    {
-                        const float fit_h = box_w / logo_aspect;
-                        const float dy = (box_h - fit_h) * 0.5f;
-                        effective_bounds.points[0].y += dy;
-                        effective_bounds.points[2].y += dy;
-                        effective_bounds.points[1].y -= dy;
-                        effective_bounds.points[3].y -= dy;
-                    }
-                }
-            }
-            else if (render_data->bitmap_definition_index != NONE)
-            {
-#if defined(HALO3_64BIT)
-                bitmap_tag_lookup = true;
-#endif
-                bitmap = get_bitmap_and_hardware_format(render_data->bitmap_definition_index, render_data->sprite.sequence_index, render_data->sprite.frame_index,
-                                                        &texture);
             }
         }
         else if (render_data->bitmap_definition_index != NONE)

@@ -276,6 +276,15 @@ static int port_settings_capture_key(int code)
     return 1;
 }
 
+// F9 turns HD Assets (Settings > Graphics: the HD fonts, logos, map icons, button icons and textures) on and off, as
+// the menu would (and saves it). F9 is in no default binding, no context's fixed keys and no system shortcut; a key
+// being captured for a binding stays the capture's, and the Guide keeps the keys while open.
+static void toggle_hd(void)
+{
+    port_config_set(PORT_SETTING_HD_TEXT, port_config_hd_text() ? "0" : "1");
+    port_config_save();
+}
+
 PORT_MS_ABI void port_input_key(enum e_port_key key, int down)
 {
     if (key > k_port_key_none && key < k_port_key_count) {
@@ -288,6 +297,8 @@ PORT_MS_ABI void port_input_key(enum e_port_key key, int down)
             __atomic_store_n(&g_last_source_is_kbm, 1, __ATOMIC_RELAXED);
         if (down && !g_keys[key]) { // a press, not a held key's auto-repeat
             __atomic_store_n(&g_key_presses[key], 1, __ATOMIC_RELEASE);
+            if (key == k_port_key_f9)
+                toggle_hd();
             if (key == k_port_key_f10)
                 __atomic_store_n(&g_shader_pack_toggle, 1, __ATOMIC_RELEASE);
         }

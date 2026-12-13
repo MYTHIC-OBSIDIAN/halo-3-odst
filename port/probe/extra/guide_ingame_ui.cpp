@@ -72,8 +72,9 @@
 #include "runtime/hd_font.h"
 #include "runtime/port_config.h"
 #include "hd_text_atlas.h"
+#include "controller_glyph_hud_layers.h"
+#include "controller_glyph_icons.h"
 #include "guide_controller_icon.h"
-#include "slopbox_live_logo.h"
 #include "input/kbm_glyph.h"
 #include "xam/guide_ingame.h"
 
@@ -98,6 +99,11 @@ const long k_font_small = 1;   // conduit-16
 // Colours, 0xAARRGGBB. Matched to Halo 3: ODST's own menus (its main menu as the game draws it): near-black
 // green-grey panels, grey rules, white selected text over sage-grey items, and the crimson selection bar, whose colour
 // is the accent too (k_amber, the name kept: caret, focused pane, earned marks, header accent).
+const wchar_t k_glyph_a = 0xe100; // _ui_character_a_button
+const wchar_t k_glyph_b = 0xe101; // _ui_character_b_button
+const wchar_t k_glyph_y = 0xe103; // _ui_character_y_button
+const wchar_t k_glyph_dpad_left = 0xe10a;  // _ui_character_dpad_left
+const wchar_t k_glyph_dpad_right = 0xe10b; // _ui_character_dpad_right
 const unsigned long k_white = 0xffe8e8e8;       // crisp warm white (selected item)
 const unsigned long k_hilite = 0xffe0e0e0;      // warm off-white heading (matches ODST lobby titles)
 const unsigned long k_ice = 0xff7c887e;         // warm muted gray (matches ODST unselected lobby items)
@@ -167,6 +173,8 @@ const float k_tabs_height = 30.0f;           // LB / RB's blades, under the head
 const float k_slide = 10.0f;                 // the card rises this far as it fades in
 const long k_single_rows = 9;                // rows a one-pane card shows at most
 const long k_hint_lines = 3;
+const float k_fit_min_row_height = 24.0f;    // a page that shows every row (shows_every_row): rows shrink to this
+const float k_fit_card_height = 608.0f;      // ... and its card grows to this
 const unsigned long k_bracket = 0xb0666766;  // grey corner brackets, as the menus' rules
 
 // ---- the frame being drawn ----
@@ -1207,7 +1215,7 @@ static bool draw_spa_icon(const s_frame *frame, unsigned int image_id, float x, 
 static void draw_list(s_frame *frame, const guide_view_pane *pane, long index, float x0, float x1, float y,
     float bottom, float row_height, long *first, s_list_focus *focus)
 {
-    long rows = (long)((bottom - y) / row_height);
+    long rows = (long)((bottom - y) / row_height + 0.01f);
     if (rows < 1)
         rows = 1;
     if (pane->selected >= 0) {
@@ -1407,6 +1415,30 @@ static float draw_osk_grid(s_frame *frame, long pane_index, float x0, float x1, 
     return (float)rows * (cell_h + gap) - gap;
 }
 
+// The guide's top level, its menu, shows every row without scrolling (the pages it leads to scroll).
+static bool shows_every_row(const guide_view_pane *pane)
+{
+    return strcmp(pane->title, "Guide") == 0;
+}
+
+// The hint lines such a page keeps room for whatever is selected: the menu's (a disabled item's why, Account's) is one.
+static long every_row_hint_lines(const guide_view_pane *)
+{
+    return 1;
+}
+
+// The row height that fits all of `pane`'s rows from `y` to `bottom` (less the hint, `hint_height`, or the room kept
+// for it), at most k_row_height.
+static float every_row_height(const guide_view_pane *pane, float y, float bottom, float hint_height)
+{
+    if (pane->item_count <= 0)
+        return k_row_height;
+    const float kept = every_row_hint_lines(pane) * k_line_small + 10.0f;
+    const float room = bottom - (hint_height > kept ? hint_height : kept) - 8.0f - (y + 4.0f);
+    float height = (float)(long)(room / (float)pane->item_count);
+    return height > k_row_height ? k_row_height : height < k_fit_min_row_height ? k_fit_min_row_height : height;
+}
+
 // The contents of a pane (below its header): its page's title (when the card's is another page's), text, field, OSK,
 // list, hint. `narrow`: one of several panes side by side.
 static void draw_pane_body(s_frame *frame, const guide_view_pane *pane, long index, float x0, float y, float x1,
@@ -1437,8 +1469,9 @@ static void draw_pane_body(s_frame *frame, const guide_view_pane *pane, long ind
         text(frame, wide, k_font_small, x0, bottom - hint_height + 6.0f, x1, bottom + 2.0f, k_dim,
              _text_justification_left, true);
     }
+    const float row_height = shows_every_row(pane) ? every_row_height(pane, y, bottom, hint_height) : k_row_height;
     if (pane->item_count > 0)
-        draw_list(frame, pane, index, x0 - 6.0f, x1 + 6.0f, y + 4.0f, bottom - hint_height - 8.0f, k_row_height, first,
+        draw_list(frame, pane, index, x0 - 6.0f, x1 + 6.0f, y + 4.0f, bottom - hint_height - 8.0f, row_height, first,
                   focus);
 }
 
@@ -1469,14 +1502,17 @@ static wchar_t guide_prompt_character(bool kbm, wchar_t button)
 }
 
 static float draw_prompt(const s_frame *frame, bool kbm, wchar_t glyph, const char *label, float x,
-    float y_center, unsigned long color)
+    float y_center, unsigned long color, wchar_t glyph2 = 0)
 {
     const float line_top = y_center - k_line_body * 0.5f - 1.0f;
-    wchar_t wide[GUIDE_LABEL + 2];
+    wchar_t wide[GUIDE_LABEL + 3];
     wchar_t code = guide_prompt_character(kbm, glyph);
+    wchar_t code2 = glyph2 != 0 ? guide_prompt_character(kbm, glyph2) : 0;   // a second glyph (left / right: Sort)
     int prefix = 0;
     if (code) {
         wide[prefix++] = code;
+        if (code2)
+            wide[prefix++] = code2;
         wide[prefix++] = ' ';
     }
     to_wide(label, wide + prefix, GUIDE_LABEL, true);
@@ -1487,7 +1523,8 @@ static float draw_prompt(const s_frame *frame, bool kbm, wchar_t glyph, const ch
 }
 
 // The card's footer: minimal, non-redundant prompts matching the active input device (Gamepad or Keyboard & Mouse).
-static void draw_footer(const s_frame *frame, float x0, float y0, float x1, float y1, bool closes, bool has_select)
+static void draw_footer(const s_frame *frame, float x0, float y0, float x1, float y1, bool closes, bool has_select,
+    bool achievements)
 {
     fill(frame, x0, y0, x1, y1, k_footer);
     rule(frame, x0, x1, y0, k_rule);
@@ -1501,6 +1538,14 @@ static void draw_footer(const s_frame *frame, float x0, float y0, float x1, floa
     }
     const float bw = draw_prompt(frame, kbm, _ui_character_b_button, closes ? "Close" : "Back", x, y_center, k_white);
     add_hit(frame, x - 6.0f, y0 + 4.0f, x + bw + 6.0f, y1 - 4.0f, GUIDE_TARGET_BACK, -1, -1);
+    if (achievements) { // the Achievements page: Y filters (all, unlocked, locked), left / right sort
+        x += bw + 28.0f;
+        const float fw = draw_prompt(frame, kbm, k_glyph_y, "Filter", x, y_center, k_white);
+        add_hit(frame, x - 6.0f, y0 + 4.0f, x + fw + 6.0f, y1 - 4.0f, GUIDE_TARGET_FILTER, -1, -1);
+        x += fw + 28.0f;
+        const float sw = draw_prompt(frame, kbm, k_glyph_dpad_left, "Sort", x, y_center, k_white, k_glyph_dpad_right);
+        add_hit(frame, x - 6.0f, y0 + 4.0f, x + sw + 6.0f, y1 - 4.0f, GUIDE_TARGET_SORT, -1, -1);
+    }
 }
 
 // LB / RB (or Q / E on keyboard) blades, under the header of a page the menu leads to.
@@ -1666,49 +1711,6 @@ static IDirect3DTexture9 *disconnected_controller_texture(IDirect3DDevice9 *devi
     return cached_uploaded ? cached_texture : NULL;
 }
 
-extern "C" void *port_get_slopbox_live_logo_texture(void)
-{
-    IDirect3DDevice9 *device = c_rasterizer::get_device();
-    if (!device)
-        return NULL;
-    static IDirect3DDevice9 *cached_device = NULL;
-    static IDirect3DTexture9 *cached_texture = NULL;
-    static bool cached_uploaded = false;
-    if (device != cached_device) {
-        cached_uploaded = false;
-        cached_device = device;
-    }
-    if (cached_uploaded)
-        return cached_texture;
-
-    s_port_image_info info = {};
-    uint32_t *source = NULL;
-    if (!port_image_decode(k_slopbox_live_logo_png, sizeof(k_slopbox_live_logo_png), &info, &source))
-        return NULL;
-    if (info.width > 0 && info.height > 0) {
-        if (!cached_texture)
-            cached_texture = static_cast<IDirect3DTexture9 *>(D3DDevice_CreateTexture(
-                info.width, info.height, 1, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, D3DRTYPE_TEXTURE));
-        if (cached_texture) {
-            D3DLOCKED_RECT lock = {};
-            cached_texture->LockRect(0, &lock, NULL, 0);
-            if (lock.pBits != NULL && lock.Pitch >= (int)(info.width * sizeof(uint32_t))) {
-                uint32_t *dest = static_cast<uint32_t *>(lock.pBits);
-                const unsigned int pitch = (unsigned int)lock.Pitch / sizeof(*dest);
-                for (unsigned int y = 0; y < info.height; y++) {
-                    const uint32_t *row = source + y * info.width;
-                    for (unsigned int x = 0; x < info.width; x++)
-                        dest[XGAddress2DTiledOffset(x, y, pitch, sizeof(*dest))] = ui_fill_color_dithered(row[x], x, y);
-                }
-                cached_uploaded = true;
-            }
-            cached_texture->UnlockRect(0);
-        }
-    }
-    free(source);
-    return cached_uploaded ? cached_texture : NULL;
-}
-
 static bool draw_disconnected_controller_icon(const s_frame *frame, float cx, float cy, float authored_w,
     float authored_h, unsigned long color)
 {
@@ -1842,7 +1844,7 @@ static void draw_signin_grid(s_frame *frame, const guide_view *view, float x0, f
 // The rows a one-pane card needs: its text, field, OSK, list and hint, for its height.
 static float single_content_height(const s_frame *frame, const guide_view_pane *pane, float inner_width, bool tabs)
 {
-    float height = 10.0f;
+    float height = 22.0f; // the body's margins: 12 over it, 10 under (draw_guide)
     if (pane->body[0] != 0) {
         static wchar_t wide[GUIDE_TEXT];
         to_wide(pane->body, wide, GUIDE_TEXT, false);
@@ -1856,11 +1858,12 @@ static float single_content_height(const s_frame *frame, const guide_view_pane *
     const float osk_h = osk_grid_height(0);
     if (osk_h > 0.0f)
         height += osk_h + 10.0f;
-    const long rows = pane->item_count < k_single_rows ? pane->item_count : k_single_rows;
-    height += rows * k_row_height + 12.0f;
-    const bool reserve_hint = tabs || pane->item_count > 0 || pane->hint[0] != 0;
+    const bool every_row = shows_every_row(pane);
+    const long rows = every_row || pane->item_count < k_single_rows ? pane->item_count : k_single_rows;
+    height += rows * k_row_height + 12.0f; // the list's margins: 4 over it, 8 under (draw_pane_body)
+    const bool reserve_hint = tabs || every_row || pane->item_count > 0 || pane->hint[0] != 0;
     if (reserve_hint)
-        height += (tabs ? k_hint_lines : 2) * k_line_small + 14.0f;
+        height += (every_row ? every_row_hint_lines(pane) : tabs ? k_hint_lines : 2) * k_line_small + 10.0f;
     return height;
 }
 
@@ -1902,7 +1905,8 @@ static void draw_guide(s_frame *frame, const guide_view *view, bool interactive,
         x1 = x0 + k_card_width;
         const float content = single_content_height(frame, &view->panes[0], k_card_width - 2.0f * k_padding, tabs);
         float height = k_header_height + (tabs ? k_tabs_height : 0.0f) + content + k_footer_height;
-        height = height < 240.0f ? 240.0f : height > 560.0f ? 560.0f : height;
+        const float most = shows_every_row(&view->panes[0]) ? k_fit_card_height : 560.0f;
+        height = height < 240.0f ? 240.0f : height > most ? most : height;
         y0 = (float)(long)((k_authored_height - height) * 0.5f);
         y1 = y0 + height;
     }
@@ -1972,7 +1976,12 @@ static void draw_guide(s_frame *frame, const guide_view *view, bool interactive,
     }
     const bool closes = view->panes[0].depth == 0;
     const bool has_select = signin_grid || multi || view->panes[0].item_count > 0;
-    draw_footer(frame, x0, y1 - k_footer_height, x1, y1, closes, has_select);
+    bool achievements = false; // the focused pane shows the Achievements page
+    for (long i = 0; i < view->pane_count && !signin_grid; i++)
+        if ((view->pane_count == 1 || view->panes[i].focused) &&
+            strcmp(view->panes[i].title, "Achievements") == 0)
+            achievements = true;
+    draw_footer(frame, x0, y1 - k_footer_height, x1, y1, closes, has_select, achievements);
     card[0] = y0;
     card[1] = y1;
     if (!interactive)
@@ -2402,6 +2411,11 @@ static unsigned int agency_optical_codepoint(int strike_size, unsigned int codep
     return 0xe000 + block * 0x200 + slot;
 }
 
+D3DTexture *port_ui_hd_text_atlas_texture()
+{
+    return g_hd_atlas.texture;
+}
+
 D3DTexture *port_ui_hd_text_glyph(e_port_hd_font_family family, int strike_size, unsigned int pixel_height, unsigned int codepoint,
     s_port_ui_hd_glyph *out_glyph, real_rectangle2d *uv)
 {
@@ -2422,6 +2436,132 @@ D3DTexture *port_ui_hd_text_glyph(e_port_hd_font_family family, int strike_size,
     uv->y0 = (float)entry->y / k_hd_atlas_height;
     uv->y1 = (float)(entry->y + entry->glyph.height) / k_hd_atlas_height;
     return g_hd_atlas.texture;
+}
+
+// An icon atlas HD Text draws (an embedded PNG of square cells), uploaded once per D3D device like the Guide's
+// own images.
+struct s_icon_atlas
+{
+    const unsigned char *png;
+    unsigned int png_size, width, height, cell, columns;
+    IDirect3DDevice9 *device;
+    IDirect3DTexture9 *texture;
+    bool uploaded, failed;
+    bool mask; // for the HUD, whose text shader keeps a glyph's alpha alone: white, its dark parts (a bumper's
+               // letters, the outlines) cut out, as the game's own button glyphs are
+    int channel; // 1..3: white, alpha the PNG's red, green or blue (controller_glyph_hud_layers.h's layers)
+};
+
+// mask: a pixel as the HUD draws an icon: white, its alpha its coverage times its brightness
+static uint32_t icon_mask_pixel(uint32_t argb)
+{
+    const unsigned a = argb >> 24, r = (argb >> 16) & 0xff, g = (argb >> 8) & 0xff, b = argb & 0xff;
+    const unsigned luma = (r * 299 + g * 587 + b * 114) / 1000; // 0..255
+    int k = ((int)luma - 38) * 255 / 179;                         // 0.15 .. 0.85 to 0 .. 1
+    if (k < 0) k = 0;
+    if (k > 255) k = 255;
+    return ((a * (unsigned)k / 255) << 24) | 0x00ffffffu;
+}
+
+static D3DTexture *icon_atlas_cell(s_icon_atlas *atlas, unsigned int index, real_rectangle2d *uv)
+{
+    IDirect3DDevice9 *device = c_rasterizer::get_device();
+    if (!device)
+        return NULL;
+    if (device != atlas->device) {
+        atlas->uploaded = false;
+        atlas->failed = false;
+        atlas->device = device;
+    }
+    if (!atlas->uploaded && !atlas->failed) {
+        atlas->failed = true;
+        s_port_image_info info = {};
+        uint32_t *source = NULL;
+        if (port_image_decode(atlas->png, atlas->png_size, &info, &source)) {
+            if (info.width == atlas->width && info.height == atlas->height) {
+                if (!atlas->texture)
+                    atlas->texture = static_cast<IDirect3DTexture9 *>(D3DDevice_CreateTexture(
+                        atlas->width, atlas->height, 1, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, D3DRTYPE_TEXTURE));
+                if (atlas->texture) {
+                    D3DLOCKED_RECT lock = {};
+                    atlas->texture->LockRect(0, &lock, NULL, 0);
+                    if (lock.pBits != NULL && lock.Pitch >= (int)(atlas->width * sizeof(uint32_t))) {
+                        uint32_t *dest = static_cast<uint32_t *>(lock.pBits);
+                        const unsigned int pitch = (unsigned int)lock.Pitch / sizeof(*dest);
+                        for (unsigned int y = 0; y < atlas->height; y++)
+                            for (unsigned int x = 0; x < atlas->width; x++)
+                                dest[XGAddress2DTiledOffset(x, y, pitch, sizeof(*dest))] = atlas->channel
+                                    ? ((((source[y * atlas->width + x] >> (8 * (3 - atlas->channel))) & 0xffu) << 24) |
+                                       0x00ffffffu)
+                                    : atlas->mask
+                                    ? icon_mask_pixel(source[y * atlas->width + x])
+                                    : ui_fill_color_dithered(source[y * atlas->width + x], x, y);
+                        atlas->uploaded = true;
+                        atlas->failed = false;
+                    }
+                    atlas->texture->UnlockRect(0);
+                }
+            }
+            free(source);
+        }
+    }
+    if (!atlas->uploaded)
+        return NULL;
+    const float x = (float)((index % atlas->columns) * atlas->cell), y = (float)((index / atlas->columns) * atlas->cell);
+    uv->x0 = x / atlas->width;
+    uv->x1 = (x + atlas->cell) / atlas->width;
+    uv->y0 = y / atlas->height;
+    uv->y1 = (y + atlas->cell) / atlas->height;
+    return reinterpret_cast<D3DTexture *>(atlas->texture);
+}
+
+// The controller button icons HD Text draws for the UI's button glyphs (0xe100 A .. 0xe111 the right stick).
+D3DTexture *port_ui_controller_glyph_icon(unsigned int codepoint, real_rectangle2d *uv)
+{
+    static s_icon_atlas atlas = { k_controller_glyph_icons_png, sizeof(k_controller_glyph_icons_png), 512, 256, 64, 8 };
+    if (codepoint < 0xe100 || codepoint > 0xe111)
+        return NULL;
+    return icon_atlas_cell(&atlas, codepoint - 0xe100, uv);
+}
+
+// ... and as the HUD draws them (its text shader keeps a glyph's alpha alone): icon_mask_pixel
+D3DTexture *port_ui_controller_glyph_icon_mask(unsigned int codepoint, real_rectangle2d *uv)
+{
+    static s_icon_atlas atlas = { k_controller_glyph_icons_png, sizeof(k_controller_glyph_icons_png), 512, 256, 64, 8,
+                                  NULL, NULL, false, false, true, 0 };
+    if (codepoint < 0xe100 || codepoint > 0xe111)
+        return NULL;
+    return icon_atlas_cell(&atlas, codepoint - 0xe100, uv);
+}
+
+// The layers the HUD draws a button icon in: the face buttons (A B X Y) in their colours, three flat-coloured layers
+// (controller_glyph_hud_layers.h); the rest one white layer, its dark parts cut out (port_ui_controller_glyph_icon_mask).
+// Returns the count, 0 for none.
+int port_ui_controller_glyph_hud_layers(unsigned int codepoint, D3DTexture *textures[3], real_rectangle2d *uv,
+                                        float colors[3][3])
+{
+    static s_icon_atlas layers[3] = {
+        { k_controller_glyph_hud_layers_png, sizeof(k_controller_glyph_hud_layers_png), 512, 256, 64, 8, NULL, NULL, false, false, false, 1 },
+        { k_controller_glyph_hud_layers_png, sizeof(k_controller_glyph_hud_layers_png), 512, 256, 64, 8, NULL, NULL, false, false, false, 2 },
+        { k_controller_glyph_hud_layers_png, sizeof(k_controller_glyph_hud_layers_png), 512, 256, 64, 8, NULL, NULL, false, false, false, 3 },
+    };
+    if (codepoint < 0xe100 || codepoint > 0xe111)
+        return 0;
+    const unsigned int cell = codepoint - 0xe100;
+    if (cell < 4) {
+        for (int i = 0; i < 3; i++) {
+            textures[i] = icon_atlas_cell(&layers[i], cell, uv);
+            if (!textures[i])
+                break;
+            for (int c = 0; c < 3; c++)
+                colors[i][c] = k_controller_glyph_hud_layer_colors[cell][i][c];
+            if (i == 2)
+                return 3;
+        }
+    }
+    textures[0] = port_ui_controller_glyph_icon_mask(codepoint, uv);
+    colors[0][0] = colors[0][1] = colors[0][2] = 1.0f;
+    return textures[0] ? 1 : 0;
 }
 
 extern "C" unsigned long g_rasterizer_resolved_surface_mask[7];

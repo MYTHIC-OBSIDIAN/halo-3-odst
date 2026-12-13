@@ -799,3 +799,99 @@ int guide_host_thread_start(void (*entry)(void *argument), void *argument)
     return 1;
 }
 #endif // _WIN32
+
+// ---- the launcher (the guide's Account item) ----
+
+PORT_HOST_IMPORT(unsigned long, GetModuleFileNameA, 12, (void *module, char *filename, unsigned long size));
+PORT_HOST_IMPORT(unsigned int, WinExec, 8, (const char *command_line, unsigned int show));
+PORT_HOST_IMPORT(char *, GetEnvironmentStringsA, 0, (void));
+PORT_HOST_IMPORT(int, FreeEnvironmentStringsA, 4, (char *strings));
+PORT_HOST_IMPORT(int, SetEnvironmentVariableA, 8, (const char *name, const char *value));
+
+// The launcher would inherit the game's environment: the HALO3_* and PORT_* settings its own launch gave the game (and
+// the ones the game sets itself, as ODST_WINDOW) would make it, and the game it starts, take this launch's choices
+// (ODST_PROFILE_NAME over the gamertag picked) or a scripted launch's (ODST_WINDOW: no halo3_odst.ini). They go first.
+static unsigned long guide_env_length(const char *text)
+{
+    unsigned long n = 0;
+    while (text[n] != 0)
+        n++;
+    return n;
+}
+
+static int guide_env_starts(const char *text, const char *prefix)
+{
+    for (; *prefix != 0; prefix++, text++)
+        if (*text != *prefix)
+            return 0;
+    return 1;
+}
+
+static void guide_clear_launch_environment(void)
+{
+    for (int pass = 0; pass < 64; pass++) {
+        char *strings = host_GetEnvironmentStringsA();
+        if (strings == 0)
+            return;
+        char name[256];
+        int found = 0;
+        for (const char *entry = strings; *entry != 0 && !found; entry += guide_env_length(entry) + 1) {
+            if (!guide_env_starts(entry, "HALO3_") && !guide_env_starts(entry, "PORT_"))
+                continue;
+            unsigned long length = 0;
+            while (entry[length] != 0 && entry[length] != '=')
+                length++;
+            if (length == 0 || length >= sizeof(name))
+                continue;
+            for (unsigned long i = 0; i < length; i++)
+                name[i] = entry[i];
+            name[length] = 0;
+            found = 1;
+        }
+        host_FreeEnvironmentStringsA(strings);
+        if (!found)
+            return;
+        host_SetEnvironmentVariableA(name, 0);
+    }
+}
+
+void guide_host_open_launcher(void)
+{
+    // the game is bin\halo3-odst.exe; the launcher Halo3ODST.exe beside bin\ (or beside the game, in a development tree)
+    char path[1024];
+    unsigned long n = host_GetModuleFileNameA(0, path, sizeof(path));
+    if (n == 0 || n >= sizeof(path))
+        return;
+    while (n > 0 && path[n - 1] != '\\' && path[n - 1] != '/')
+        n--;
+    path[n] = 0; // ...\bin\ .
+    unsigned long parent = n > 0 ? n - 1 : 0;
+    while (parent > 0 && path[parent - 1] != '\\' && path[parent - 1] != '/')
+        parent--;
+    guide_clear_launch_environment();
+    static const char k_launcher[] = "Halo3ODST.exe";
+    char command[1100];
+    const char *folders[2] = { 0, 0 };
+    char bin_parent[1024];
+    for (unsigned long i = 0; i < parent; i++)
+        bin_parent[i] = path[i];
+    bin_parent[parent] = 0;
+    folders[0] = parent > 0 ? bin_parent : path;
+    folders[1] = path;
+    for (int f = 0; f < 2; f++) {
+        unsigned long length = 0;
+        command[length++] = '"';
+        for (const char *p = folders[f]; *p != 0 && length < sizeof(command) - 32; p++)
+            command[length++] = *p;
+        for (const char *p = k_launcher; *p != 0; p++)
+            command[length++] = *p;
+        command[length] = 0;
+        // whether it is there: WinExec fails (a value of 31 or below) when it is not
+        static const char k_tail[] = "\" --setup";
+        for (const char *p = k_tail; *p != 0; p++)
+            command[length++] = *p;
+        command[length] = 0;
+        if (host_WinExec(command, 1 /* SW_SHOWNORMAL */) > 31)
+            return;
+    }
+}

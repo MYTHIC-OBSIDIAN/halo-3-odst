@@ -14,8 +14,8 @@ __declspec(dllimport) char *__cdecl getenv(const char *name);
 char *getenv(const char *name);
 #endif
 
-#include "guide_ingame.h"
 #include "../runtime/port_cpu.h"
+#include "guide_ingame.h"
 #include "../input/pointer_viewport.h"
 #include "../input/port_input.h"
 #include "../online/invite.h"
@@ -485,6 +485,8 @@ void guide_ingame_pointer(int event, int button, int x, int y, int width, int he
         case GUIDE_TARGET_PREVIOUS_TAB: guide_key(GUIDE_KEY_PREVIOUS_TAB, 0); break;
         case GUIDE_TARGET_NEXT_TAB: guide_key(GUIDE_KEY_NEXT_TAB, 0); break;
         case GUIDE_TARGET_CLOSE: guide_key(GUIDE_KEY_CLOSE, 0); break;
+        case GUIDE_TARGET_FILTER: guide_key(GUIDE_KEY_CHARACTER, 'y'); break; // Y outside a text field
+        case GUIDE_TARGET_SORT: guide_key(GUIDE_KEY_RIGHT, 0); break;
         case GUIDE_TARGET_SCROLL_UP:
         case GUIDE_TARGET_SCROLL_DOWN:
             guide_click(hit.pane, -1, 0);

@@ -42,6 +42,8 @@ enum guide_ingame_target {
     GUIDE_TARGET_SCROLL_DOWN, // a list's "more below" mark
     GUIDE_TARGET_PREVIOUS_TAB, // the LB hint: the blade before (Shift+Tab)
     GUIDE_TARGET_NEXT_TAB,     // the RB hint: the blade after (Tab)
+    GUIDE_TARGET_FILTER,       // the Achievements page's "Filter" hint: Y
+    GUIDE_TARGET_SORT,         // ... its "Sort" hint: the D-pad's right
 };
 
 #define GUIDE_INGAME_HITS 160

@@ -1418,7 +1418,47 @@ bool c_rasterizer_draw_string::render_glyphs_with_color_and_offset(c_font_cache 
 #if !defined(_XBOX) || defined(__clang__)
             real_rectangle2d hd_uv;
             D3DTexture *hd_texture = NULL;
-            if (hd_enabled)
+            if (hd_enabled && character.character >= 0xe100 && character.character <= 0xe111 &&
+                hardware_character->font_character_pointer)
+            {
+                // HD Text: a controller button glyph is the button's icon, square in the glyph's cell, in its own
+                // colours (no drop shadow or outline: the icons have their own edges) - as the Halo 3 port draws it
+                if (offset->i != 0.0f || offset->j != 0.0f)
+                    continue;
+                const s_font_character *metrics = hardware_character->font_character_pointer;
+                hd_texture = port_ui_controller_glyph_icon(character.character, &hd_uv);
+                if (hd_texture && metrics->width > 0 && metrics->height > 0)
+                {
+                    const float right = corners[1].x, bottom = corners[2].y;
+                    const float cell_x0 = left - tx * scale, cell_y0 = top - ty * scale;
+                    const float cell_w = (float)metrics->width * scale, cell_h = (float)metrics->height * scale;
+                    const float side = cell_w < cell_h ? cell_w : cell_h;
+                    const float gx0 = cell_x0 + (cell_w - side) * 0.5f, gy0 = cell_y0 + (cell_h - side) * 0.5f;
+                    const float gx1 = gx0 + side, gy1 = gy0 + side;
+                    const float cx0 = left > gx0 ? left : gx0, cx1 = right < gx1 ? right : gx1;
+                    const float cy0 = top > gy0 ? top : gy0, cy1 = bottom < gy1 ? bottom : gy1;
+                    if (!(cx0 < cx1 && cy0 < cy1))
+                        continue;
+                    const float u0 = hd_uv.x0, u1 = hd_uv.x1, v0 = hd_uv.y0, v1 = hd_uv.y1;
+                    hd_uv.x0 = u0 + (u1 - u0) * ((cx0 - gx0) / side);
+                    hd_uv.x1 = u0 + (u1 - u0) * ((cx1 - gx0) / side);
+                    hd_uv.y0 = v0 + (v1 - v0) * ((cy0 - gy0) / side);
+                    hd_uv.y1 = v0 + (v1 - v0) * ((cy1 - gy0) / side);
+                    corners[0].x = corners[3].x = cx0;
+                    corners[1].x = corners[2].x = cx1;
+                    corners[0].y = corners[1].y = cy0;
+                    corners[2].y = corners[3].y = cy1;
+                    corners[0].color = corners[1].color = corners[2].color = corners[3].color =
+                        (color & 0xff000000) | 0x00ffffff;
+                    has_hd_glyphs = true;
+                }
+                else
+                {
+                    hd_texture = NULL;
+                }
+                hd_textures[triangle_count / 2] = hd_texture;
+            }
+            else if (hd_enabled)
             {
                 real_rectangle2d position, texels;
                 set_rectangle2d_corners(&position, left, corners[1].x, top, corners[2].y);

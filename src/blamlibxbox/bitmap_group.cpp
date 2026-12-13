@@ -71,6 +71,18 @@ bool port_marty_prime_get_texture(long tag_index, long index, const bitmap_data 
     class c_rasterizer_texture_ref *out_element, struct bitmap_data const **out_entry, __int64 *out_datum);
 bool port_odst_hd_logo_get_texture(long tag_index, long index, const bitmap_data *orig_bitmap,
     class c_rasterizer_texture_ref *out_element, struct bitmap_data const **out_entry, __int64 *out_datum);
+
+// PC: HD Assets (port/probe/extra/hd_assets.cpp): the high-resolution texture for this bitmap when the setting is on
+// and the pack has one, else the game's own (as the Halo 3 port)
+extern "C" D3DBaseTexture *port_hd_assets_texture(long tag_index, long bitmap_index, const s_cache_file_header *header,
+                                                  long frame, long width, long height);
+static __forceinline void bitmap_group_hd_assets(long tag_index, long index, const bitmap_data *bitmap,
+                                                 c_rasterizer_texture_ref *out_element)
+{
+    if (D3DBaseTexture *hd = port_hd_assets_texture(tag_index, index, cache_files_get_header(),
+                                                    c_render_globals::get_frame_index(), bitmap->width, bitmap->height))
+        *out_element = c_rasterizer_texture_ref(hd);
+}
 #endif
 
 // @address 0x1677a0 ?bitmap_group_get_xenon_hardware_format@@YAEJJPAVc_rasterizer_texture_ref@@PAPBUbitmap_data@@PA_J@Z
@@ -175,6 +187,7 @@ inline unsigned char bitmap_group_get_xenon_hardware_format(long tag_index, long
             }
             *out_entry = cached.bitmap;
             *out_element = c_rasterizer_texture_ref(cached.texture_datum);
+            bitmap_group_hd_assets(tag_index, index, &bitmaps[index], out_element);
             return cached.hardware_format;
         }
         cached.hardware_format = false;
@@ -214,6 +227,7 @@ inline unsigned char bitmap_group_get_xenon_hardware_format(long tag_index, long
             render_cache->m_resource_pages[absolute_index], handle, out_element->get_datum_ref(), true,
             interleaved, entry->interleaved_resource_index, entry->interleaved_texture_index };
     }
+    bitmap_group_hd_assets(tag_index, index, &bitmaps[index], out_element);
 #else
     *(char **)out_element = elements;
 #endif
