@@ -161,7 +161,9 @@ void get_profile_appearance(c_player_profile_interface *profile, s_player_appear
             continue;
         const auto &permutations = character->regions[k_appearance_body_region].permutations;
         const long body = profile->customization.model_customization_selections[model][k_appearance_body_region];
-        if (body >= 0 && body < permutations.count() && appearance_selection_unlocked(profile, permutations[body]))
+        if (body >= 0 && body < permutations.count() &&
+            (appearance_selection_unlocked(profile, permutations[body]) ||
+             (model == spartan && body == k_appearance_johnson_body))) // PC: Sgt. Johnson unlocked from the start
             appearance.model_permutations[model][k_appearance_body_region] = (unsigned char)body;
     }
     apply_helmet_restriction(appearance);
@@ -208,7 +210,9 @@ private:
                 for (long index = 0; index < definition.permutations.count(); ++index)
                 {
                     const auto &permutation = definition.permutations[index];
-                    const bool unlocked = appearance_selection_unlocked(m_profile, permutation);
+                    // PC: Sgt. Johnson (the Firefight body choice) unlocked from the start
+                    const bool unlocked = appearance_selection_unlocked(m_profile, permutation) ||
+                        (model == spartan && region == k_appearance_body_region && index == k_appearance_johnson_body);
 #if defined(HALO3_64BIT)
                     port_appearance_trace(model, region, index, permutation.flags, permutation.unlockable, unlocked);
 #endif

@@ -471,11 +471,18 @@ char c_player_profile_interface::get_model_customization_selection(e_player_mode
             s_multiplayer_customized_model_permutation *entry = &(
                 (s_multiplayer_customized_model_permutation *)selection->permutations.address)[customization.model_customization_selections[model][part]];
             bool allowed = true;
-            if (entry->flags & 1) {
+#if defined(HALO3_64BIT)
+            // PC: Sgt. Johnson (Firefight's body choice 5, start_menu_settings_appearance_model.cpp) unlocked from the start
+            const bool johnson = model == spartan && part == 3 && customization.model_customization_selections[model][part] == 5;
+#else
+            const bool johnson = false;
+#endif
+            if (johnson) {
+            } else if (entry->flags & 1) {
                 if (!get_hidden_unlockable_unlocked(entry->unlockable))
                     allowed = false;
             }
-            if (entry->flags & 2) {
+            if (!johnson && (entry->flags & 2)) {
                 if (!get_hidden_unlockable_unlocked(entry->unlockable))
                     allowed = false;
             }
