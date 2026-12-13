@@ -2,6 +2,7 @@
 // @flags /TP /O2 /Oc
 // @address 0x27e3b0 ??0s_blf_saved_film@@QAA@XZ
 #include <stddef.h>
+#include "saved_games/saved_game_item_limit.h"
 #include "shell/utility_drive.h"
 // @address 0x8a1ead g_utility_drive_mounted
 #include "game/map_variant.h"
@@ -546,7 +547,7 @@ extern "C" void gui_saved_film_screen_load_from_catalogue(c_gui_saved_film_subit
     int index = content_catalogue_get_first_item_index(catalogue);
     {
         while (index != -1) {
-            if (screen->item_count >= 151)
+            if (screen->item_count >= k_saved_game_item_maximum)
                 break;
             if (content_catalogue_item_metadata_matches(catalogue, index, &entry)) {
                 if (entry.file_type == 11 || entry.file_type == 12) {
@@ -611,7 +612,7 @@ extern "C" void gui_saved_film_screen_load_from_queue(c_gui_saved_film_subitem_d
             if (scratch.item.valid == 1 &&
                 gui_saved_film_screen_test_entry(screen, &scratch.item.metadata))
             {
-                if (screen->item_count < 151)
+                if (screen->item_count < k_saved_game_item_maximum)
                 {
                     long slot = screen->item_count++;
                     screen->items[slot] = c_gui_saved_film_selected_item(&scratch.item.metadata,

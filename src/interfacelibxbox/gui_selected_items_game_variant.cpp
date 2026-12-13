@@ -1,6 +1,7 @@
 // interfacelibxbox/gui_selected_items_game_variant.obj: from the records 0x243ad8 0x4ecdf0 0x4ece70 0x4ecf40 0x4ed180 0x4ed200 0x4ed368 0x4ed4f0 0x4ed5d8 0x4ed5e0 0x4ed650 0x4ed6f8 0x4ed720 0x4ed7d0 0x4ed960 0x4eda00 0x4eda50 0x4eda68 0x4edc48 0x4edcd0 0x4eddb8 0x4eddf0 0x4ede00 0x4edf88 0x4ee130 0x4ee148 0x4ee178 0x4f4038
 // @flags /TP /O2
 #include "tag_files/files_windows_types.h"
+#include "saved_games/saved_game_item_limit.h"
 #include "tag_files/tag_types.h"
 #include "shell/utility_drive.h"
 // @address 0x8a1ead g_utility_drive_mounted
@@ -469,7 +470,7 @@ void c_gui_game_variant_subitem_selectable_item_datasource::begin_saved_game_fil
     if (!m_enumeration_complete) {
         s_saved_game_queue_item item;
         while (m_queue.has_items() && saved_game_queue_try_and_get_next(&m_queue, &item)) {
-            if (item.valid == 1 && m_item_count < 151) {
+            if (item.valid == 1 && m_item_count < k_saved_game_item_maximum) {
                 s_gui_selected_items_block metadata;
                 gui_selected_items_unpack_metadata((s_gui_selected_items_block *)(&metadata), &item.metadata);
                 long index = m_item_count++;
@@ -499,7 +500,7 @@ extern "C" void gui_game_variant_begin_autosave_queue_enumeration(c_gui_game_var
     long index = content_catalogue_get_first_item_index(catalogue);
     if (index != -1) {
         do {
-            if (datasource->m_item_count >= 151)
+            if (datasource->m_item_count >= k_saved_game_item_maximum)
                 break;
             s_saved_game_item_metadata_packed metadata;
             if (content_catalogue_item_metadata_matches(catalogue, index, &metadata)) {
@@ -662,7 +663,7 @@ bool c_gui_game_variant_subitem_selectable_item_datasource::initialize(long name
                 c_static_wchar_string<256> variant_description;
                 variant_name.m_string[0] = 0;
                 variant_description.m_string[0] = 0;
-                if (game_engine_tag_defined_variant_get_strings(game_engine_type, item_index, &variant_name, &variant_description) && m_item_count < 151)
+                if (game_engine_tag_defined_variant_get_strings(game_engine_type, item_index, &variant_name, &variant_description) && m_item_count < k_saved_game_item_maximum)
                 {
                     s_saved_game_item_metadata_packed metadata;
                     saved_game_files_initialize_metadata(&metadata, -1, game_engine_index_to_saved_game_file_type(game_engine_type),

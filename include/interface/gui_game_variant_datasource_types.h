@@ -2,6 +2,7 @@
 #define INTERFACE_GUI_GAME_VARIANT_DATASOURCE_TYPES_H
 
 #include <stddef.h>
+#include "saved_games/saved_game_item_limit.h"
 #include "interface/gui_data.h"
 #include "interface/gui_selected_items_game_variant.h"
 #include "tag_files/file_reference.h"
@@ -46,7 +47,7 @@ protected:
     virtual long get_current_item_count_internal();
 public:
     e_game_engine_type m_game_engine_type;
-    c_gui_game_variant_selected_item m_entries[151];
+    c_gui_game_variant_selected_item m_entries[k_saved_game_item_maximum];
     long m_item_count;
     long m_controller_index;
     bool m_enumeration_complete;

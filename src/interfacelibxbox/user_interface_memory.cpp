@@ -83,6 +83,8 @@ extern "C" void user_interface_memory_initialize(e_map_memory_configuration conf
     s_memory_pool *pool;
 #ifdef HALO3_64BIT
     pool_size = 0x4000000; // 64 MB demand-paged guest pool on 64-bit PC for 4K HD map icons
+    // and the film lists' k_saved_game_item_maximum items (saved_game_item_limit.h), 151 on the console
+    pool_size += 0x600000;
 #elif !defined(_XBOX) || defined(__clang__)
     pool_size = (configuration == 1) ? 0x2000000 : 0xd00000;
 #else

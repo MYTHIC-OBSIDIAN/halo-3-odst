@@ -2434,7 +2434,7 @@ static void show_profile_menu(HWND hwnd) {
     DestroyMenu(menu);
 }
 
-// The launcher's pointer (halo3.rc's halo3.cur, as the game's), set by setup_window's class registration.
+// The launcher's pointer (halo3-odst.rc's odst.cur, as the game's), set by setup_window's class registration.
 static HCURSOR g_launcher_cursor;
 
 // Closes the launcher's window: the field being typed in is saved first (its focus taken while every field is whole),
@@ -2855,7 +2855,7 @@ static int run_setup_gui(HINSTANCE hInst, int auto_start) {
     wc.hInstance = hInst;
     wc.hIcon = g_ui.icon_big;
     wc.hIconSm = g_ui.icon_small;
-    g_launcher_cursor = LoadCursorW(hInst, MAKEINTRESOURCEW(102)); // halo3-odst.rc's halo3.cur, the game's pointer
+    g_launcher_cursor = LoadCursorW(hInst, MAKEINTRESOURCEW(102)); // halo3-odst.rc's odst.cur, the game's pointer
     wc.hCursor = g_launcher_cursor ? g_launcher_cursor : LoadCursorW(NULL, IDC_ARROW);
     wc.lpszClassName = L"Halo3ODSTSetupWindow";
     RegisterClassExW(&wc);

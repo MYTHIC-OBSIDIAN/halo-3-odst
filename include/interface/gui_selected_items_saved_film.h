@@ -4,6 +4,7 @@
 // Functions defined in src/interfacelibxbox/gui_selected_items_saved_film.cpp.
 
 #include "interface/gui_selected_item_metadata.h"
+#include "saved_games/saved_game_item_limit.h"
 #include "tag_files/file_reference.h"
 #include "saved_games/saved_game_collect_files.h"
 #include "interface/gui_data.h"
@@ -91,7 +92,7 @@ protected:
  virtual long get_current_item_count_internal();
 public:
  int unused;
- c_gui_saved_film_selected_item items[151]; int item_count,category,controller; bool busy; s_async_state async;
+ c_gui_saved_film_selected_item items[k_saved_game_item_maximum]; int item_count,category,controller; bool busy; s_async_state async;
  c_gui_saved_film_subitem_datasource(int,int);
 
 };

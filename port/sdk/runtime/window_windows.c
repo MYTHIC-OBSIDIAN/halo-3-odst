@@ -133,7 +133,7 @@ typedef struct {
 #define W_VK_RSHIFT 0xA1
 #define W_PM_NOREMOVE 0x0000
 #define W_IDC_ARROW ((const char *)32512)
-#define W_CURSOR_RESOURCE ((const char *)102) // port/packaging/halo3.rc: the game's pointer (halo3.cur)
+#define W_CURSOR_RESOURCE ((const char *)102) // port/packaging/halo3-odst.rc: the pointer (odst.cur)
 static void *window_cursor(void);
 
 typedef struct {
@@ -863,7 +863,7 @@ typedef struct {
     int ok;
 } w_open_request;
 
-// The game's pointer: the executable's cursor resource (halo3.cur), or the system's arrow when it has none.
+// The game's pointer: the executable's cursor resource (odst.cur), or the system's arrow when it has none.
 static void *window_cursor(void)
 {
     static void *cursor;

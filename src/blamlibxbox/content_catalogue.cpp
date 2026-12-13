@@ -1,6 +1,7 @@
 // blamlibxbox/content_catalogue.obj: from the records 0x8aa78 0x198158 0x1e5090 0x1e9ae0 0x282838 0x282898 0x282970 0x282a38 0x282c80 0x282ce8 0x282e18 0x282f70 0x283260 0x283548 0x283730 0x283800 0x2838b8 0x283a98 0x283ce0 0x283d78 0x283f08 0x283f88 0x284128 0x2841f8 0x2842e0 0x284458 0x284598 0x2848e0 0x284a10 0x284aa0 0x284b30 0x284cc0 0x284ef0 0x284ff0 0x285110 0x285260 0x285448 0x2854a0 0x2856e0 0x285770 0x285818 0x285958 0x46b0e8 0x46f830 0x4ada98 0x7084f8 0x70bef0
 // @flags /TP /O2
 #include "saved_games/content_catalogue_externs.h"
+#include "saved_games/saved_game_item_limit.h"
 #include "saved_games/content_catalogue_enumeration.h"
 #include "interface/controller_state_flags.h"
 #include "saved_games/content_item_status_types.h"
@@ -337,7 +338,7 @@ void c_content_catalogue::content_enumeration_success(_XCONTENT_DATA *content_da
             data_disconnect(m_data);
     } else {
         m_data = (s_data_array *)data_initialize_disconnected(
-            "content items", 151, sizeof(s_content_item), 0, &g_overlapped_allocation);
+            "content items", k_saved_game_item_maximum, sizeof(s_content_item), 0, &g_overlapped_allocation);
     }
     if (content_catalogue_has_storage_device(this) && m_data != 0) {
         long total_count = content_count + other_content_count;
@@ -358,12 +359,12 @@ void c_content_catalogue::content_enumeration_success(_XCONTENT_DATA *content_da
                 }
                 item->identifier = -1;
             }
-            long remaining_count = 151 - total_count;
+            long remaining_count = k_saved_game_item_maximum - total_count;
             if (remaining_count > 0)
                 memset(&m_items[total_count], 0, remaining_count * sizeof(s_content_item));
         }
         if (m_data != 0)
-            ::data_connect(m_data, 151, (void *)(m_items));
+            ::data_connect(m_data, k_saved_game_item_maximum, (void *)(m_items));
     }
     ++g_saved_game_personal_storage_generation;
 }
@@ -1146,12 +1147,23 @@ extern "C" int content_catalogue_is_name_available(c_content_catalogue *catalogu
 extern "C" long content_catalogue_get_remaining_slots(c_content_catalogue *catalogue, long game_content_type, long unused)
 {
     c_saved_game_scope_lock lock;
+#if !defined(_XBOX) || defined(__clang__)
+    // The port: no console quota (100 maps, game types and films; 50 screenshots and clips). A profile saves as many
+    // items as its catalogue lists: k_saved_game_item_maximum, less the room kept for the downloadable content's
+    // packages (content_catalogue_tasks.cpp), shared by every kind of saved game.
+    long remaining = k_saved_game_item_maximum - k_content_catalogue_marketplace_reserve;
+#else
     long remaining = game_content_type != _game_content_type_shot ? 100 : 50;
+#endif
     if (content_catalogue_has_storage_device(catalogue) && catalogue->m_flags.test(1) && catalogue->m_data != 0 && catalogue->m_data->valid) {
         for (long index = content_catalogue_get_first_item_index(catalogue); index != -1; index = content_catalogue_get_next_item_index(catalogue, index)) {
             s_saved_game_item_metadata_packed metadata;
             if (!content_catalogue_item_metadata_matches(catalogue, index, &metadata))
                 continue;
+#if !defined(_XBOX) || defined(__clang__)
+            --remaining;
+            continue;
+#endif
             if (game_content_type == _game_content_type_shot) {
                 if (metadata.file_type == _game_content_type_clip)
                     --remaining;

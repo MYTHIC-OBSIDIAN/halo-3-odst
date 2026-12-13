@@ -2,6 +2,7 @@
 #define INTERFACE_GUI_SELECTED_ITEMS_MAP_H
 
 #include "interface/gui_data.h"
+#include "saved_games/saved_game_item_limit.h"
 #include "memory/static_arrays.h"
 #include <stddef.h>
 #include "interface/gui_simple_selected_item.h"
@@ -108,7 +109,7 @@ public:
     c_gui_map_subitem_selectable_item_datasource();
 protected:
     long m_map_id;
-    c_gui_map_selected_item m_entries[151];
+    c_gui_map_selected_item m_entries[k_saved_game_item_maximum];
     long m_selected_item_count;
     long m_controller_index;
     unsigned char m_enumeration_complete;

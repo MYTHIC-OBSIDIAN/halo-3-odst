@@ -10,8 +10,8 @@
 
 101 ICON "halo3-odst.ico"
 #ifndef ODST_RC_TOOL
-// the pointer over the launcher, the game and its Guide (the game's own, as on Halo 3)
-102 CURSOR "halo3.cur"
+// the pointer over the launcher, the game and its Guide (Virgil1.cur)
+102 CURSOR "odst.cur"
 1 RT_MANIFEST "halo3-odst.manifest"
 #endif
 

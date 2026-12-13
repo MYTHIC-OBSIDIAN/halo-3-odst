@@ -52,7 +52,8 @@ void PORT_MS_ABI Sleep(port_dword milliseconds); // kernel_linux.c, win32_window
 
 #define PORT_CONTENT_HOST_NAME (PORT_CONTENT_FILE_NAME * 3 + 1) // every byte escaped, and the terminator
 #define PORT_CONTENT_OPEN_CAPACITY 16                            // packages open at once (as many as drives mount)
-#define PORT_CONTENT_LIST_CAPACITY 256                           // packages of one owner, title and type listed
+#define PORT_CONTENT_LIST_CAPACITY 4096                          // packages of one owner, title and type listed
+                                                                 // (past the game's k_saved_game_item_maximum)
 #define PORT_CONTENT_HOST_ENTRY 256                              // a host directory entry's name and its terminator
 #define PORT_CONTENT_DLC_NAME 40                                 // a drop-in directory's longest name
 #define PORT_XCONTENTTYPE_MARKETPLACE 2ul

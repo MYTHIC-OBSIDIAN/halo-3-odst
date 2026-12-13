@@ -1,6 +1,7 @@
 // blamlibxbox/content_catalogue_tasks.obj: from the records 0x2f6f88 0x2f6f98 0x2f7008 0x2f71d8 0x2f7258 0x2f72a8 0x2f7330 0x2f7450 0x2f75e8 0x2f76e0 0x2f76e8 0x2f7990 0x2f79a0 0x5808b0 0x580910 0x5809b0 0x5809c0 0x580ac8 0x580b30 0x580b80 0x580bf8
 // @flags /TP /O2 /Oc
 #include "saved_games/content_catalogue_types.h"
+#include "saved_games/saved_game_item_limit.h"
 #include "cseries/atomic_intrinsics.h"
 #include "shell/shell.h"
 #include "main/levels_globals.h"
@@ -72,7 +73,7 @@ struct _XCONTENT_DATA;
 
 struct s_content_item_array {
     unsigned __int64 count;
-    s_content_item items[151];
+    s_content_item items[k_saved_game_item_maximum];
 };
 
 long c_content_item_overlapped_task::start_content_delete(void *overlapped)
@@ -210,7 +211,14 @@ unsigned long c_content_enumeration_overlapped_task::start(void *overlapped)
     content_count = &m_content_count;
     int other_content_count;
     other_content_count = m_other_content_count;
-    remaining_count = 151 - other_content_count - *content_count;
+    remaining_count = k_saved_game_item_maximum - other_content_count - *content_count;
+#if !defined(_XBOX) || defined(__clang__)
+    // The port: the saved games (stage 0) always leave room for the downloadable content after them (stage 1, the
+    // marketplace packages): on the console a profile with as many saved games as the catalogue holds filled it and
+    // its downloaded content was not listed.
+    if (m_content_type == 0)
+        remaining_count -= k_content_catalogue_marketplace_reserve;
+#endif
     if (remaining_count > 0) {
         bool is_marketplace_content;
         is_marketplace_content = (unsigned long)m_content_type == 1;
@@ -238,7 +246,7 @@ unsigned long c_content_enumeration_overlapped_task::start(void *overlapped)
                     s_content_item *items = (s_content_item *)array;
                     if (items != 0) {
                         int item_count;
-                        item_count = 151;
+                        item_count = k_saved_game_item_maximum;
                         s_content_item_array *header = (s_content_item_array *)items;
                         header->count = item_count;
                         items = header->items;
@@ -301,7 +309,7 @@ void c_content_enumeration_overlapped_task::success(unsigned long return_result)
         m_other_content_count = return_result;
     else
         m_content_count = return_result;
-    if (stage < 1 && m_other_content_count + m_content_count < 151) {
+    if (stage < 1 && m_other_content_count + m_content_count < k_saved_game_item_maximum) {
         volatile long *stage_pointer = &m_content_type;
         *stage_pointer = *stage_pointer + 1;
         reset();

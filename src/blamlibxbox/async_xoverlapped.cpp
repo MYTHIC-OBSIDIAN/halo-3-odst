@@ -21,6 +21,8 @@ struct s_memory_pool;
 #include "multithreading/synchronization_inline.h"
 #include "memory/memory_pool_types.h"
 #include "memory/normal_allocation.h"
+#include "saved_games/saved_game_item_limit.h"
+#include "saved_games/content_item_types.h"
 #include "cseries/xam_user_signin.h"
 // @address 0x70d394 RtlEnterCriticalSection
 // @address 0x70d444 XamUserGetSigninInfo
@@ -117,8 +119,18 @@ void c_overlapped_task::complete()
 void overlapped_initialize()
 {
     memset(&g_overlapped_globals, 0, sizeof(g_overlapped_globals));
+#if !defined(_XBOX) || defined(__clang__)
+    // The port: the content catalogues hold k_saved_game_item_maximum items (saved_game_item_limit.h) where the console's
+    // held 151, each controller's array and an enumeration's from this pool; the room for them comes from the heap
+    // rather than the runtime state
+    static c_normal_allocation s_overlapped_pool_allocation;
+    const int pool_size = 0x9bf80 + (int)((k_saved_game_item_maximum - 151) * sizeof(s_content_item) * 5);
+    s_memory_pool *memory_pool = memory_pool_new(
+        "xoverlapped memory pool", pool_size, 0, (unsigned int *)&s_overlapped_pool_allocation);
+#else
     s_memory_pool *memory_pool = memory_pool_new(
         "xoverlapped memory pool", 0x9bf80, 0, (unsigned int *)&g_runtime_state_allocation);
+#endif
     g_overlapped_memory_pool = memory_pool;
     if (memory_pool)
     {

@@ -1,4 +1,5 @@
 #include "saved_games/saved_game_files_operations.h"
+#include "saved_games/saved_game_item_limit.h"
 #include "saved_games/content_catalogue_iteration.h"
 // interfacelibxbox/gui_selected_items_map.obj: from the records 0x4eb9e0 0x4ebac0 0x4ebcc8 0x4ebd48 0x4ebf60 0x4ebf68 0x4ebfd8 0x4ec0a0 0x4ec0c8 0x4ec1a8 0x4ec258 0x4ec3b0 0x4ec448 0x4ec498 0x4ec4b0 0x4ec5e8 0x4ec7c0 0x4ec848 0x4ec930 0x4ec968 0x4ec978 0x4ecb08 0x4ecca0 0x4eccb8 0x4f3930
 // @flags /TP /O2
@@ -350,7 +351,7 @@ void c_gui_map_subitem_selectable_item_datasource::begin_saved_game_files_enumer
     while (m_queue.has_items() && saved_game_queue_try_and_get_next(&m_queue, &item)) {
         if (item.valid != 1)
             continue;
-        if (m_selected_item_count >= 151)
+        if (m_selected_item_count >= k_saved_game_item_maximum)
             continue;
         s_gui_selected_items_block metadata;
         gui_selected_items_unpack_metadata((s_gui_selected_items_block *)(&metadata), &item.metadata);
@@ -442,7 +443,7 @@ void c_gui_map_subitem_selectable_item_datasource::begin_autosave_queue_enumerat
         if (content_catalogue_has_storage_device(session) && (unsigned char)((session->m_flags.value >> 1) & 1))
         {
             int handle = content_catalogue_get_first_item_index(session);
-            while (handle != -1 && m_selected_item_count < 151)
+            while (handle != -1 && m_selected_item_count < k_saved_game_item_maximum)
             {
                 s_saved_game_item_metadata_packed metadata;
                 s_file_reference file;

@@ -548,7 +548,7 @@ EOF
       mkdir -p "$rcdir" "$WIN_STAGE/bin"
 
       cp "$ICON_DIR/halo3-odst.ico" /src/port/packaging/halo3-odst.rc /src/port/packaging/halo3-odst.manifest \
-        /src/port/packaging/halo3.cur "$rcdir/"
+        /src/port/packaging/odst.cur "$rcdir/"
       llvm-rc -I /opt/mingw64/include -I "$rcdir" -DODST_RC_VER_STR="\"$version\"" \
         /FO "$rcdir/odst_launcher.res" "$rcdir/halo3-odst.rc"
       llvm-rc -I /opt/mingw64/include -I "$rcdir" -DODST_RC_ICON_ONLY \
