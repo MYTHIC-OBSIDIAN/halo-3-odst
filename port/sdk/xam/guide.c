@@ -6,7 +6,7 @@
 // state it shows (the profiles, the request) whenever it is drawn or acted on. Pages:
 //   menu           Resume Game, Profiles, Achievements, Friends, Recent Players, Messages, Copy
 //                  Lobby Code, Join by Lobby Code, Sign Out
-//   sign-in        each profile (one signed in on another controller cannot be chosen), Sign in to SlopBox Live (when a Live
+//   sign-in        each profile (one signed in on another controller cannot be chosen), Sign in to Xbox Live (when a Live
 //                  server is configured and this slot is offline), Create Profile, Sign in as Guest (when XShowSigninUI
 //                  or XEnableGuestSignin requests guest sign-in and a profile is signed in to sponsor one), Sign Out
 //   create         a gamertag, submitted to Live first when configured, or explicitly created offline
@@ -702,11 +702,11 @@ static void add_live_signin(unsigned long user, const port_profile_user_info *in
         return;
     guide_item *item = &items[(*count)++];
     item->id = GUIDE_ITEM_CONNECT_LIVE;
-    copy(item->text, GUIDE_LABEL, "Sign in to SlopBox Live");
+    copy(item->text, GUIDE_LABEL, "Sign in to Xbox Live");
     item->enabled = !port_live_user_connecting((unsigned int)user);
     copy(item->detail, GUIDE_LABEL, item->enabled ? "Play online with this profile" : "Signing in...");
-    item->why = "Signing in to SlopBox Live...";
-    copy(item->about, sizeof(item->about), "Link this profile to SlopBox Live to play online with your gamertag.");
+    item->why = "Signing in to Xbox Live...";
+    copy(item->about, sizeof(item->about), "Link this profile to Xbox Live to play online with your gamertag.");
 }
 
 static void signin_items(unsigned long user, guide_item *items, int *count)
@@ -773,7 +773,7 @@ static void signin_items(unsigned long user, guide_item *items, int *count)
         }
         if (item->enabled && online_only && !signin_user_on_live((unsigned long)sponsor)) {
             item->enabled = 0;
-            item->why = "A Live guest needs a sponsor signed in to SlopBox Live.";
+            item->why = "A Live guest needs a sponsor signed in to Xbox Live.";
         }
         if (item->enabled && info.kind == PORT_SIGNIN_GUEST && info.sponsor == (unsigned long)sponsor) {
             item->checked = 1;
@@ -924,9 +924,9 @@ static int build_level_items(int pane_index, const guide_level *level, guide_ite
         const int online = port_live_enabled();
         guide_item *item = &items[count++];
         item->id = create ? GUIDE_ITEM_CREATE_CONFIRM : GUIDE_ITEM_CONNECT_LIVE_CONFIRM;
-        copy(item->text, GUIDE_LABEL, create ? "Create and Sign In" : "Sign in to SlopBox Live");
+        copy(item->text, GUIDE_LABEL, create ? "Create and Sign In" : "Sign in to Xbox Live");
         if (create && online)
-            copy(item->detail, GUIDE_LABEL, "SlopBox Live");
+            copy(item->detail, GUIDE_LABEL, "Xbox Live");
         item->enabled = port_profile_gamertag_valid(pane->field) &&
                         (create || !port_live_user_connecting((unsigned int)user));
         item->why = "Use 1 to 15 letters, digits or spaces. Start with a letter.";
@@ -1411,7 +1411,7 @@ static void signin_grid_view(int pane_index, guide_view *view, const char **grid
         if (info.kind == PORT_SIGNIN_PROFILE) {
             user_name((unsigned long)q, vp->status);
             copy(vp->body, GUIDE_TEXT,
-                 !connected ? "Controller Disconnected" : (live ? "SlopBox Live" : "Local Profile"));
+                 !connected ? "Controller Disconnected" : (live ? "Xbox Live" : "Local Profile"));
         } else if (info.kind == PORT_SIGNIN_GUEST) {
             user_name((unsigned long)q, vp->status);
             if (!connected) {
@@ -1444,7 +1444,7 @@ static void signin_grid_view(int pane_index, guide_view *view, const char **grid
         if (info.kind == PORT_SIGNIN_GUEST)
             copy(vp->items[0].detail, GUIDE_LABEL, "Guest");
         else if (info.kind == PORT_SIGNIN_PROFILE)
-            copy(vp->items[0].detail, GUIDE_LABEL, live ? "SlopBox Live" : "Local");
+            copy(vp->items[0].detail, GUIDE_LABEL, live ? "Xbox Live" : "Local");
         vp->items[0].enabled = 1;
         vp->items[0].checked = (unsigned char)(info.kind != PORT_SIGNIN_NONE);
         vp->items[0].name = (unsigned char)(connected != 0); // 1: controller connected to this slot
@@ -1654,7 +1654,7 @@ static void show_signed_in(int pane_index, guide_effects *fx)
     const int online = signin_user_on_live(user);
     char name[GUIDE_LABEL];
     user_name(user, name);
-    copy(pane->notice, sizeof(pane->notice), online ? "Signed in to SlopBox Live as " : "Signed in as ");
+    copy(pane->notice, sizeof(pane->notice), online ? "Signed in to Xbox Live as " : "Signed in as ");
     append(pane->notice, sizeof(pane->notice), name);
     append(pane->notice, sizeof(pane->notice), ".");
     while (pane->depth > 1 && pane_level(pane)->page != GUIDE_PAGE_SIGNIN)
@@ -1662,7 +1662,7 @@ static void show_signed_in(int pane_index, guide_effects *fx)
     if (g_guide.request.kind == GUIDE_KIND_SIGNIN) {
         if (signin_complete()) {
             if (online)
-                guide_toast_post(GUIDE_TOAST_SIGNIN, "Signed in to SlopBox Live as", name, "", "");
+                guide_toast_post(GUIDE_TOAST_SIGNIN, "Signed in to Xbox Live as", name, "", "");
             end_request(fx, GUIDE_RESULT_CHOSEN, 0);
         } else if (pane->depth > 1 && pane->stack[pane->depth - 2].page == GUIDE_PAGE_SIGNIN_GRID) {
             pane->depth--; // return to the 2x2 grid for remaining players
@@ -1777,7 +1777,7 @@ static void choose(int pane_index, guide_effects *fx)
                 fx->connect_live_generation = port_live_user_generation((unsigned int)user);
                 fx->session = g_guide.session;
                 pane->awaiting_live = 1;
-                copy(pane->notice, sizeof(pane->notice), "Signing in to SlopBox Live...");
+                copy(pane->notice, sizeof(pane->notice), "Signing in to Xbox Live...");
             } else {
                 signed_in(pane_index, bits, fx);
             }
@@ -1799,7 +1799,7 @@ static void choose(int pane_index, guide_effects *fx)
             fx->connect_live_generation = port_live_user_generation((unsigned int)user);
             fx->session = g_guide.session;
             pane->awaiting_live = 1;
-            copy(pane->notice, sizeof(pane->notice), "Signing in to SlopBox Live...");
+            copy(pane->notice, sizeof(pane->notice), "Signing in to Xbox Live...");
             changed(fx);
         }
         break;
@@ -1819,7 +1819,7 @@ static void choose(int pane_index, guide_effects *fx)
     case GUIDE_ITEM_CREATE_OFFLINE:
         fx->create_online = item->id == GUIDE_ITEM_CREATE_CONFIRM && port_live_enabled();
         if (fx->create_online) {
-            copy(pane->notice, sizeof(pane->notice), "Signing in to SlopBox Live...");
+            copy(pane->notice, sizeof(pane->notice), "Signing in to Xbox Live...");
             changed(fx);
         }
         fx->create_pane = pane_index;
@@ -2429,7 +2429,7 @@ static const char *live_failure_notice(const port_live_auth_result *result)
     case PORT_LIVE_AUTH_GAMERTAG_TAKEN:
         return "That gamertag is already taken. Choose another name.";
     case PORT_LIVE_AUTH_INVALID_GAMERTAG:
-        return "Enter a SlopBox Live gamertag with 1 to 15 letters, digits or spaces.";
+        return "Enter a Xbox Live gamertag with 1 to 15 letters, digits or spaces.";
     case PORT_LIVE_AUTH_TOKEN_REJECTED:
         return "The saved Live token was rejected. Retry or choose another profile.";
     case PORT_LIVE_AUTH_PROFILE_HAS_ACCOUNT:
@@ -2438,11 +2438,11 @@ static const char *live_failure_notice(const port_live_auth_result *result)
     case PORT_LIVE_AUTH_RATE_LIMITED:
         return "Rate limited. Wait a moment and try again.";
     case PORT_LIVE_AUTH_UNREACHABLE:
-        return "Could not reach SlopBox Live. Check your connection and try again.";
+        return "Could not reach Xbox Live. Check your connection and try again.";
     case PORT_LIVE_AUTH_STORAGE_ERROR:
         return result->detail;
     default:
-        return "The SlopBox Live server could not sign you in. Try again later.";
+        return "The Xbox Live server could not sign you in. Try again later.";
     }
 }
 
@@ -2477,7 +2477,7 @@ static void live_connect_done(unsigned int user_index, unsigned int generation, 
             if (result.status == PORT_LIVE_AUTH_GAMERTAG_TAKEN && pane_level(pane)->page != GUIDE_PAGE_LIVE_CONNECT) {
                 push_page(target_pane, GUIDE_PAGE_LIVE_CONNECT, 0, &fx);
                 copy(pane->notice, sizeof(pane->notice), pane->field);
-                append(pane->notice, sizeof(pane->notice), " is taken on SlopBox Live. Pick an online gamertag:");
+                append(pane->notice, sizeof(pane->notice), " is taken on Xbox Live. Pick an online gamertag:");
             } else {
                 copy(pane->notice, sizeof(pane->notice), live_failure_notice(&result));
             }
@@ -2507,7 +2507,7 @@ static void run_effects_now(guide_effects *fx)
                     g_guide.panes[pane_index].awaiting_live = 0;
                     guide_sound_post(GUIDE_SOUND_ERROR);
                     copy(g_guide.panes[pane_index].notice, sizeof(g_guide.panes[pane_index].notice),
-                         "Could not start SlopBox Live sign-in.");
+                         "Could not start Xbox Live sign-in.");
                     changed(fx);
                 }
                 guide_unlock();
@@ -2537,7 +2537,7 @@ static void run_effects_now(guide_effects *fx)
                     guide_sound_post(GUIDE_SOUND_ERROR);
                     copy(pane->notice, sizeof(pane->notice),
                         auth.status == PORT_LIVE_AUTH_UNREACHABLE && !signin_online_only()
-                        ? "Could not reach SlopBox Live. Try again or choose Offline Only." : live_failure_notice(&auth));
+                        ? "Could not reach Xbox Live. Try again or choose Offline Only." : live_failure_notice(&auth));
                 } else if (error) {
                     error_notice(pane, "Cannot create the profile", error);
                 } else {

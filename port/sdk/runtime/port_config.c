@@ -106,7 +106,7 @@ static const config_setting k_settings[PORT_SETTING_COUNT] = {
       "the first UDP port System Link uses" },
     { k_section_network, "lan_peer", "ODST_LAN_PEER", k_kind_text, 0, 0, 0, 0, "",
       "other PCs to reach directly when broadcasts do not (a VPN): ip[:port], comma-separated" },
-    { k_section_network, "live_server", "ODST_LIVE_SERVER", k_kind_text, 0, 0, 0, 0, "https://slopboxlive.com",
+    { k_section_network, "live_server", "ODST_LIVE_SERVER", k_kind_text, 0, 0, 0, 0, "",
       "a Live server (https://host or http://host:port); empty: Live is off" },
     { k_section_network, "coop_4p", "ODST_COOP_4P", k_kind_flag, 1, 0, 0, 0, "1",
       "4-player local and System Link campaign co-op: 1 on, 0 off" },

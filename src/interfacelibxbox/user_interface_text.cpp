@@ -1039,79 +1039,12 @@ static __forceinline void user_interface_text_apply_origin(c_rasterizer_draw_str
     }
 }
 
-static bool match_xbox_live_at(const wchar_t *p)
-{
-    if (!p)
-        return false;
-    static const char k_lower[9] = { 'x', 'b', 'o', 'x', ' ', 'l', 'i', 'v', 'e' };
-    static const char k_upper[9] = { 'X', 'B', 'O', 'X', ' ', 'L', 'I', 'V', 'E' };
-    for (long i = 0; i < 9; ++i)
-    {
-        wchar_t ch = p[i];
-        if (ch == 0)
-            return false;
-        if (i == 4)
-        {
-            if (ch != L' ' && ch != (wchar_t)0x00A0)
-                return false;
-        }
-        else if (ch != (wchar_t)k_lower[i] && ch != (wchar_t)k_upper[i])
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool is_ascii_alpha_wchar(wchar_t ch)
-{
-    return (ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z');
-}
-
+// The text as the game has it: "Xbox Live" is not rebranded (this build has no Live service of its own)
 static const wchar_t *rebrand_xbox_live_text(const wchar_t *src, wchar_t *dst, long dst_cap)
 {
-    if (!src || !dst || dst_cap <= 1)
-        return src;
-    bool found = false;
-    for (const wchar_t *p = src; *p != 0; ++p)
-    {
-        if ((*p == L'X' || *p == L'x') && match_xbox_live_at(p))
-        {
-            found = true;
-            break;
-        }
-    }
-    if (!found)
-        return src;
-    long out = 0;
-    const wchar_t *p = src;
-    while (*p != 0 && out + 1 < dst_cap)
-    {
-        if ((*p == L'X' || *p == L'x') && match_xbox_live_at(p))
-        {
-            // "an Xbox Live" -> "a SlopBox Live" ("An" -> "A", "AN" -> "A")
-            if (out >= 3 &&
-                (dst[out - 1] == L' ' || dst[out - 1] == (wchar_t)0x00A0) &&
-                (dst[out - 2] == L'n' || dst[out - 2] == L'N') &&
-                (dst[out - 3] == L'a' || dst[out - 3] == L'A') &&
-                (out == 3 || !is_ascii_alpha_wchar(dst[out - 4])))
-            {
-                wchar_t space = dst[out - 1];
-                dst[out - 2] = space;
-                out -= 1;
-            }
-            const wchar_t *repl = (p[1] == L'B') ? L"SLOPBOX LIVE" : L"SlopBox Live";
-            while (*repl != 0 && out + 1 < dst_cap)
-                dst[out++] = *repl++;
-            p += 9;
-        }
-        else
-        {
-            dst[out++] = *p++;
-        }
-    }
-    dst[out] = 0;
-    return dst;
+    (void)dst;
+    (void)dst_cap;
+    return src;
 }
 
 // match: 0x492c20: inline_depth(0) keeps c_draw_string::set_shadow_color a call; default depth inlines it

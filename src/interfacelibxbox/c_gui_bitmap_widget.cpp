@@ -435,7 +435,9 @@ void c_gui_bitmap_widget::assemble_render_data(s_gui_widget_render_data *render_
             }
         }
     }
-    if (is_network_mode_live_logo)
+    // the game's own Xbox Live logo (the Network Mode selector's): no rebranded logo over it
+    (void)is_network_mode_live_logo;
+    if (false)
         bitmap_render_data->flags |= 0x8000;
     else
         bitmap_render_data->flags &= ~0x8000;

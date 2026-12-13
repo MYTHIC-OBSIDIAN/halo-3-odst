@@ -1798,7 +1798,7 @@ static void draw_signin_grid(s_frame *frame, const guide_view *view, float x0, f
         text_line(frame, vp->status, k_font_heading, tx0, ty0, tx1, 30.0f, name_color,
                   _text_justification_left, false);
 
-        // Subtitle: "Player N  -  SlopBox Live / Local Profile / Ready to Sign In / Controller Disconnected"
+        // Subtitle: "Player N  -  Xbox Live / Local Profile / Ready to Sign In / Controller Disconnected"
         char sub[GUIDE_LABEL * 2];
         sub[0] = 0;
         long sn = 0;
