@@ -23,7 +23,9 @@ void port_settings_register_shader_pack(port_shader_pack_info_fn info, port_shad
     g_shader_pack_toggle = toggle;
 }
 
-static port_setting_descriptor k_display_rows[] = {
+// Screen Settings: the retail Screen Settings pane's rows are followed by these (display, then graphics, then gameplay),
+// then Reset PC Defaults.
+static port_setting_descriptor k_screen_rows[] = {
     { PORT_SETTING_WINDOW_MODE, "Window Mode", "Windowed, borderless (no frame, over the work area) or fullscreen.",
       { "windowed", "borderless", "fullscreen" }, { "Windowed", "Borderless", "Fullscreen" } },
     { PORT_SETTING_ASPECT_RATIO, "Aspect Ratio", "Auto matches your display, or choose 16:9, 16:10 or 21:9 ultrawide.",
@@ -34,9 +36,6 @@ static port_setting_descriptor k_display_rows[] = {
       { "30", "60", "120", "144", "240", "0" }, { "30", "60", "120", "144", "240", "Uncapped" } },
     { PORT_SETTING_VSYNC, "VSync", "Waits for the display's refresh. Auto: on at 30 FPS, off above.",
       { "auto", "1", "0" }, { "Auto", "On", "Off" } },
-};
-
-static const port_setting_descriptor k_graphics_rows[] = {
     { PORT_SETTING_HD_TEXT, "HD Assets", "High-resolution fonts, menu logos, map banners, button icons, weapons and vehicles (also F9).",
       { "0", "1" }, { "Off", "On" } },
     { PORT_SETTING_DRAW_DISTANCE, "Draw Distance", "Extends object and decorator visibility and keeps higher object detail farther away.",
@@ -51,20 +50,16 @@ static const port_setting_descriptor k_graphics_rows[] = {
       { "0", "1" }, { "Original", "Full" } },
     { PORT_SETTING_SHADER_PACK, "Shader Pack", "Switch live between Original and Performance shaders (also F10).",
       { "0", "1" }, { "Original", "Performance" } },
-};
-
-static const port_setting_descriptor k_gameplay_rows[] = {
     { PORT_SETTING_SPLITSCREEN_SYMMETRIC_HUD, "Split-Screen HUD Margins", "Symmetric gives each player equal margins. Retail TV uses the outer edges of the display.",
       { "0", "1" }, { "Retail TV", "Symmetric" } },
     { PORT_SETTING_COOP_4P, "4-Player Campaign Co-op", "Allows up to 4 players in local and System Link campaign co-op.",
       { "0", "1" }, { "Off", "On" } },
 };
 
-static const port_setting_descriptor k_audio_network_rows[] = {
+// Voice Communication: the microphone, first above the retail pane's rows. (System Link is always on: no row.)
+static const port_setting_descriptor k_voice_rows[] = {
     { PORT_SETTING_MIC_DEVICE, "Microphone", "Voice chat input device for multiplayer and co-op.",
       { "off", "default" }, { "Off", "System Default" } },
-    { PORT_SETTING_LAN, "System Link (LAN)", "System Link games with other PCs on this network.",
-      { "1", "0" }, { "On", "Off" } },
 };
 
 // The Mouse & Keyboard page's settings ([input]): what the mouse does, the crouch key's mode and the preset the
@@ -97,17 +92,15 @@ static const port_setting_descriptor k_kbm_rows[] = {
 };
 #define ROW_COUNT(rows) (int)(sizeof(rows) / sizeof((rows)[0]))
 static const port_settings_category k_categories[] = {
-    { "Display", "Window mode, output resolution and frame pacing.", k_display_rows, ROW_COUNT(k_display_rows), 0 },
-    { "Graphics", "Image quality, draw distance and split-screen detail.", k_graphics_rows, ROW_COUNT(k_graphics_rows), 0 },
-    { "Gameplay / HUD", "Player options and split-screen HUD margins.", k_gameplay_rows, ROW_COUNT(k_gameplay_rows), 0 },
-    { "Audio & Network", "Voice chat and multiplayer connectivity.", k_audio_network_rows, ROW_COUNT(k_audio_network_rows), 0 },
-    { "Mouse & Keyboard", "Mouse look, crouch behavior and key bindings.", k_kbm_rows, ROW_COUNT(k_kbm_rows), 1 },
+    { "Screen Settings", "Display, graphics and HUD options.", k_screen_rows, ROW_COUNT(k_screen_rows), 0, 1 },
+    { "Voice Communication", "Voice chat input device.", k_voice_rows, ROW_COUNT(k_voice_rows), 0, 0 },
+    { "Mouse & Keyboard", "Mouse look, crouch behavior and key bindings.", k_kbm_rows, ROW_COUNT(k_kbm_rows), 1, 0 },
 };
 
 static void refresh_resolutions(void)
 {
     static port_resolution_choice choices[PORT_RESOLUTION_CHOICES];
-    port_setting_descriptor *row = &k_display_rows[2];
+    port_setting_descriptor *row = &k_screen_rows[2];
     unsigned w, h;
     char aspect[PORT_CONFIG_VALUE], current[PORT_CONFIG_VALUE];
     port_display_native_size(&w, &h);
@@ -423,7 +416,7 @@ PORT_MS_ABI int port_settings_row_count(int category)
     if ((unsigned)category >= ROW_COUNT(k_categories))
         return 0;
     const port_settings_category *c = &k_categories[category];
-    return c->row_count + (c->has_bindings ? PORT_KBM_ACTION_COUNT + 1 : 0);
+    return c->row_count + (c->has_bindings ? PORT_KBM_ACTION_COUNT + 1 : 0) + (c->has_reset ? 1 : 0);
 }
 
 PORT_MS_ABI void port_settings_prepare(int category)
@@ -446,6 +439,13 @@ PORT_MS_ABI int port_settings_read(int category, int index, int focused, int slo
         return 1;
     }
     const int action = index - c->row_count;
+    if (c->has_reset) {
+        row->id = PORT_ROW_RESET;
+        row->enabled = 1;
+        copy(row->text, sizeof(row->text), PORT_SETTINGS_RESET_LABEL);
+        copy(row->hint, sizeof(row->hint), PORT_SETTINGS_RESET_HINT);
+        return 1;
+    }
     if (action == PORT_KBM_ACTION_COUNT) {
         row->id = PORT_ROW_RESET;
         row->enabled = 1;
@@ -494,6 +494,9 @@ PORT_MS_ABI int port_settings_change(int category, int index, int step)
             xhv_voice_refresh();
         if (row.arg == PORT_SETTING_SHADER_PACK)
             save = 0;
+    } else if (row.id == PORT_ROW_RESET && k_categories[category].has_reset) {
+        port_settings_reset_defaults();
+        return 1;
     } else if (row.id == PORT_ROW_RESET) {
         changed = port_config_apply_kbm_preset(port_config_kbm_preset());
         const port_settings_category *c = &k_categories[category];

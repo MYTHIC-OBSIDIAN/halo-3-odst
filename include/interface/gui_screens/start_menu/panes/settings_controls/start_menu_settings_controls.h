@@ -92,6 +92,17 @@ public:
 class c_controller_input_message;
 class c_gui_list_widget;
 
+#if !defined(_XBOX) || defined(__clang__)
+// PC rows in the retail settings panes (src/interfacelibxbox/start_menu_settings_controls.cpp).
+void pc_pane_add_rows(c_gui_screen_widget *screen, int category, bool first);
+bool pc_pane_row_value(c_gui_data *base, long element, long value_name, long *value);
+bool pc_pane_row_string(long id, c_static_wchar_string<1024> *text);
+bool pc_pane_row_input(c_gui_screen_widget *screen, const c_controller_input_message *message);
+void pc_pane_reload_with_extra_rows(c_gui_screen_widget *screen);
+void pc_pane_move_description(c_start_menu_pane_screen_widget *screen, bool from_among_rows);
+void pc_pane_add_scroll_indicators(c_gui_screen_widget *screen);
+#endif
+
 // The controls settings pane of the start menu.
 class c_start_menu_settings_controls : public c_start_menu_pane_screen_widget
 {
@@ -108,6 +119,7 @@ public:
     virtual void initialize_datasource();
     virtual void submenu_invoked(c_gui_list_widget *list_widget);
 #if !defined(_XBOX) || defined(__clang__)
+    virtual void reload_assets();
     virtual void update(unsigned long current_milliseconds);
     virtual bool get_string_by_string_id(long id, c_static_wchar_string<1024> *text);
     virtual bool handle_list_item_chosen(
@@ -132,6 +144,10 @@ public:
     virtual void initialize_datasource();
     virtual bool handle_controller_input_message(const c_controller_input_message *message);
     virtual void submenu_invoked(c_gui_list_widget *list_widget);
+#if !defined(_XBOX) || defined(__clang__)
+    virtual bool get_string_by_string_id(long id, c_static_wchar_string<1024> *text);
+    virtual void update_render_state(unsigned long current_milliseconds);
+#endif
 
 protected:
     virtual bool controller_event_should_go_to_parent(const c_controller_input_message *) { return false; }

@@ -9,7 +9,7 @@ extern "C" {
 #define PORT_SETTINGS_TITLE_ID 0x70000000
 #define PORT_SETTINGS_HINT_ID  0x71000000
 #define PORT_SETTINGS_RESET_LABEL "Reset PC Defaults"
-#define PORT_SETTINGS_RESET_HINT "Restore PC options to their defaults. Keyboard & Mouse has its own preset-aware reset."
+#define PORT_SETTINGS_RESET_HINT "Restore the PC options to their defaults. Mouse & Keyboard has its own reset."
 
 #include "../runtime/resolution_presets.h"
 #define PORT_SETTING_VALUES PORT_RESOLUTION_CHOICES
@@ -26,6 +26,7 @@ typedef struct {
     const char *title, *hint;
     const port_setting_descriptor *rows;
     int row_count, has_bindings; // a binding per port_kbm_action follows the settings on this card
+    int has_reset;               // Reset PC Defaults follows the settings
 } port_settings_category;
 
 // Returns process-lifetime descriptors in menu order and writes their number to count.
@@ -36,6 +37,12 @@ PORT_MS_ABI const port_settings_category *port_settings_categories(int *count);
 #define PORT_CONTROLS_RUMBLE_HINT_ID  0x72100001
 #define PORT_CONTROLS_RUMBLE_ON_ID    0x72100002
 #define PORT_CONTROLS_RUMBLE_OFF_ID   0x72100003
+// A PC row in a retail settings pane (Screen Settings, Voice Communication): its name, current value and hint
+// (+ category << 20 + row << 12, and a stamp of the text for a value or hint), resolved by that pane.
+#define PORT_PANE_ROW_TITLE_ID 0x74000000
+#define PORT_PANE_ROW_VALUE_ID 0x75000000
+#define PORT_PANE_ROW_HINT_ID  0x76000000
+enum { PORT_SETTINGS_CATEGORY_SCREEN = 0, PORT_SETTINGS_CATEGORY_VOICE = 1 };
 enum { PORT_SETTINGS_KIND_COLUMN = 0x73000000, PORT_SETTINGS_ARG_COLUMN, PORT_SETTINGS_ENABLED_COLUMN };
 enum { PORT_ROW_SETTING, PORT_ROW_BINDING, PORT_ROW_RESET };
 typedef struct {

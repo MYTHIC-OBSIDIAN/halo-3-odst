@@ -896,7 +896,7 @@ public:
     {
         const port_settings_category *categories = port_settings_categories(&m_total_categories);
         for (int i = 0; i < m_total_categories; ++i)
-            if (!categories[i].has_bindings)
+            if (listed(categories, i))
                 ++m_category_count;
         for (long i = 0; i < m_native_count; ++i)
         {
@@ -933,12 +933,19 @@ public:
         return true;
     }
 private:
+    // A PC page in this list: not Mouse & Keyboard (a submenu of Game Controls) nor Screen Settings (its rows follow
+    // the retail Screen Settings pane's, as in the Halo 3 port). Voice Communication stays one: ODST's Settings has no
+    // retail Voice pane for its Microphone row.
+    static bool listed(const port_settings_category *categories, int i)
+    {
+        return !categories[i].has_bindings && i != PORT_SETTINGS_CATEGORY_SCREEN;
+    }
     int category_at(int slot) const
     {
         int count = 0, seen = 0;
         const port_settings_category *categories = port_settings_categories(&count);
         for (int i = 0; i < count; ++i)
-            if (!categories[i].has_bindings && seen++ == slot)
+            if (listed(categories, i) && seen++ == slot)
                 return i;
         return m_total_categories;
     }

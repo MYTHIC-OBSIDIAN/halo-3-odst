@@ -797,15 +797,50 @@ extern "C" c_gui_widget *gui_widget_create_and_add_child_list_widget(c_gui_widge
     return child;
 }
 
+#if !defined(_XBOX) || defined(__clang__)
+// PC: rows a list named `g_port_list_extra_rows_name` gets beyond its definition's, each one row's step below the
+// last (the retail Screen Settings and Game Controls panes show more rows before scrolling: their PC rows,
+// start_menu_settings_controls.cpp sets these before the pane builds its list), as in the Halo 3 port.
+long g_port_list_extra_rows = 0;
+long g_port_list_extra_rows_name = -1;
+static s_list_item_widget_block g_port_list_extra_row[8];
+#endif
+
 // @address 0x48a410 ?create_and_add_child_list_item_widgets@c_gui_widget@@QAAXPBUs_tag_block@@J@Z
 void c_gui_widget::create_and_add_child_list_item_widgets(const s_tag_block *list_items_block, long gui_skin_tag_index)
 {
     if (gui_skin_tag_index != -1)
     {
         const s_gui_skin_definition *gui_skin = (const s_gui_skin_definition *)tag_get('skn3', gui_skin_tag_index);
-        for (long list_item_index = 0; list_item_index < list_items_block->count; list_item_index++)
+        long item_count = list_items_block->count;
+        const s_list_item_widget_block *items = (const s_list_item_widget_block *)list_items_block->address;
+#if !defined(_XBOX) || defined(__clang__)
+        if (g_port_list_extra_rows > 0 && m_name == g_port_list_extra_rows_name && item_count >= 2 && items != 0)
         {
-            const s_list_item_widget_block *list_item_block = &((const s_list_item_widget_block *)list_items_block->address)[list_item_index];
+            const long extra = g_port_list_extra_rows < 8 ? g_port_list_extra_rows : 8;
+            const s_list_item_widget_block &last = items[item_count - 1], &before = items[item_count - 2];
+            for (long e = 0; e < extra; e++)
+            {
+                g_port_list_extra_row[e] = last;
+                for (long r = 0; r < 2; r++)
+                {
+                    const short step = (short)(last.core.bounds[r].top - before.core.bounds[r].top);
+                    g_port_list_extra_row[e].core.bounds[r].top = (short)(last.core.bounds[r].top + step * (e + 1));
+                    if (last.core.bounds[r].bottom != 0)
+                        g_port_list_extra_row[e].core.bounds[r].bottom = (short)(last.core.bounds[r].bottom + step * (e + 1));
+                }
+            }
+            item_count += extra;
+        }
+#endif
+        for (long list_item_index = 0; list_item_index < item_count; list_item_index++)
+        {
+#if !defined(_XBOX) || defined(__clang__)
+            const s_list_item_widget_block *list_item_block = list_item_index < list_items_block->count ?
+                &items[list_item_index] : &g_port_list_extra_row[list_item_index - list_items_block->count];
+#else
+            const s_list_item_widget_block *list_item_block = &items[list_item_index];
+#endif
             c_gui_screen_widget *parent_screen = get_parent_screen();
             c_gui_list_item_widget *list_item_widget = parent_screen ?
                 parent_screen->create_list_item_widget(list_item_block) :

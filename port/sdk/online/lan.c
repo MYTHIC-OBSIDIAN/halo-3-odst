@@ -462,7 +462,7 @@ static void configure(int live_enabled)
     if (g_lan.configured)
         return;
     g_lan.live_enabled = live_enabled;
-    g_lan.enabled = env_flag("ODST_LAN") || live_enabled;
+    g_lan.enabled = 1; // System Link is always on (no setting)
     g_lan.log = env_flag("ODST_LAN_LOG");
     g_lan.trace = env_flag("ODST_LAN_TRACE");
     g_lan.base_port = LAN_DEFAULT_PORT;

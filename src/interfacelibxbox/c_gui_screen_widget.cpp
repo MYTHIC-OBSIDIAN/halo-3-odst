@@ -32,6 +32,9 @@
 #include "interface/c_gui_model_widget.h"
 #include "interface/gui_screens/start_menu/panes/settings_camera/start_menu_settings_camera.h"
 #include "interface/gui_screens/start_menu/panes/settings_controls/start_menu_settings_controls.h"
+#if !defined(_XBOX) || defined(__clang__)
+#include "port_start_menu_settings.h"
+#endif
 #include "interface/gui_screens/start_menu/panes/settings_display/start_menu_settings_display.h"
 #include "interface/user_interface_window_manager.h"
 #include "game/players.h"
@@ -1322,6 +1325,9 @@ void c_start_menu_settings_camera::initialize_datasource()
                     widget, controller_globals().controllers[controller].get_player_profile_interface(), this);
                 if (datasource->initialize()) {
                     add_datasource(datasource);
+#if !defined(_XBOX) || defined(__clang__)
+                    pc_pane_add_scroll_indicators(this);
+#endif
                     return;
                 }
                 datasource->~c_settings_camera_sidebar_items_datasource();
@@ -1335,6 +1341,10 @@ void c_start_menu_settings_camera::initialize_datasource()
 // @address 0x4be958 ?get_string_id_value@c_alternate_controller_datasource@@UAA_NJJPAJ@Z
 bool c_alternate_controller_datasource::get_string_id_value(long index, long id, long *out)
 {
+#if !defined(_XBOX) || defined(__clang__)
+    if (pc_pane_row_value(m_base_datasource, index, id, out))
+        return true;
+#endif
     if (index == -1 || (id != _string_id_value && id != _string_id_description))
         return m_base_datasource->get_string_id_value(index, id, out);
     long found = -1;
@@ -1484,6 +1494,9 @@ void c_alternate_controller_datasource::get_column_names(long *const column_name
 void c_start_menu_settings_display::initialize_datasource()
 {
     c_gui_screen_widget::initialize_datasource();
+#if !defined(_XBOX) || defined(__clang__)
+    pc_pane_add_rows(this, PORT_SETTINGS_CATEGORY_SCREEN, false); // the PC options after Subtitles and Brightness
+#endif
     unsigned int controller = get_any_responding_controller();
     if (controller <= 3 && ((c_controller_interface *)&controller_globals().controllers[controller])->in_use()) {
         long index = -1;
@@ -1495,6 +1508,9 @@ void c_start_menu_settings_display::initialize_datasource()
                     widget, controller_globals().controllers[controller].get_player_profile_interface(), this);
                 if (datasource->initialize()) {
                     add_datasource(datasource);
+#if !defined(_XBOX) || defined(__clang__)
+                    pc_pane_add_scroll_indicators(this);
+#endif
                     return;
                 }
                 datasource->~c_alternate_controller_datasource();
