@@ -50,7 +50,6 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 #define WM_APP_PROGRESS (WM_APP + 1)
 #define WM_APP_DONE     (WM_APP + 2)
-#define WM_APP_MUSIC_END (WM_APP + 3) // the launcher's music ended: again from the top
 
 #include "../shaders/shader_pack.h"
 #include "../shaders/xenos_spirv_abi.h"
@@ -77,10 +76,10 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #define COL_AMBER_BD_HI RGB(255, 174, 61)
 #define COL_AMBER_TEXT  RGB(255, 226, 176)
 #define COL_BTN_DIS     RGB(22, 31, 43)
-#define COL_TEXT        RGB(234, 244, 255)
-#define COL_TEXT_DIM    RGB(142, 170, 196)
-#define COL_TEXT_DIS    RGB(86, 106, 128)
-#define COL_BAR_BG      RGB(10, 17, 26)
+#define COL_TEXT        RGB(230, 227, 220)
+#define COL_TEXT_DIM    RGB(180, 175, 166)
+#define COL_TEXT_DIS    RGB(102, 99, 94)
+#define COL_BAR_BG      RGB(9, 10, 12)
 #define COL_ERR         RGB(255, 112, 112)
 #define COL_OK          RGB(94, 227, 158)
 
@@ -1592,25 +1591,26 @@ static void pick_disc_folder(HWND hwnd) {
 }
 
 
-// The Guide's colours as they show (its card, header, rules and text over the frosted backdrop)
-#define COL_G_BACK_TOP   RGB(14, 22, 36)
-#define COL_G_BACK_BOT   RGB(6, 10, 18)
-#define COL_G_HEAD_TOP   RGB(34, 54, 82)
-#define COL_G_HEAD_BOT   RGB(16, 26, 42)
-#define COL_G_CARD_TOP   RGB(20, 32, 52)
-#define COL_G_CARD_BOT   RGB(10, 16, 28)
-#define COL_G_BORDER     RGB(70, 92, 126)
-#define COL_G_RULE       RGB(78, 92, 122)
-#define COL_G_BRACKET    RGB(168, 196, 228)
-#define COL_G_PANE       RGB(22, 38, 60)
-#define COL_G_PANE_BOT   RGB(14, 24, 40)
-#define COL_G_FOOTER     RGB(5, 8, 14)
-#define COL_G_WHITE      RGB(240, 240, 240)
-#define COL_G_HILITE     RGB(209, 218, 239)
-#define COL_G_ICE        RGB(105, 140, 188)
-#define COL_G_DIM        RGB(88, 104, 132)
-#define COL_G_AMBER      RGB(227, 139, 79)
-#define COL_G_FIELD      RGB(4, 8, 16)
+// ODST's Guide's colours as they show (port/probe/extra/guide_ingame_ui.cpp: its charcoal card, warm grey text and
+// VISR amber, over the frosted backdrop of a dark scene)
+#define COL_G_BACK_TOP   RGB(9, 9, 9)
+#define COL_G_BACK_BOT   RGB(6, 6, 6)
+#define COL_G_HEAD_TOP   RGB(27, 22, 22)
+#define COL_G_HEAD_BOT   RGB(16, 16, 17)
+#define COL_G_CARD_TOP   RGB(15, 16, 17)
+#define COL_G_CARD_BOT   RGB(7, 8, 10)
+#define COL_G_BORDER     RGB(56, 55, 52)
+#define COL_G_RULE       RGB(50, 48, 46)
+#define COL_G_BRACKET    RGB(154, 119, 58)
+#define COL_G_PANE       RGB(24, 23, 23)
+#define COL_G_PANE_BOT   RGB(14, 14, 15)
+#define COL_G_FOOTER     RGB(4, 4, 5)
+#define COL_G_WHITE      RGB(230, 227, 220)
+#define COL_G_HILITE     RGB(234, 230, 223)
+#define COL_G_ICE        RGB(180, 175, 166)
+#define COL_G_DIM        RGB(102, 99, 94)
+#define COL_G_AMBER      RGB(217, 165, 76)
+#define COL_G_FIELD      RGB(9, 10, 12)
 
 static COLORREF mix_col(COLORREF a, COLORREF b, float t) {
     if (t < 0.0f) t = 0.0f;
@@ -1660,14 +1660,15 @@ static void draw_brackets(HDC hdc, RECT rc, int len) {
     for (int i = 0; i < 8; ++i) fill_col(hdc, parts[i], COL_G_BRACKET);
 }
 
-// Halo 3's selection bar (the Guide's focus_bar): darkening to the right, brighter top and bottom rows, pulsing
-// between its peak and trough every 2 seconds from the peak as the row takes the selection
+// ODST's selection bar (the Guide's: the deep crimson of ODST's Campaign and Firefight lobbies): darkening to the
+// right, brighter top and bottom rows, pulsing between its peak and trough every 2 seconds from the peak as the row
+// takes the selection
 static const struct { float at; COLORREF peak, trough; } k_bar_stops[] = {
-    { 0.00f, RGB(122, 77, 43), RGB(92, 61, 48) }, { 0.02f, RGB(122, 77, 43), RGB(92, 61, 48) },
-    { 0.23f, RGB(115, 73, 44), RGB(87, 58, 48) }, { 0.40f, RGB(112, 71, 43), RGB(85, 56, 47) },
-    { 0.56f, RGB(107, 69, 44), RGB(81, 55, 47) }, { 0.72f, RGB(98, 63, 45), RGB(74, 51, 48) },
-    { 0.85f, RGB(81, 55, 48), RGB(61, 45, 49) },  { 0.95f, RGB(67, 48, 50), RGB(52, 41, 51) },
-    { 1.00f, RGB(67, 48, 50), RGB(52, 41, 51) },
+    { 0.00f, RGB(110, 44, 36), RGB(82, 34, 29) }, { 0.02f, RGB(110, 44, 36), RGB(82, 34, 29) },
+    { 0.23f, RGB(102, 41, 34), RGB(76, 32, 27) }, { 0.40f, RGB(93, 38, 32), RGB(70, 30, 25) },
+    { 0.56f, RGB(84, 34, 29), RGB(63, 27, 23) },  { 0.72f, RGB(72, 30, 26), RGB(54, 24, 21) },
+    { 0.85f, RGB(58, 25, 23), RGB(44, 21, 19) },  { 0.95f, RGB(45, 21, 20), RGB(35, 18, 17) },
+    { 1.00f, RGB(45, 21, 20), RGB(35, 18, 17) },
 };
 
 static float nav_pulse(void) {
@@ -2045,7 +2046,7 @@ static void draw_owner_button(const DRAWITEMSTRUCT *dis) {
     COLORREF fg;
     if (disabled) {
         fill_col(hdc, rc, COL_G_CARD_BOT);
-        frame_col(hdc, rc, RGB(30, 42, 60));
+        frame_col(hdc, rc, RGB(40, 39, 37));
         fg = COL_G_DIM;
     } else if (selected) {
         draw_focus_bar(hdc, rc);
@@ -2129,8 +2130,6 @@ static struct {
     gp_size_fn image_width, image_height;
     void *glyphs;        // controller_glyph_icons.h's atlas, or NULL
     int glyphs_tried;
-    void *backdrop;      // bin\media\launcher_background.jpg, or NULL
-    int backdrop_tried;
 } g_gp;
 
 static int gdiplus_init(void) {
@@ -2195,59 +2194,6 @@ static int glyph_icon_draw(HDC hdc, int cell, int x, int y, int size) {
     return ok;
 }
 
-// ---- the launcher's backdrop: bin\\media\\launcher_background.jpg (not in the repository; none: the Guide's gradient) ----
-// The picture covers the window (cropped to its shape about the soldier), and the header, card and footer are laid
-// over it translucent, so it shows through them.
-static int backdrop_ready(void) {
-    if (!g_gp.backdrop_tried) {
-        g_gp.backdrop_tried = 1;
-        wchar_t path[PATH_CAP];
-        if (gdiplus_init() && join_path(path, PATH_CAP, g_cfg.bin_dir, L"media\\launcher_background.jpg") &&
-            file_exists(path) && g_gp.bitmap_from_file(path, &g_gp.backdrop) != 0)
-            g_gp.backdrop = NULL;
-    }
-    return g_gp.backdrop != NULL;
-}
-
-static void backdrop_draw(HDC hdc, RECT cr) {
-    void *graphics = NULL;
-    UINT iw = 0, ih = 0;
-    if (!backdrop_ready() || g_gp.image_width(g_gp.backdrop, &iw) != 0 || g_gp.image_height(g_gp.backdrop, &ih) != 0 ||
-        !iw || !ih || g_gp.graphics_from_hdc(hdc, &graphics) != 0)
-        return;
-    const int cw = cr.right - cr.left, ch = cr.bottom - cr.top;
-    // cover: the picture's height (or width) whole, the rest cropped, its centre a little left of the middle
-    int sw = (int)iw, sh = (int)ih, sx = 0, sy = 0;
-    if ((long long)iw * ch > (long long)ih * cw) {
-        sw = (int)((long long)ih * cw / ch);
-        sx = (int)(iw * 0.46) - sw / 2;
-        if (sx < 0) sx = 0;
-        if (sx + sw > (int)iw) sx = (int)iw - sw;
-    } else {
-        sh = (int)((long long)iw * ch / cw);
-        sy = ((int)ih - sh) / 2;
-    }
-    g_gp.interpolation(graphics, 7); // high-quality bicubic
-    g_gp.pixel_offset(graphics, 4);  // half
-    g_gp.draw_image_rect_rect(graphics, g_gp.backdrop, cr.left, cr.top, cw, ch, sx, sy, sw, sh, 2 /* pixels */,
-                              NULL, NULL, NULL);
-    g_gp.delete_graphics(graphics);
-}
-
-// `r` filled with `c` at `alpha` (0..255) over what is drawn; 0 when it cannot be (then nothing is drawn)
-static int fill_alpha(HDC hdc, RECT r, COLORREF c, int alpha) {
-    void *graphics = NULL, *brush = NULL;
-    if (!gdiplus_init() || g_gp.graphics_from_hdc(hdc, &graphics) != 0) return 0;
-    const DWORD argb = (DWORD)alpha << 24 | (DWORD)GetRValue(c) << 16 | (DWORD)GetGValue(c) << 8 | GetBValue(c);
-    int ok = g_gp.create_fill(argb, &brush) == 0;
-    if (ok) {
-        ok = g_gp.fill_rect(graphics, brush, r.left, r.top, r.right - r.left, r.bottom - r.top) == 0;
-        g_gp.delete_brush(brush);
-    }
-    g_gp.delete_graphics(graphics);
-    return ok;
-}
-
 static void paint_window(HWND hwnd) {
     PAINTSTRUCT ps;
     HDC real_dc = BeginPaint(hwnd, &ps);
@@ -2259,19 +2205,12 @@ static void paint_window(HWND hwnd) {
     HGDIOBJ old_bmp = SelectObject(hdc, bmp);
     nav_validate();
 
-    // Background: the ODST picture (bin\\media\\launcher_background.jpg) darkened, else the Guide's backdrop
-    const int backdrop = backdrop_ready();
-    if (backdrop) {
-        backdrop_draw(hdc, cr);
-        fill_alpha(hdc, cr, COL_G_BACK_BOT, 70);
-    } else {
-        fill_vgrad(hdc, cr, COL_G_BACK_TOP, COL_G_BACK_BOT);
-    }
+    // Background: the Guide's backdrop
+    fill_vgrad(hdc, cr, COL_G_BACK_TOP, COL_G_BACK_BOT);
 
     // Header: the Guide card's header band and rule; the ODST icon, the title in capitals
     RECT head = { 0, 0, cr.right, s_px(84) };
-    if (!backdrop || !fill_alpha(hdc, head, COL_G_HEAD_BOT, 200))
-        fill_vgrad(hdc, head, COL_G_HEAD_TOP, COL_G_HEAD_BOT);
+    fill_vgrad(hdc, head, COL_G_HEAD_TOP, COL_G_HEAD_BOT);
     RECT head_rule = { 0, s_px(84), cr.right, s_px(85) };
     fill_col(hdc, head_rule, COL_G_RULE);
     RECT top_bar = { 0, 0, cr.right, s_px(3) };
@@ -2291,8 +2230,7 @@ static void paint_window(HWND hwnd) {
 
     // Info / Progress card: the Guide's card, its gradient, border and corner brackets
     RECT card = { pad, s_px(90), cr.right - pad, s_px(492) };
-    if (!backdrop || !fill_alpha(hdc, card, COL_G_CARD_BOT, 185))
-        fill_vgrad(hdc, card, COL_G_CARD_TOP, COL_G_CARD_BOT);
+    fill_vgrad(hdc, card, COL_G_CARD_TOP, COL_G_CARD_BOT);
     frame_col(hdc, card, COL_G_BORDER);
     draw_brackets(hdc, card, s_px(26));
 
@@ -2389,8 +2327,7 @@ static void paint_window(HWND hwnd) {
 
     // Footer: the Guide's, its prompts for the controller or the keys, whichever was used last
     RECT foot = { 0, s_px(556), cr.right, cr.bottom };
-    if (!backdrop || !fill_alpha(hdc, foot, COL_G_FOOTER, 225))
-        fill_col(hdc, foot, COL_G_FOOTER);
+    fill_col(hdc, foot, COL_G_FOOTER);
     RECT foot_rule = { 0, s_px(556), cr.right, s_px(557) };
     fill_col(hdc, foot_rule, COL_G_RULE);
     {
@@ -2401,7 +2338,7 @@ static void paint_window(HWND hwnd) {
         fx += draw_prompt(hdc, fx, fy, GLYPH_B, -1, L"B", RGB(196, 48, 40), L"Esc", busy ? L"Cancel" : L"Close") +
               s_px(22);
         if (!busy && g_nav == NAV_GAMERTAG)
-            fx += draw_prompt(hdc, fx, fy, GLYPH_DPAD_LEFT, GLYPH_DPAD_RIGHT, L"< >", RGB(72, 84, 104), L"< >",
+            fx += draw_prompt(hdc, fx, fy, GLYPH_DPAD_LEFT, GLYPH_DPAD_RIGHT, L"< >", RGB(84, 80, 74), L"< >",
                               L"Profile") + s_px(22);
     }
 
@@ -2447,7 +2384,6 @@ static void close_launcher_window(HWND hwnd) {
 }
 
 static void start_prewarm_then_play(HWND hwnd);
-static void launcher_music_again(void);
 static int g_prewarm_done; // the prewarm ran (run_prewarm)
 
 static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -2657,10 +2593,6 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         break;
     }
 
-    case WM_APP_MUSIC_END:
-        launcher_music_again();
-        return 0;
-
     case WM_APP_PROGRESS:
         layout_profile_controls();
         InvalidateRect(hwnd, NULL, FALSE);
@@ -2743,62 +2675,6 @@ static HWND make_button(HWND parent, HINSTANCE hInst, int id, const wchar_t *lab
         if (!g_orig_btn_proc) g_orig_btn_proc = prev;
     }
     return b;
-}
-
-// ---- the launcher's music: bin\\media\\launcher_music.m4a (not in the repository), looped while the window shows ----
-// Media Foundation's player (mfplay.dll, loaded at run time: without it, or the file, the launcher is silent). Its
-// end posts WM_APP_MUSIC_END, which starts it again from the top.
-typedef HRESULT(WINAPI *music_create_fn)(LPCWSTR, BOOL, MFP_CREATION_OPTIONS, IMFPMediaPlayerCallback *, HWND,
-    IMFPMediaPlayer **);
-static IMFPMediaPlayer *g_music;
-
-static HRESULT STDMETHODCALLTYPE music_query_interface(IMFPMediaPlayerCallback *self, REFIID iid, void **out)
-{
-    (void)iid;
-    *out = self; // only the player asks, for IUnknown or IMFPMediaPlayerCallback
-    return S_OK;
-}
-static ULONG STDMETHODCALLTYPE music_add_ref(IMFPMediaPlayerCallback *self) { (void)self; return 2; }
-static ULONG STDMETHODCALLTYPE music_release(IMFPMediaPlayerCallback *self) { (void)self; return 1; }
-static void STDMETHODCALLTYPE music_on_event(IMFPMediaPlayerCallback *self, MFP_EVENT_HEADER *event)
-{
-    (void)self;
-    if (event->eEventType == MFP_EVENT_TYPE_PLAYBACK_ENDED && g_ui.hwnd)
-        PostMessageW(g_ui.hwnd, WM_APP_MUSIC_END, 0, 0);
-}
-static IMFPMediaPlayerCallbackVtbl g_music_vtbl = {
-    music_query_interface, music_add_ref, music_release, music_on_event,
-};
-static IMFPMediaPlayerCallback g_music_callback = { &g_music_vtbl };
-
-static void launcher_music_start(void) {
-    wchar_t path[PATH_CAP];
-    if (g_music || !join_path(path, PATH_CAP, g_cfg.bin_dir, L"media\\launcher_music.m4a") || !file_exists(path))
-        return;
-    HMODULE mfplay = LoadLibraryW(L"mfplay.dll");
-    music_create_fn create = mfplay ? (music_create_fn)(void *)GetProcAddress(mfplay, "MFPCreateMediaPlayer") : NULL;
-    if (!create || FAILED(create(path, TRUE, 0, &g_music_callback, NULL, &g_music)))
-        g_music = NULL;
-    if (g_music) IMFPMediaPlayer_SetVolume(g_music, 0.6f);
-}
-
-static void launcher_music_again(void) {
-    if (!g_music) return;
-    PROPVARIANT start;
-    PropVariantInit(&start);
-    start.vt = VT_I8;
-    start.hVal.QuadPart = 0;
-    static const GUID position_100ns = { 0 }; // MFP_POSITIONTYPE_100NS (GUID_NULL)
-    IMFPMediaPlayer_SetPosition(g_music, &position_100ns, &start);
-    IMFPMediaPlayer_Play(g_music);
-}
-
-static void launcher_music_stop(void) {
-    if (!g_music) return;
-    IMFPMediaPlayer_Stop(g_music);
-    IMFPMediaPlayer_Shutdown(g_music);
-    IMFPMediaPlayer_Release(g_music);
-    g_music = NULL;
 }
 
 static int run_setup_gui(HINSTANCE hInst, int auto_start) {
@@ -2938,7 +2814,6 @@ static int run_setup_gui(HINSTANCE hInst, int auto_start) {
 
     ShowWindow(hwnd, SW_SHOW);
     UpdateWindow(hwnd);
-    launcher_music_start();
 
     if (auto_start) {
         start_setup_worker();
@@ -2985,7 +2860,6 @@ static int run_setup_gui(HINSTANCE hInst, int auto_start) {
         DispatchMessageW(&m);
     }
 
-    launcher_music_stop();
     if (g_ui.worker_thread) {
         WaitForSingleObject(g_ui.worker_thread, INFINITE);
         CloseHandle(g_ui.worker_thread);

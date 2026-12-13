@@ -568,11 +568,10 @@ EOF
       stage_fonts "$WIN_STAGE/bin/fonts"
       # Optional local media (not in the repository): build-pc/media/startup.mpg is played by the game at the head of
       # its opening movie (else build-pc/media/startup.mp4 by the launcher before the game starts);
-      # launcher_background.jpg and launcher_music.m4a are the launcher backdrop and music; achievement.wav replaces
-      # the achievement toast sound. bin/media, when present.
+      # achievement.wav replaces the achievement toast sound. bin/media, when present.
       if [ -d /src/build-pc/media ]; then
         install -d -m 0755 "$WIN_STAGE/bin/media"
-        for m in startup.mpg startup.mp4 launcher_background.jpg launcher_music.m4a achievement.wav; do
+        for m in startup.mpg startup.mp4 achievement.wav; do
           if [ "$m" = startup.mp4 ] && [ -f /src/build-pc/media/startup.mpg ]; then
             continue # the game plays the startup movie itself
           fi

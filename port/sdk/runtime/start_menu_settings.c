@@ -560,31 +560,10 @@ PORT_MS_ABI int port_release_toast_consume(char *title_out, unsigned int title_c
         return 0;
     checked = 1;
 
+    // This build shows no "What's new" popup (its notes are Aaron's releases'): only ODST_SHOW_UPDATE_TOAST=1 shows it
     const char *override = port_config_host_getenv("ODST_SHOW_UPDATE_TOAST");
-    const int force = override != 0 && same_text(override, "1");
-    if (!force) {
-        if (override != 0 && same_text(override, "0"))
-            return 0;
-        const char *headless = port_config_host_getenv("ODST_HEADLESS");
-        const char *window = port_config_host_getenv("ODST_WINDOW");
-        const char *script = port_config_host_getenv("ODST_INPUT_SCRIPT");
-        const char *sim = port_config_host_getenv("ODST_SIM");
-        if ((headless != 0 && same_text(headless, "1")) ||
-            (window != 0 && same_text(window, "0")) ||
-            (script != 0 && script[0] != 0) ||
-            (sim != 0 && sim[0] != 0))
-            return 0;
-
-        char seen[64];
-        unsigned int size = 0;
-        if (port_storage_data_read("release_notes_seen.txt", seen, sizeof(seen) - 1, &size) == 0) {
-            while (size > 0 && (seen[size - 1] == '\n' || seen[size - 1] == '\r' || seen[size - 1] == ' '))
-                size--;
-            seen[size] = 0;
-            if (same_text(seen, PORT_RELEASE_VERSION))
-                return 0;
-        }
-    }
+    if (override == 0 || !same_text(override, "1"))
+        return 0;
 
     if (title_out != 0 && title_cap > 0)
         copy(title_out, title_cap, PORT_RELEASE_MOTD_HEADER);
