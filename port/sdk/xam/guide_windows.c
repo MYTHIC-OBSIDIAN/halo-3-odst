@@ -657,7 +657,9 @@ static int guide_register(void)
         wc.cbSize = sizeof(wc);
         wc.lpfnWndProc = guide_procedure;
         wc.hInstance = g_wg.instance;
-        wc.hCursor = g_wg.LoadCursorW(0, W_IDC_ARROW);
+        wc.hCursor = g_wg.LoadCursorW(g_wg.instance, (const utf16 *)102); // halo3.rc's halo3.cur
+        if (wc.hCursor == 0)
+            wc.hCursor = g_wg.LoadCursorW(0, W_IDC_ARROW);
         wc.lpszClassName = k_class;
         const int ok = g_wg.RegisterClassExW(&wc) != 0;
         if (!ok)

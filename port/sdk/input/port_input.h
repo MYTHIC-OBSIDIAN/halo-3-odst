@@ -38,7 +38,7 @@
 // by the window or screen edge), with the pointer hidden and confined to the window while it has focus; without them
 // the counts are the pointer's own motion with the pointer re-centred. Gamepad sticks are unchanged in every frame the
 // mouse did not move (in a frame it moved, the mouse's turn replaces the stick's); while the mouse aims
-// (port_input_mouse_aiming) the game leaves out its aim-assist magnetism. crouch_hold (default 1) makes Crouch a hold;
+// (port_input_mouse_aiming) the game leaves out its aim-assist magnetism. crouch_hold (default 0: a press toggles) makes Crouch a hold when 1;
 // 0 a toggle (a press crouches, the next stands; a jump or a new life stands too).
 //
 // ODST_INPUT_SCRIPT="<ms>:<key>[@<controller>][:<hold ms>],..." (keyboard_mouse.c) presses buttons of a scripted

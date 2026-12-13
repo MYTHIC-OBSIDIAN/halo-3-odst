@@ -133,6 +133,8 @@ typedef struct {
 #define W_VK_RSHIFT 0xA1
 #define W_PM_NOREMOVE 0x0000
 #define W_IDC_ARROW ((const char *)32512)
+#define W_CURSOR_RESOURCE ((const char *)102) // port/packaging/halo3.rc: the game's pointer (halo3.cur)
+static void *window_cursor(void);
 
 typedef struct {
     long x, y;
@@ -631,7 +633,7 @@ static w_lresult __stdcall procedure(void *window, unsigned int message, w_wpara
             g_w.GetCursorPos(&point) && g_w.ScreenToClient(window, &point) &&
             g_w.GetClientRect(window, &client) && point.x >= 0 && point.y >= 0 &&
             point.x < client.right && point.y < client.bottom)
-            g_w.SetCursor(__atomic_load_n(&g_w.cursor_hidden, __ATOMIC_ACQUIRE) ? 0 : g_w.LoadCursorA(0, W_IDC_ARROW));
+            g_w.SetCursor(__atomic_load_n(&g_w.cursor_hidden, __ATOMIC_ACQUIRE) ? 0 : window_cursor());
         return 0;
     }
     if (message == W_WM_APP_MODE) {
@@ -861,6 +863,18 @@ typedef struct {
     int ok;
 } w_open_request;
 
+// The game's pointer: the executable's cursor resource (halo3.cur), or the system's arrow when it has none.
+static void *window_cursor(void)
+{
+    static void *cursor;
+    if (cursor == 0 && g_w.LoadCursorA != 0) {
+        cursor = g_w.LoadCursorA(g_w.instance, W_CURSOR_RESOURCE);
+        if (cursor == 0)
+            cursor = g_w.LoadCursorA(0, W_IDC_ARROW);
+    }
+    return cursor;
+}
+
 // The window thread: creates the window, then reads its messages until port_window_close.
 static unsigned long __stdcall window_thread(void *parameter)
 {
@@ -871,7 +885,7 @@ static unsigned long __stdcall window_thread(void *parameter)
         wc.style = W_CS_OWNDC;
         wc.lpfnWndProc = procedure;
         wc.hInstance = g_w.instance;
-        wc.hCursor = g_w.LoadCursorA(0, W_IDC_ARROW); // shown over the guide (and wherever the pointer is not captured)
+        wc.hCursor = window_cursor(); // shown over the menus and the guide (wherever the pointer is not captured)
         wc.hbrBackground = g_w.black_brush;
         wc.lpszClassName = "odst_port_window";
         if (g_w.RegisterClassExA(&wc) == 0) {

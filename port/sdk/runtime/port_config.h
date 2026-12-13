@@ -43,7 +43,7 @@ enum port_setting {
     PORT_SETTING_RESOLUTION,    // [display] resolution     ODST_RESOLUTION     native | WxH (1920x1080, 3440x1440, ...)
     PORT_SETTING_RES_SCALE,     // [display] res_scale      ODST_RES_SCALE      1 | 2 | 3
     PORT_SETTING_FPS_CAP,       // [display] fps_cap        ODST_FPS            0 (uncapped) | 30..1000          (live)
-    PORT_SETTING_VSYNC,         // [display] vsync          ODST_VSYNC          auto | 1 | 0                     (live)
+    PORT_SETTING_VSYNC,         // [display] vsync          ODST_VSYNC          1 | 0 | auto                     (live)
     PORT_SETTING_RENDERER,      // [display] renderer       ODST_RENDERER       auto | vulkan
     PORT_SETTING_HD_TEXT,       // [display] hd_text        ODST_HD_TEXT        0 | 1                            (live)
     PORT_SETTING_DRAW_DISTANCE, // [display] draw_distance  ODST_DRAW_DISTANCE  1 | 2 | 4                        (live)

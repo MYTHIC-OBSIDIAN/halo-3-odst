@@ -18,6 +18,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <time.h>
+#include <unistd.h>
 
 static struct {
     int resolved;
@@ -178,6 +179,20 @@ unsigned long long lan_host_microseconds(void)
 }
 
 const char *lan_host_getenv(const char *name) { return getenv(name); }
+
+void lan_host_machine_name(char *buffer, unsigned int capacity)
+{
+    char name[256];
+    unsigned int n = 0;
+    if (capacity == 0)
+        return;
+    if (gethostname(name, sizeof(name)) == 0) {
+        name[sizeof(name) - 1] = 0;
+        for (; name[n] != 0 && n + 1 < capacity; n++)
+            buffer[n] = name[n];
+    }
+    buffer[n] = 0;
+}
 
 // One write per line: the lines of the port's threads (System Link, Live, the game's) do not run into each other.
 void lan_host_log(const char *text)

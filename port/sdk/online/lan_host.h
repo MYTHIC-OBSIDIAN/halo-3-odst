@@ -52,6 +52,9 @@ unsigned long long lan_host_microseconds(void);
 const char *lan_host_getenv(const char *name);
 // One line of text to the port's log (stderr).
 void lan_host_log(const char *text);
+// This PC's name (the computer name on Windows, the host name on Linux), NUL-terminated; "" when it cannot be read.
+// It binds a data directory's console identity to the PC that made it (lan.c, CONSOLE_HOST_FILE).
+void lan_host_machine_name(char *buffer, unsigned int capacity);
 
 // Whole pages, zeroed; not the C heap (the game's CRT owns malloc).
 void *lan_host_pages_alloc(unsigned int size);

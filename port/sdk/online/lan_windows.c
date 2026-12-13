@@ -24,6 +24,7 @@ PORT_HOST_IMPORT(int, QueryPerformanceFrequency, 4, (long long *frequency));
 PORT_HOST_IMPORT(void *, VirtualAlloc, 16, (void *address, __SIZE_TYPE__ size, unsigned long type,
     unsigned long protect));
 PORT_HOST_IMPORT(int, VirtualFree, 12, (void *address, __SIZE_TYPE__ size, unsigned long type));
+PORT_HOST_IMPORT(int, GetComputerNameA, 8, (char *buffer, unsigned long *size));
 
 // Winsock 2 (winsock2.h, ws2ipdef.h, mstcpip.h), 32-bit and 64-bit.
 typedef __UINTPTR_TYPE__ w_socket;
@@ -274,6 +275,19 @@ unsigned long long lan_host_microseconds(void)
 }
 
 const char *lan_host_getenv(const char *name) { return getenv(name); }
+
+void lan_host_machine_name(char *buffer, unsigned int capacity)
+{
+    char name[64]; // MAX_COMPUTERNAME_LENGTH + 1 is 16; DNS-length names fit as well
+    unsigned long size = sizeof(name);
+    unsigned int n = 0;
+    if (capacity == 0)
+        return;
+    if (host_GetComputerNameA(name, &size))
+        for (; n < size && n + 1 < capacity && name[n] != 0; n++)
+            buffer[n] = name[n];
+    buffer[n] = 0;
+}
 
 // One write per line: the lines of the port's threads (System Link, Live, the game's) do not run into each other.
 void lan_host_log(const char *text)

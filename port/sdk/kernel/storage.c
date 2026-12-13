@@ -3,7 +3,9 @@
 // Drives the game addresses:
 //   d: / game:            the read-only title disc (ODST_DISC, else <exe>/disc, <exe>, <exe>/../../local/odst,
 //                         "./local/odst", "." or the user's data folder, the first with "maps" inside it; halo3_odst.ini's
-//                         maps_dir sets ODST_DISC: port/sdk/runtime/port_config.h);
+//                         maps_dir sets ODST_DISC: port/sdk/runtime/port_config.h); ODST_STARTUP_MOVIE, when set to a
+//                         host file, is d:\bink\startup.mpg (the console's startup animation, played at the head of
+//                         the intro);
 //   cache: / cache0:      utility partition 0 (cached maps, cached_fonts, preferences.dat), mounted by
 //                         XMountUtilityDrive under <ODST_DATA or user_data>/cache0;
 //   cache1:               utility partition 1 (autosaves, saved film snippets), mounted under .../cache1 when
@@ -378,6 +380,20 @@ static port_drive_kind port_parse_drive(const char *xbox_path, const char **rest
     return PORT_DRIVE_MOUNTED;
 }
 
+// Whether `rest` (a path on a drive, after its colon) names the disc file `name` (lower case, backslashes)
+static int port_is_disc_file(const char *rest, const char *name)
+{
+    while (*rest == '\\' || *rest == '/')
+        rest++;
+    port_size i = 0;
+    for (; name[i] != 0; i++) {
+        const char c = rest[i] == '/' ? '\\' : port_lower(rest[i]);
+        if (c != name[i])
+            return 0;
+    }
+    return rest[i] == 0;
+}
+
 int port_storage_path(const char *xbox_path, int access, char host_path[PORT_STORAGE_PATH], unsigned long *error)
 {
     unsigned long dummy = 0;
@@ -395,6 +411,20 @@ int port_storage_path(const char *xbox_path, int access, char host_path[PORT_STO
     if (drive == PORT_DRIVE_DISC && access == PORT_STORAGE_WRITE) {
         *error = PORT_ERROR_WRITE_PROTECT;
         return 0;
+    }
+
+    // ODST_STARTUP_MOVIE, d:\bink\startup.mpg: the console's startup animation the opening movie begins with
+    // (bin\media\startup.mpg, set by the launcher; port/sdk/bink/bink_mpeg.h)
+    if (drive == PORT_DRIVE_DISC && port_is_disc_file(rest, "bink\\startup.mpg")) {
+        const char *movie = getenv("ODST_STARTUP_MOVIE");
+        const port_size length = movie != 0 ? port_str_len(movie) : 0;
+        void *file = 0;
+        unsigned long long file_size = 0;
+        if (length > 0 && length < PORT_STORAGE_PATH && port_host_open_read(movie, &file, &file_size) == 0) {
+            port_host_close(file, 0);
+            __builtin_memcpy(host_path, movie, length + 1);
+            return 1;
+        }
     }
 
     char root[PORT_STORAGE_PATH];

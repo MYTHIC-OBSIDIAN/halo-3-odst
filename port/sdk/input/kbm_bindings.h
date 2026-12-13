@@ -93,22 +93,22 @@ int port_kbm_codes_overlap(int a, int b);
     X(JUMP, "jump", "Jump", "space", "space")                                                                       \
     X(CROUCH, "crouch", "Crouch", "lctrl", "lctrl")                                                                 \
     X(FIRE, "fire", "Fire Weapon", "mouse_left", "mouse_left")                                                      \
-    X(ZOOM, "zoom", "Zoom", "mouse_right", "mouse_middle, z")                                                       \
+    X(ZOOM, "zoom", "Zoom", "mouse_middle", "mouse_middle, z")                                                       \
     X(FIRE_LEFT, "fire_left", "Fire Left Weapon", "mouse_right", "mouse_right")                                     \
     X(MELEE, "melee", "Melee", "f", "f")                                                                            \
-    X(THROW_GRENADE, "throw_grenade", "Throw Grenade", "g", "mouse_right")                                          \
+    X(THROW_GRENADE, "throw_grenade", "Throw Grenade", "mouse_right, x", "mouse_right")                                          \
     X(RELOAD, "reload", "Reload", "r", "r")                                                                         \
     X(ACTION, "action", "Action / Enter Vehicle", "e", "e")                                                         \
     X(USE_EQUIPMENT, "use_equipment", "Use Equipment", "q", "q")                                                    \
-    X(SWITCH_WEAPON, "switch_weapon", "Switch Weapon", "1, wheel", "1, wheel")                                      \
-    X(SWITCH_GRENADE, "switch_grenade", "Switch Grenade", "2", "g")                                                 \
-    X(FLASHLIGHT, "flashlight", "Toggle VISR", "v", "v")                                                           \
-    X(VEHICLE_BOOST, "vehicle_boost", "Vehicle Boost", "lshift", "lshift")                                          \
+    X(SWITCH_WEAPON, "switch_weapon", "Switch Weapon", "lshift, wheel", "1, wheel")                                      \
+    X(SWITCH_GRENADE, "switch_grenade", "Switch Grenade", "g", "g")                                                 \
+    X(FLASHLIGHT, "flashlight", "Toggle VISR", "t", "v")                                                           \
+    X(VEHICLE_BOOST, "vehicle_boost", "Vehicle Boost", "c", "lshift")                                          \
     X(DPAD_UP, "dpad_up", "D-Pad Up", "up", "up")                                                                   \
     X(DPAD_DOWN, "dpad_down", "D-Pad Down", "down", "down")                                                         \
     X(DPAD_LEFT, "dpad_left", "D-Pad Left", "left", "left")                                                         \
     X(DPAD_RIGHT, "dpad_right", "D-Pad Right", "right", "right")                                                    \
-    X(SCOREBOARD, "scoreboard", "Scoreboard", "tab", "tab")                                                         \
+    X(SCOREBOARD, "scoreboard", "Scoreboard", "1", "tab")                                                         \
     X(PAUSE, "pause", "Pause Menu", "escape", "escape")
 
 enum port_kbm_action {

@@ -50,6 +50,8 @@
 #include "bink_codec.h"
 #include "bink_odst_gamma.h"
 #include "main/odst_loading_screen.h"
+#include "bink_mpeg.h"
+#include <stdlib.h>
 #include "../d3d/vulkan_device.h"
 #include "../audio/port_audio.h"
 
@@ -155,8 +157,15 @@ struct s_bink {
     unsigned char *shadow_planes[2][3];
     unsigned shadow_pitch[3];
     unsigned shadow_current;
+    // the startup movie at the head of the opening movie (bink_mpeg.h): its frames are the BINK's first
+    // prefix_frames, the file's follow
+    struct bink_mpeg *prefix;
+    unsigned prefix_frames;
     float block[BINK_CODEC_AUDIO_MAX_BLOCK * 2];
 };
+
+// The BINK's frames: the startup movie's (if any) and the file's.
+inline unsigned total_frames(const s_bink *b) { return b->prefix_frames + b->header.frame_count; }
 
 // ---- ODST_BINK_TRACE=1: "bink: " lines on stderr (open, close, once a second of video: how late the frame is
 // against the clock, the decode time, the sound FIFOs and drop-outs) ----
@@ -280,11 +289,38 @@ void fifo_push(s_track *track, const float *samples, unsigned frames)
 // Decodes the audio of the frames ahead while every track has room for its packet of the next frame.
 void decode_ahead(s_bink *b)
 {
-    while (b->audio_frame < b->header.frame_count) {
+    while (b->audio_frame < total_frames(b)) {
+        if (b->audio_frame < b->prefix_frames) {
+            // the startup movie's sound for this frame: on the first track (resampled to it), silence on the others
+            unsigned counts[k_max_sounds];
+            for (unsigned i = 0; i < b->track_total; i++) {
+                s_track *track = &b->tracks[i];
+                counts[i] = (unsigned)(bink_mpeg_frame_sample(b->prefix, b->audio_frame + 1, track->rate) -
+                                       bink_mpeg_frame_sample(b->prefix, b->audio_frame, track->rate));
+                if (track->capacity - track->count < counts[i])
+                    return; // no room yet: on the next service
+            }
+            for (unsigned i = 0; i < b->track_total; i++) {
+                s_track *track = &b->tracks[i];
+                for (unsigned done = 0; done < counts[i];) {
+                    unsigned n = counts[i] - done;
+                    if (n > BINK_CODEC_AUDIO_MAX_BLOCK)
+                        n = BINK_CODEC_AUDIO_MAX_BLOCK;
+                    if (i == 0)
+                        bink_mpeg_audio(b->prefix, b->block, n, track->channels);
+                    else
+                        memset(b->block, 0, sizeof(float) * n * track->channels);
+                    fifo_push(track, b->block, n);
+                    done += n;
+                }
+            }
+            b->audio_frame++;
+            continue;
+        }
         unsigned size;
-        const unsigned char *frame = frame_data(b, b->audio_frame, b->audio_io, &size);
+        const unsigned char *frame = frame_data(b, b->audio_frame - b->prefix_frames, b->audio_io, &size);
         if (!frame) {
-            b->audio_frame = b->header.frame_count; // unreadable: the sound ends here
+            b->audio_frame = total_frames(b); // unreadable: the sound ends here
             return;
         }
         for (unsigned i = 0; i < b->track_total; i++) {
@@ -335,7 +371,7 @@ void feed_rings(s_bink *b)
             if (frames > track->count)
                 frames = track->count;
             if (frames == 0) {
-                if (b->audio_frame < b->header.frame_count || bytes == 0)
+                if (b->audio_frame < total_frames(b) || bytes == 0)
                     break; // more is coming
                 memset(at, 0, bytes); // past the movie's audio: silence
                 sound->unlock(sound, bytes);
@@ -412,6 +448,9 @@ void restart_sound(s_bink *b, unsigned frame)
         bink_audio_reset(b->tracks[i].decoder);
         fifo_reset(&b->tracks[i]);
     }
+    if (b->prefix && b->track_total && frame - 1 < b->prefix_frames)
+        bink_mpeg_audio_seek(b->prefix, bink_mpeg_frame_sample(b->prefix, frame - 1, b->tracks[0].rate),
+            b->tracks[0].rate);
     if (bink->sound_on) {
         for (unsigned i = 0; i < bink->sound_count; i++) {
             bink->sounds[i].set_on_off(&bink->sounds[i], 0);
@@ -479,6 +518,18 @@ void decode_video(s_bink *b, unsigned frame)
     planes_of(&buffers->frames[current], alpha, &previous);
     if (out.data[1] == 0 || out.data[2] == 0)
         return;
+    if (frame <= b->prefix_frames) {
+        // the startup movie's frame
+        const unsigned start = RADTimerRead();
+        bink_mpeg_video(b->prefix, frame - 1, &out, b->header.width, b->header.height);
+        b->decode_ms = RADTimerRead() - start;
+        b->decoded++;
+        b->decoded_any = 1;
+        buffers->current_frame = next;
+        texels_written(buffers, &out);
+        return;
+    }
+    frame -= b->prefix_frames;
     unsigned size;
     const unsigned char *data = frame_data(b, frame - 1, b->video_io, &size);
     const void *packet;
@@ -530,6 +581,52 @@ void decode_video(s_bink *b, unsigned frame)
 
 } // namespace
 
+namespace {
+
+// The startup movie for the opening movie (d:\bink\intro_60.bik opened from its file): d:\bink\startup.mpg, the
+// console's own startup animation (bin\media\startup.mpg: port/sdk/kernel/storage.c), which the console played
+// before the game's intro. 0 for any other movie, or without it.
+struct bink_mpeg *open_startup_movie(const void *data, unsigned long flags, const bink_codec_header *header)
+{
+    if (flags & (k_open_frommemory | k_open_filehandle))
+        return 0;
+    const char *path = (const char *)data;
+    unsigned length = 0;
+    while (path[length])
+        length++;
+    const char suffix[] = "intro_60.bik";
+    const unsigned suffix_length = sizeof(suffix) - 1;
+    if (length < suffix_length)
+        return 0;
+    for (unsigned i = 0; i < suffix_length; i++) {
+        char c = path[length - suffix_length + i];
+        if (c >= 'A' && c <= 'Z')
+            c = (char)(c - 'A' + 'a');
+        if (c != suffix[i])
+            return 0;
+    }
+    HANDLE file = CreateFileA("d:\\bink\\startup.mpg", GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL, 0);
+    if (file == INVALID_HANDLE_VALUE)
+        return 0;
+    const DWORD size = GetFileSize(file, 0);
+    void *movie = size != 0xffffffffu && size > 0 && size < 0x20000000u ? malloc(size) : 0;
+    DWORD got = 0;
+    const int read = movie != 0 && ReadFile(file, movie, size, &got, 0) && got == size;
+    CloseHandle(file);
+    if (!read) {
+        free(movie);
+        return 0;
+    }
+    struct bink_mpeg *startup = bink_mpeg_open(movie, size, header->rate, header->rate_divisor);
+    if (trace_on())
+        s_trace_line().add(startup ? "startup movie: " : "startup movie unreadable").add(startup ? (int)bink_mpeg_frame_count(startup) : 0)
+            .add(" frames").write();
+    return startup;
+}
+
+} // namespace
+
 // @address 0x70ef70 BinkOpen
 extern "C" bink_read_state *BinkOpen(const void *data, unsigned long flags)
 {
@@ -567,6 +664,7 @@ extern "C" bink_read_state *BinkOpen(const void *data, unsigned long flags)
         bink_set_error_string("Not a Bink file.");
         return 0;
     }
+    struct bink_mpeg *prefix = open_startup_movie(data, flags, &header);
     // the track arrays, to choose the tracks
     unsigned char tracks_bytes[BINK_CODEC_MAX_TRACKS * 12];
     const unsigned tracks_size = header.track_count * 12;
@@ -578,6 +676,7 @@ extern "C" bink_read_state *BinkOpen(const void *data, unsigned long flags)
             !ReadFile(file, tracks_bytes, tracks_size, &got, 0) || got != tracks_size) {
             if (own_file)
                 CloseHandle(file);
+            bink_mpeg_close(prefix);
             bink_set_error_string("Error reading the file header.");
             return 0;
         }
@@ -645,6 +744,7 @@ extern "C" bink_read_state *BinkOpen(const void *data, unsigned long flags)
     if (memory == 0) {
         if (own_file)
             CloseHandle(file);
+        bink_mpeg_close(prefix);
         bink_set_error_string("Out of memory.");
         return 0;
     }
@@ -664,6 +764,7 @@ extern "C" bink_read_state *BinkOpen(const void *data, unsigned long flags)
             if (own_file)
                 CloseHandle(file);
             radfree(memory);
+            bink_mpeg_close(prefix);
             bink_set_error_string("Out of memory.");
             return 0;
         }
@@ -673,6 +774,7 @@ extern "C" bink_read_state *BinkOpen(const void *data, unsigned long flags)
             if (own_file)
                 CloseHandle(file);
             radfree(memory);
+            bink_mpeg_close(prefix);
             bink_set_error_string("Error reading the file.");
             return 0;
         }
@@ -694,6 +796,7 @@ extern "C" bink_read_state *BinkOpen(const void *data, unsigned long flags)
                 CloseHandle(file);
             CloseHandle(b->io_lock);
             radfree(memory);
+            bink_mpeg_close(prefix);
             bink_set_error_string("Error reading the file header.");
             return 0;
         }
@@ -707,7 +810,9 @@ extern "C" bink_read_state *BinkOpen(const void *data, unsigned long flags)
 
     bink->movie_width = bink->width = header.width;
     bink->movie_height = bink->height = header.height;
-    bink->frame_count = header.frame_count;
+    b->prefix = prefix;
+    b->prefix_frames = bink_mpeg_frame_count(prefix);
+    bink->frame_count = total_frames(b);
     bink->frame = 1;
     bink->last_frame = 0;
     bink->frame_rate = header.rate;
@@ -808,6 +913,10 @@ extern "C" bink_read_state *BinkOpen(const void *data, unsigned long flags)
     bink->sound_enabled = bink->sound_count != 0;
     b->audio_frame = 0;
     b->audio_base_frame = 1;
+    // the startup movie's sound from its start, resampled to the first track's rate (only a restart set the rate
+    // before, so the movie played silent unless it was sought)
+    if (b->prefix && b->track_total)
+        bink_mpeg_audio_seek(b->prefix, 0, b->tracks[0].rate);
     if (bink->sound_count) {
         // the sound service: RAD's callback thread, as the retail BinkOpen sets it up
         s_callback_thread *thread = sound_thread();
@@ -867,6 +976,7 @@ extern "C" void BinkClose(bink_read_state *bink)
         radfree(b->preload);
     if (b->shadow)
         HeapFree(GetProcessHeap(), 0, b->shadow);
+    bink_mpeg_close(b->prefix);
     if (trace_on())
         s_trace_line().add("close at frame ").add((int)bink->frame).add(", decoded ").add((int)b->decoded)
             .add(", longest decode ").add((int)b->decode_max_ms).add(" ms, sound drop-outs ").add((int)b->dropouts).write();
@@ -911,11 +1021,11 @@ extern "C" void BinkNextFrame(bink_read_state *bink)
         bink->frame++;
         return;
     }
-    // past the last frame: the movie starts over (sound and clock too)
+    // past the last frame: the movie starts over (sound and clock too), after the startup movie, which plays once
     s_bink *b = private_of(bink);
     suspend_sound(bink);
-    bink->frame = 1;
-    restart_sound(b, 1);
+    bink->frame = b->prefix_frames + 1;
+    restart_sound(b, b->prefix_frames + 1);
     resume_sound(bink);
     bink->playback_start = 0;
     b->clock_started = 0;
@@ -992,20 +1102,24 @@ extern "C" unsigned long BinkGetKeyFrame(bink_read_state *bink, unsigned long fr
         frame = bink->frame_count;
     const unsigned *index = bink->frame_offsets;
     const int not_equal = (flags & 0x80) != 0;
-    // frame 1 is always a key frame
+    // frame 1 is always a key frame; the startup movie's frames (bink_mpeg.h) are decoded from wherever they are
+    // asked for: the first and the file's first are its key frames
+    const unsigned long prefix = private_of(bink)->prefix_frames;
+#define BINK_KEY_FRAME(f) ((f) == 1 || (f) == prefix + 1 || ((f) > prefix && (index[(f) - prefix - 1] & 1)))
     long previous = 0, next = 0;
     for (unsigned long f = frame; f >= 1; f--) {
-        if ((f == 1 || (index[f - 1] & 1)) && !(not_equal && f == frame)) {
+        if (BINK_KEY_FRAME(f) && !(not_equal && f == frame)) {
             previous = (long)f;
             break;
         }
     }
     for (unsigned long f = frame; f <= bink->frame_count; f++) {
-        if ((f == 1 || (index[f - 1] & 1)) && !(not_equal && f == frame)) {
+        if (BINK_KEY_FRAME(f) && !(not_equal && f == frame)) {
             next = (long)f;
             break;
         }
     }
+#undef BINK_KEY_FRAME
     switch (flags & 0xf) {
     case 1:
         return next ? (unsigned long)next : 0;

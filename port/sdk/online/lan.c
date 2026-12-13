@@ -246,7 +246,7 @@ static struct {
     port_lan_address configured_peers[LAN_CONFIGURED_PEER_LIMIT]; // port 0: every slot port
 
     // this console
-    int identity_ready, duplicate_logged;
+    int identity_ready, duplicate_logged, identity_kept, identity_renewed;
     u8 mac[6];
     u8 xnaddr[PORT_LAN_XNADDR_SIZE];
     lan_relay relay;
@@ -530,6 +530,7 @@ static void configure(int live_enabled)
 // and replaced by a new address. With no data directory, or a file that cannot be read or written, the address is new
 // for this run only (logged): games saved in such a run do not resume in another.
 #define CONSOLE_FILE "console.txt"
+#define CONSOLE_HOST_FILE "console.host"
 #define CONSOLE_LOCK "console.lock"
 #define CONSOLE_HEADER "H3CONSOLE 1\n"
 #define CONSOLE_MAC_PREFIX "mac "
@@ -607,6 +608,53 @@ static void identity_random(void)
     g_lan.mac[0] = (u8)((g_lan.mac[0] & 0xfc) | 0x02);
 }
 
+// CONSOLE_HOST_FILE: the name of the PC that made CONSOLE_FILE (lan_host_machine_name) and a newline. A data
+// directory carried to another PC (a copied portable folder) keeps the first PC's address, and the two PCs could not
+// reach each other (identity_check_duplicate); the other PC sees a name that is not its own and makes its own address.
+// A console file without it (made before it existed) is taken as this PC's, and the file is written.
+#define CONSOLE_HOST_CAPACITY 128
+
+static void identity_host_write(const char *machine)
+{
+    lan_text t = { { 0 }, 0 };
+    text_add(&t, machine);
+    text_add(&t, "\n");
+    const unsigned long written = port_storage_data_write(CONSOLE_HOST_FILE, t.text, t.size);
+    if (written != CONSOLE_ERROR_SUCCESS)
+        console_log(CONSOLE_HOST_FILE " cannot be written", 0, written);
+}
+
+// Whether the console file is this PC's: 0 when CONSOLE_HOST_FILE names another PC (its name in other).
+static int identity_host_check(char *other, unsigned int other_capacity)
+{
+    char machine[CONSOLE_HOST_CAPACITY];
+    lan_host_machine_name(machine, sizeof(machine));
+    if (machine[0] == 0)
+        return 1; // no name to tell PCs apart: the file stands
+    char text[CONSOLE_HOST_CAPACITY + 2];
+    unsigned int size = 0;
+    const unsigned long read = port_storage_data_read(CONSOLE_HOST_FILE, text, sizeof(text) - 1, &size);
+    if (read == CONSOLE_ERROR_FILE_NOT_FOUND || read == CONSOLE_ERROR_PATH_NOT_FOUND) {
+        identity_host_write(machine);
+        return 1;
+    }
+    if (read != CONSOLE_ERROR_SUCCESS)
+        return 1;
+    while (size > 0 && (text[size - 1] == '\n' || text[size - 1] == '\r'))
+        size--;
+    text[size] = 0;
+    unsigned int n = 0;
+    while (machine[n] != 0 && text[n] != 0 && (machine[n] | 0x20) == (text[n] | 0x20)) // names are not case-sensitive
+        n++;
+    if (machine[n] == 0 && text[n] == 0)
+        return 1;
+    unsigned int i = 0;
+    for (; text[i] != 0 && i + 1 < other_capacity; i++)
+        other[i] = text[i];
+    other[i] = 0;
+    return 0;
+}
+
 // Under the lock.
 static void identity_create(void)
 {
@@ -625,11 +673,20 @@ static void identity_create(void)
             "console's MAC address", 0, locked);
     char text[CONSOLE_FILE_CAPACITY];
     unsigned int size = 0;
+    char other[CONSOLE_HOST_CAPACITY];
+    other[0] = 0;
     const unsigned int read = port_storage_data_read(CONSOLE_FILE, text, sizeof(text), &size);
-    if (read == CONSOLE_ERROR_SUCCESS && console_parse(text, (u32)size, g_lan.mac))
-        return;
-    identity_random();
-    if (read == CONSOLE_ERROR_SUCCESS || read == CONSOLE_ERROR_INSUFFICIENT_BUFFER) {
+    if (read == CONSOLE_ERROR_SUCCESS && console_parse(text, (u32)size, g_lan.mac)) {
+        if (identity_host_check(other, sizeof(other))) {
+            g_lan.identity_kept = 1;
+            return;
+        }
+        identity_random(); // made on another PC: written over below
+    } else
+        identity_random();
+    if (other[0] != 0) {
+        // another PC's file: replaced below, nothing to set aside
+    } else if (read == CONSOLE_ERROR_SUCCESS || read == CONSOLE_ERROR_INSUFFICIENT_BUFFER) {
         const unsigned long aside = port_storage_data_set_aside(CONSOLE_FILE);
         if (aside != CONSOLE_ERROR_SUCCESS) {
             // still there: never overwritten
@@ -649,9 +706,22 @@ static void identity_create(void)
     text_mac(&t, g_lan.mac);
     text_add(&t, "\n");
     const unsigned long written = port_storage_data_write(CONSOLE_FILE, t.text, t.size);
-    if (written != CONSOLE_ERROR_SUCCESS)
+    if (written != CONSOLE_ERROR_SUCCESS) {
         console_log(CONSOLE_FILE " cannot be written; for this run only, MAC address", g_lan.mac, written);
-    else
+        return;
+    }
+    g_lan.identity_kept = 1;
+    char machine[CONSOLE_HOST_CAPACITY];
+    lan_host_machine_name(machine, sizeof(machine));
+    if (machine[0] != 0)
+        identity_host_write(machine);
+    if (other[0] != 0) {
+        lan_text m = { { 0 }, 0 };
+        text_add(&m, "this data directory was made on ");
+        text_add(&m, other);
+        text_add(&m, ", another PC; this PC's own MAC address, kept in " CONSOLE_FILE ":");
+        console_log(m.text, g_lan.mac, CONSOLE_ERROR_SUCCESS);
+    } else
         console_log("new MAC address, kept in " CONSOLE_FILE ":", g_lan.mac, CONSOLE_ERROR_SUCCESS);
 }
 
@@ -673,8 +743,35 @@ static void identity_check_duplicate(const u8 *xnaddr, u16 port)
     text_add(&t, "system link: the console at ");
     text_endpoint(&t, load32(xnaddr + XNADDR_INA), load16(xnaddr + XNADDR_PORT_ONLINE));
     text_add(&t, " has this console's MAC address too, so neither reaches the other: its data directory or this one");
-    text_add(&t, " is a copy; remove " CONSOLE_FILE " from the copy to give it its own");
+    text_add(&t, " is a copy");
+    // This console takes a new address for its next run (the title took this one at startup, so it stands until then).
+    // Only a console that hears the other notices (a host hears a searcher's broadcasts, not the other way round), so
+    // the one that hears it renews; if both do, each simply gets its own.
+    if (!g_lan.identity_kept || g_lan.identity_renewed) {
+        text_add(&t, "; remove " CONSOLE_FILE " from the copy to give it its own");
+        lan_log(&t);
+        return;
+    }
+    u8 mac[6];
+    do
+        port_host_random(mac, sizeof(mac));
+    while (all_zero(mac + 2, 4) || same(mac, g_lan.mac, 6));
+    mac[0] = (u8)((mac[0] & 0xfc) | 0x02);
+    lan_text file = { { 0 }, 0 };
+    text_add(&file, CONSOLE_HEADER CONSOLE_MAC_PREFIX);
+    text_mac(&file, mac);
+    text_add(&file, "\n");
+    const unsigned long written = port_storage_data_write(CONSOLE_FILE, file.text, file.size);
+    if (written != CONSOLE_ERROR_SUCCESS) {
+        text_add(&t, "; remove " CONSOLE_FILE " from the copy to give it its own");
+        lan_log(&t);
+        console_log(CONSOLE_FILE " cannot be written", 0, written);
+        return;
+    }
+    g_lan.identity_renewed = 1;
+    text_add(&t, "; this console takes a new one, kept in " CONSOLE_FILE ": restart Halo 3 on this PC");
     lan_log(&t);
+    console_log("MAC address from the next run:", mac, CONSOLE_ERROR_SUCCESS);
 }
 
 // ---- frames ----
