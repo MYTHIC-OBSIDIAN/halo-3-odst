@@ -3285,6 +3285,21 @@ static int launch_game(void) {
     return (int)exit_code;
 }
 
+// "Halo 3 ODST.iso" beside Halo3ODST.exe (else in the data folder): the disc image setup takes on its own when no disc
+// is set up yet, so the launcher needs no picking. 1 with its path in `out` when it is there and is ODST's Disc 1.
+static int find_named_iso(wchar_t out[PATH_CAP]) {
+    const wchar_t *folders[] = { g_cfg.here_dir, g_cfg.data_dir };
+    for (size_t i = 0; i < sizeof(folders) / sizeof(folders[0]); ++i) {
+        wchar_t path[PATH_CAP];
+        if (folders[i][0] && join_path(path, PATH_CAP, folders[i], L"Halo 3 ODST.iso") && file_exists(path) &&
+            validate_odst_iso(path, NULL, 0)) {
+            wcscpy(out, path);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int init_defaults(void) {
     ZeroMemory(&g_cfg, sizeof(g_cfg));
     wchar_t self[PATH_CAP];
@@ -3514,6 +3529,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
 
 
     int ready = check_setup_ready(NULL, 0);
+    // no disc set up yet: "Halo 3 ODST.iso" beside the launcher is taken as the disc image
+    if (!ready && !g_cfg.iso_path[0] && !select_setup_disc() && find_named_iso(g_cfg.iso_path)) {
+        g_cfg.disc_path[0] = 0;
+        g_cfg.reextract = 1;
+    }
 
     if (g_cfg.headless) {
         if (!ready) {
