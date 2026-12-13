@@ -43,6 +43,9 @@ unsigned PORT_MS_ABI port_audio_write(const float *frames, unsigned count);
 void PORT_MS_ABI port_audio_close(void);
 // "pulse", "alsa", "pipe", "wasapi", "winmm", "wav", "null": for the log.
 const char * PORT_MS_ABI port_audio_backend(void);
+// Plays the port's achievement sound (bin/media/achievement.wav, loaded by port_audio_open) from its start, mixed over
+// the game's audio. 0 when there is none (no file, or not a WAV it reads): the caller plays the game's own sound.
+int PORT_MS_ABI port_audio_overlay_play(void);
 // Frames the device asked for that the ring could not supply (heard as silence), since open.
 unsigned PORT_MS_ABI port_audio_underruns(void);
 // Elevates the calling audio thread's scheduling priority (best-effort; returns a host token for unboost).

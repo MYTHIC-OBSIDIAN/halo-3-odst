@@ -9,6 +9,7 @@
 // NaNs and infinities never reach the device (they become silence).
 #include "port_audio.h"
 #include "audio_host.h"
+#include "../kernel/storage_host.h"
 
 #define RING_FRAMES PORT_AUDIO_RING_FRAMES
 #define MASTER_CHANNELS 6
@@ -68,16 +69,144 @@ void PORT_MS_ABI port_audio_wake_writer(void)
         port_audio_host_wake_signal();
 }
 
+// ---- the overlay: a sound of the port's own over the game's mix (bin/media/achievement.wav, the achievement toast's) ----
+// Loaded once (port_audio_open), converted to 48 kHz stereo floats; port_audio_overlay_play asks for it from the start,
+// and port_audio_write adds it to the front left and right channels of the frames it writes, so it plays in step with
+// the game's audio.
+#define OVERLAY_FRAMES_MAX (PORT_AUDIO_RATE * 8u)
+#define OVERLAY_FILE_MAX (4u << 20)
+static float g_overlay[OVERLAY_FRAMES_MAX * 2];
+static unsigned char g_overlay_file[OVERLAY_FILE_MAX];
+static unsigned g_overlay_frames;
+static volatile int g_overlay_state; // 0 not loaded, 1 loaded, -1 none
+static volatile int g_overlay_request;
+static unsigned g_overlay_position = 0xffffffffu; // the engine thread's
+
+static unsigned overlay_u16(const unsigned char *p) { return (unsigned)p[0] | (unsigned)p[1] << 8; }
+static unsigned overlay_u32(const unsigned char *p) { return overlay_u16(p) | overlay_u16(p + 2) << 16; }
+
+// A RIFF WAVE file: 8-, 16-, 24- or 32-bit PCM or 32-bit float, mono or stereo, any rate (linearly resampled).
+static int overlay_parse(const unsigned char *file, unsigned size)
+{
+    if (size < 12 || overlay_u32(file) != 0x46464952u || overlay_u32(file + 8) != 0x45564157u) // "RIFF" "WAVE"
+        return 0;
+    unsigned format = 0, channels = 0, rate = 0, bits = 0, data = 0, data_size = 0;
+    for (unsigned at = 12; at + 8 <= size;) {
+        const unsigned id = overlay_u32(file + at), length = overlay_u32(file + at + 4);
+        const unsigned body = at + 8;
+        if (length > size - body)
+            break;
+        if (id == 0x20746d66u && length >= 16) { // "fmt "
+            format = overlay_u16(file + body);
+            channels = overlay_u16(file + body + 2);
+            rate = overlay_u32(file + body + 4);
+            bits = overlay_u16(file + body + 14);
+            if (format == 0xfffeu && length >= 26) // WAVE_FORMAT_EXTENSIBLE: the subformat's tag
+                format = overlay_u16(file + body + 24);
+        } else if (id == 0x61746164u) { // "data"
+            data = body;
+            data_size = length;
+        }
+        at = body + length + (length & 1);
+    }
+    const unsigned bytes = bits / 8;
+    if (data == 0 || (channels != 1 && channels != 2) || rate < 8000 || rate > 192000 ||
+        !((format == 1 && bytes >= 1 && bytes <= 4) || (format == 3 && bytes == 4)))
+        return 0;
+    const unsigned source_frames = data_size / (bytes * channels);
+    if (source_frames < 2)
+        return 0;
+    unsigned frames = (unsigned)((unsigned long long)source_frames * PORT_AUDIO_RATE / rate);
+    if (frames > OVERLAY_FRAMES_MAX)
+        frames = OVERLAY_FRAMES_MAX;
+    for (unsigned i = 0; i < frames; i++) {
+        const unsigned long long position = (unsigned long long)i * rate; // in source frames, scaled by PORT_AUDIO_RATE
+        unsigned index = (unsigned)(position / PORT_AUDIO_RATE);
+        const float fraction = (float)(position % PORT_AUDIO_RATE) / (float)PORT_AUDIO_RATE;
+        if (index >= source_frames - 1)
+            index = source_frames - 2;
+        for (unsigned c = 0; c < 2; c++) {
+            float v[2];
+            for (unsigned k = 0; k < 2; k++) {
+                const unsigned char *p = file + data + ((index + k) * channels + (c < channels ? c : 0)) * bytes;
+                if (format == 3) {
+                    union { unsigned u; float f; } bitsf;
+                    bitsf.u = overlay_u32(p);
+                    v[k] = bitsf.f;
+                } else if (bytes == 1) {
+                    v[k] = ((float)p[0] - 128.0f) / 128.0f;
+                } else {
+                    unsigned sample = 0;
+                    for (unsigned b = 0; b < bytes; b++)
+                        sample |= (unsigned)p[b] << (8 * b + 8 * (4 - bytes));
+                    v[k] = (float)(int)sample / 2147483648.0f;
+                }
+            }
+            g_overlay[i * 2 + c] = v[0] + (v[1] - v[0]) * fraction;
+        }
+    }
+    g_overlay_frames = frames;
+    return 1;
+}
+
+static void overlay_load(void)
+{
+    if (g_overlay_state != 0)
+        return;
+    g_overlay_state = -1;
+    char path[1024];
+    if (!port_host_executable_directory(path, sizeof(path) - 32))
+        return;
+    unsigned n = 0;
+    while (path[n] != 0)
+        n++;
+#ifdef _WIN32
+    const char tail[] = "\\media\\achievement.wav";
+#else
+    const char tail[] = "/media/achievement.wav";
+#endif
+    for (unsigned i = 0; i < sizeof(tail); i++)
+        path[n + i] = tail[i];
+    void *file = 0;
+    unsigned long long size = 0;
+    if (port_host_open_read(path, &file, &size) != 0)
+        return;
+    const int fits = size > 0 && size <= OVERLAY_FILE_MAX;
+    const int read = fits && port_host_read_at(file, 0, g_overlay_file, (unsigned long)size) == 0;
+    port_host_close(file, 0);
+    if (read && overlay_parse(g_overlay_file, (unsigned)size)) {
+        g_overlay_state = 1;
+        port_audio_log("port: audio: achievement sound: media\\achievement.wav\n");
+    } else if (fits) {
+        port_audio_log("port: audio: media\\achievement.wav is not a WAV file this port plays; the game's sound stays\n");
+    }
+}
+
+int PORT_MS_ABI port_audio_overlay_play(void)
+{
+    if (g_overlay_state != 1)
+        return 0;
+    __atomic_store_n(&g_overlay_request, 1, __ATOMIC_RELEASE);
+    return 1;
+}
+
 unsigned PORT_MS_ABI port_audio_write(const float *frames, unsigned count)
 {
     unsigned room = port_audio_writable();
     if (count > room)
         count = room;
+    if (__atomic_exchange_n(&g_overlay_request, 0, __ATOMIC_ACQUIRE))
+        g_overlay_position = 0;
     unsigned head = __atomic_load_n(&g_ring_head, __ATOMIC_RELAXED);
     for (unsigned i = 0; i < count; i++) {
         float *slot = &g_ring[((head + i) % RING_FRAMES) * MASTER_CHANNELS];
         for (unsigned c = 0; c < MASTER_CHANNELS; c++)
             slot[c] = frames[i * MASTER_CHANNELS + c];
+        if (g_overlay_position < g_overlay_frames) {
+            slot[0] += g_overlay[g_overlay_position * 2];
+            slot[1] += g_overlay[g_overlay_position * 2 + 1];
+            g_overlay_position++;
+        }
     }
     __atomic_store_n(&g_ring_head, head + count, __ATOMIC_RELEASE);
     return count;
@@ -427,6 +556,7 @@ unsigned PORT_MS_ABI port_audio_open(void)
     port_audio_log("port: audio: output ");
     port_audio_log(g_sink.name);
     port_audio_log(g_sink.channels == 6 ? ", 5.1 at 48000 Hz\n" : ", stereo at 48000 Hz\n");
+    overlay_load();
     port_audio_host_thread_start(drain_main);
     __atomic_store_n(&g_state, 2, __ATOMIC_RELEASE);
     return g_sink.channels == 6 ? 6u : 2u;
