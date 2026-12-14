@@ -47,6 +47,10 @@
 #include "../xam/guide.h"
 #include "../xam/guide_ingame.h"
 #include "../xam/xam_profile.h"
+extern "C" {
+#include "../kernel/storage_host.h" // Road to Recon's files, in Halo 3's data folder
+}
+#define PORT_RECON_GAME 1 // Road to Recon (port_road_to_recon): this game is Halo 3: ODST
 
 namespace {
 
@@ -1721,6 +1725,411 @@ DWORD enumerate_achievements(s_enumeration *enumeration, BYTE *buffer, DWORD buf
 
 extern "C" {
 
+// ---- Road to Recon (guide.h: port_road_to_recon) ----
+//
+// Bungie.net's Road to Recon: the Recon armour for the seven Vidmaster achievements of Halo 3 (Annual, Brainpan,
+// Lightswitch, 7 on 7) and Halo 3: ODST (Classic, Endure, Deja Vu). Each game writes which of its own a profile has
+// unlocked to a file of Halo 3's data folder, road_to_recon/<gamertag>.ini (the gamertag in lower case, so the same
+// profile in either game finds it), with each one's name, description and picture (road_to_recon/<key>.png, its
+// SPA's icon), so either game's Guide shows all seven. Halo 3's data folder is its own data folder for Halo 3, and
+// for ODST the one ODST_HALO3_DATA names (its launcher passes the one Halo 3's launcher last ran with).
+namespace {
+
+// Text helpers (no C library here beyond memcpy / memset).
+size_t r_len(const char *s) { size_t n = 0; while (s[n]) n++; return n; }
+bool r_starts(const char *s, const char *prefix) { while (*prefix) if (*s++ != *prefix++) return false; return true; }
+const char *r_find(const char *s, const char *what)
+{
+    for (; *s; s++)
+        if (r_starts(s, what))
+            return s;
+    return 0;
+}
+const char *r_line_end(const char *s) { while (*s && *s != '\n') s++; return s; }
+int r_cmp(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return (unsigned char)*a - (unsigned char)*b; }
+// `to` (capacity bytes) gets `from`, cut to fit
+void r_copy(char *to, size_t capacity, const char *from)
+{
+    size_t n = 0;
+    for (; from[n] && n + 1 < capacity; n++)
+        to[n] = from[n];
+    if (capacity)
+        to[n] = 0;
+}
+void r_append(char *to, size_t capacity, const char *from)
+{
+    const size_t n = r_len(to);
+    if (n < capacity)
+        r_copy(to + n, capacity - n, from);
+}
+
+const char *const k_recon_games[2] = { "Halo 3", "Halo 3: ODST" };
+
+struct s_recon_slot {
+    const char *key;   // in the file
+    const char *match; // in the SPA's label
+    const char *label; // shown until its game has written its own
+    int game;          // k_recon_games
+    WORD halo3_id;     // Halo 3's SPA id (the Disc 2 SPA's), 0 for ODST's
+};
+// Bungie.net's order
+const s_recon_slot k_recon_slots[GUIDE_RECON_COUNT] = {
+    { "annual", "Annual", "Vidmaster Challenge: Annual", 0, 63 },
+    { "brainpan", "Brainpan", "Vidmaster Challenge: Brainpan", 0, 90 },
+    { "lightswitch", "Lightswitch", "Vidmaster Challenge: Lightswitch", 0, 91 },
+    { "7on7", "7 on 7", "Vidmaster Challenge: 7 on 7", 0, 92 },
+    { "classic", "Classic", "Vidmaster Challenge: Classic", 1, 0 },
+    { "endure", "Endure", "Vidmaster Challenge: Endure", 1, 0 },
+    { "dejavu", "Vu", "Vidmaster Challenge: D\xc3\xa9j\xc3\xa0 Vu", 1, 0 },
+};
+
+const unsigned int k_recon_file_capacity = 8192;
+const unsigned int k_recon_picture_capacity = 64 * 1024;
+
+// This game's own: whether its SPA has it (or Halo 3's id), its id, picture, label and description.
+struct s_recon_own {
+    bool found;
+    WORD id;
+    DWORD image;
+    char label[GUIDE_LABEL];
+    char description[GUIDE_LABEL * 3];
+};
+
+// Under the lock: this game's Vidmaster achievements in its SPA.
+void recon_own(s_recon_own (&own)[GUIDE_RECON_COUNT])
+{
+    memset(own, 0, sizeof(own));
+    const s_spa &spa = spa_get();
+    for (DWORD n = 0; n < spa.achievement_count; n++) {
+        const BYTE *entry = spa.achievements + 0x24 * n;
+        WCHAR text[k_achievement_description_chars];
+        char label[GUIDE_LABEL];
+        spa_string(get16_be(entry + 2), text, k_achievement_label_chars);
+        wide_to_utf8(text, label, sizeof(label));
+        if (r_find(label, "Vidmaster") == 0)
+            continue;
+        for (int slot = 0; slot < GUIDE_RECON_COUNT; slot++) {
+            if (k_recon_slots[slot].game != PORT_RECON_GAME || own[slot].found ||
+                r_find(label, k_recon_slots[slot].match) == 0)
+                continue;
+            own[slot].found = true;
+            own[slot].id = get16_be(entry);
+            own[slot].image = get32_be(entry + 8);
+            r_copy(own[slot].label, sizeof(own[slot].label), label);
+            spa_string(get16_be(entry + 4), text, k_achievement_description_chars);
+            wide_to_utf8(text, own[slot].description, sizeof(own[slot].description));
+            break;
+        }
+    }
+    for (int slot = 0; slot < GUIDE_RECON_COUNT; slot++) // Halo 3 without the Disc 2 SPA: its ids, no picture
+        if (k_recon_slots[slot].game == PORT_RECON_GAME && !own[slot].found && k_recon_slots[slot].halo3_id != 0) {
+            own[slot].found = true;
+            own[slot].id = k_recon_slots[slot].halo3_id;
+            r_copy(own[slot].label, sizeof(own[slot].label), k_recon_slots[slot].label);
+        }
+}
+
+// The host path of Road to Recon's file `leaf` in Halo 3's data folder (the folder made), false when it is not known.
+bool recon_path(const char *leaf, char (&path)[PORT_STORAGE_PATH])
+{
+#if PORT_RECON_GAME == 0
+    char name[128] = "road_to_recon/";
+    if (r_len(name) + r_len(leaf) >= sizeof(name))
+        return false;
+    r_append(name, sizeof(name), leaf);
+    return port_storage_data_file(name, path) != 0;
+#else
+    const char *root = getenv("ODST_HALO3_DATA");
+    if (root == 0 || root[0] == 0)
+        return false;
+    size_t n = r_len(root);
+    if (n + r_len(leaf) + 20 >= PORT_STORAGE_PATH)
+        return false;
+    memcpy(path, root, n);
+    if (path[n - 1] != '\\' && path[n - 1] != '/')
+        path[n++] = PORT_HOST_SEPARATOR;
+    memcpy(path + n, "road_to_recon", 13);
+    n += 13;
+    path[n] = 0;
+    if (port_host_make_directories(path) != 0)
+        return false;
+    path[n++] = PORT_HOST_SEPARATOR;
+    r_copy(path + n, PORT_STORAGE_PATH - n, leaf);
+    return true;
+#endif
+}
+
+// The file of the profile with gamertag `gamertag`: "<gamertag in lower case>.ini", other characters as '_'.
+void recon_leaf(const char *gamertag, char (&leaf)[48])
+{
+    size_t n = 0;
+    for (const char *c = gamertag; *c != 0 && n < 31; c++) {
+        const char ch = *c >= 'A' && *c <= 'Z' ? (char)(*c - 'A' + 'a') : *c;
+        leaf[n++] = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ? ch : '_';
+    }
+    r_copy(leaf + n, sizeof(leaf) - n, ".ini");
+}
+
+// The value of `key` in `text`'s "key=value" lines into `out`; false when it has none.
+bool recon_get(const char *text, const char *key, char *out, size_t capacity)
+{
+    const size_t key_length = r_len(key);
+    for (const char *line = text; *line != 0;) {
+        const char *end = r_line_end(line);
+        if ((size_t)(end - line) > key_length && r_starts(line, key) && line[key_length] == '=') {
+            size_t length = (size_t)(end - line) - key_length - 1;
+            if (length > 0 && line[key_length + 1 + length - 1] == '\r')
+                length--;
+            if (length >= capacity)
+                length = capacity - 1;
+            memcpy(out, line + key_length + 1, length);
+            out[length] = 0;
+            return true;
+        }
+        line = *end ? end + 1 : end;
+    }
+    if (capacity)
+        out[0] = 0;
+    return false;
+}
+
+// `text`'s "key=value" line set to `value` (in place, or added at the end). Whether the text changed.
+bool recon_set(char *text, size_t capacity, const char *key, const char *value)
+{
+    char old[GUIDE_LABEL * 4];
+    if (recon_get(text, key, old, sizeof(old)) && r_cmp(old, value) == 0)
+        return false;
+    char line[GUIDE_LABEL * 5];
+    r_copy(line, sizeof(line), key);
+    r_append(line, sizeof(line), "=");
+    r_append(line, sizeof(line), value);
+    r_append(line, sizeof(line), "\n");
+    const size_t key_length = r_len(key), length = r_len(text), line_length = r_len(line);
+    char *start = 0, *end = 0;
+    for (char *at = text; *at != 0;) {
+        char *next = (char *)r_line_end(at);
+        if (*next)
+            next++;
+        if (r_starts(at, key) && at[key_length] == '=') {
+            start = at;
+            end = next;
+            break;
+        }
+        at = next;
+    }
+    if (start == 0) {
+        if (length + line_length + 2 >= capacity)
+            return false;
+        if (length > 0 && text[length - 1] != '\n')
+            r_append(text, capacity, "\n");
+        r_append(text, capacity, line);
+        return true;
+    }
+    const size_t head = (size_t)(start - text), tail = r_len(end);
+    if (head + line_length + tail + 1 >= capacity)
+        return false;
+    static char rest[k_recon_file_capacity];
+    memcpy(rest, end, tail + 1);
+    memcpy(start, line, line_length);
+    memcpy(start + line_length, rest, tail + 1);
+    return true;
+}
+
+// The profile's file into `text` (empty when there is none); false when Halo 3's data folder is not known.
+bool recon_read(const char *gamertag, char *text, char (&path)[PORT_STORAGE_PATH])
+{
+    char leaf[48];
+    recon_leaf(gamertag, leaf);
+    text[0] = 0;
+    if (!recon_path(leaf, path))
+        return false;
+    unsigned int size = 0;
+    if (port_host_read_file(path, text, k_recon_file_capacity - 1, &size) == 0)
+        text[size] = 0;
+    else
+        text[0] = 0;
+    return true;
+}
+
+DWORD g_recon_synced[XUSER_MAX_COUNT];   // the sign-in (port_profile_user_serial) this game's own were written for
+volatile LONG g_recon_revision;          // a change written: completion is checked again
+
+// This game's own of user `user_index` written to the profile's file (and their pictures beside it), once per sign-in
+// unless `force` (one was just unlocked). An achievement unlocked stays so in the file.
+void recon_sync(DWORD user_index, bool force)
+{
+    port_profile_user_info info;
+    if (user_index >= XUSER_MAX_COUNT || !port_profile_user(user_index, &info) || info.kind != PORT_SIGNIN_PROFILE)
+        return;
+    if (!force && g_recon_synced[user_index] == info.serial)
+        return;
+    s_recon_own own[GUIDE_RECON_COUNT];
+    bool earned[GUIDE_RECON_COUNT] = {};
+    const BYTE *pictures[GUIDE_RECON_COUNT] = {};
+    DWORD picture_sizes[GUIDE_RECON_COUNT] = {};
+    lock_enter(&g_lock);
+    recon_own(own);
+    const s_achievements *table = achievements_load(user_index);
+    const s_spa &spa = spa_get();
+    for (int slot = 0; slot < GUIDE_RECON_COUNT; slot++) {
+        if (!own[slot].found)
+            continue;
+        earned[slot] = achievement_record_find(table, own[slot].id) != 0;
+        if (own[slot].image != 0)
+            pictures[slot] = spa_entry(spa.spa_base, spa.spa_size, 2, own[slot].image, &picture_sizes[slot]);
+    }
+    lock_leave(&g_lock);
+
+    static char text[k_recon_file_capacity];
+    char path[PORT_STORAGE_PATH];
+    if (!recon_read(info.name, text, path))
+        return;
+    bool changed = false;
+    if (text[0] == 0) {
+        r_copy(text, k_recon_file_capacity, "; Road to Recon: the Vidmaster achievements this profile has unlocked (1), "
+                                            "written by Halo 3 and Halo 3: ODST\n");
+        changed = true;
+    }
+    changed |= recon_set(text, k_recon_file_capacity, "gamertag", info.name);
+    for (int slot = 0; slot < GUIDE_RECON_COUNT; slot++) {
+        if (!own[slot].found)
+            continue;
+        const char *key = k_recon_slots[slot].key;
+        char value[8], name[48];
+        recon_get(text, key, value, sizeof(value));
+        changed |= recon_set(text, k_recon_file_capacity, key, earned[slot] || r_cmp(value, "1") == 0 ? "1" : "0");
+        r_copy(name, sizeof(name), key);
+        r_append(name, sizeof(name), ".label");
+        changed |= recon_set(text, k_recon_file_capacity, name, own[slot].label);
+        if (own[slot].description[0] != 0) {
+            r_copy(name, sizeof(name), key);
+            r_append(name, sizeof(name), ".description");
+            changed |= recon_set(text, k_recon_file_capacity, name, own[slot].description);
+        }
+        // its picture, when the file does not hold it already
+        static BYTE existing[k_recon_picture_capacity];
+        char picture[PORT_STORAGE_PATH], leaf[32];
+        r_copy(leaf, sizeof(leaf), key);
+        r_append(leaf, sizeof(leaf), ".png");
+        unsigned int size = 0;
+        if (pictures[slot] != 0 && picture_sizes[slot] <= k_recon_picture_capacity && recon_path(leaf, picture) &&
+            !(port_host_read_file(picture, existing, sizeof(existing), &size) == 0 && size == picture_sizes[slot] &&
+              memcmp(existing, pictures[slot], size) == 0))
+            port_host_write_file_atomic(picture, pictures[slot], picture_sizes[slot]);
+    }
+    if (changed)
+        port_host_write_file_atomic(path, text, (unsigned long)r_len(text));
+    g_recon_synced[user_index] = info.serial;
+    InterlockedIncrement(&g_recon_revision);
+}
+
+} // namespace
+
+PORT_MS_ABI unsigned int port_road_to_recon(unsigned int user_index, guide_recon_achievement *out)
+{
+    port_profile_user_info info;
+    if (out == 0 || user_index >= XUSER_MAX_COUNT || !port_profile_user(user_index, &info) ||
+        info.kind != PORT_SIGNIN_PROFILE)
+        return 0;
+    recon_sync(user_index, false);
+    s_recon_own own[GUIDE_RECON_COUNT];
+    bool earned[GUIDE_RECON_COUNT] = {};
+    lock_enter(&g_lock);
+    recon_own(own);
+    const s_achievements *table = achievements_load(user_index);
+    for (int slot = 0; slot < GUIDE_RECON_COUNT; slot++)
+        earned[slot] = own[slot].found && achievement_record_find(table, own[slot].id) != 0;
+    lock_leave(&g_lock);
+    static char text[k_recon_file_capacity];
+    char path[PORT_STORAGE_PATH];
+    recon_read(info.name, text, path);
+    for (int slot = 0; slot < GUIDE_RECON_COUNT; slot++) {
+        guide_recon_achievement *achievement = &out[slot];
+        memset(achievement, 0, sizeof(*achievement));
+        const s_recon_slot &recon = k_recon_slots[slot];
+        achievement->image_id = GUIDE_RECON_IMAGE | (unsigned int)slot;
+        r_copy(achievement->game, sizeof(achievement->game), k_recon_games[recon.game]);
+        char value[8], name[48];
+        const bool known = recon_get(text, recon.key, value, sizeof(value));
+        achievement->earned = earned[slot] || (known && r_cmp(value, "1") == 0);
+        achievement->known = own[slot].found || known;
+        if (own[slot].found) {
+            r_copy(achievement->label, sizeof(achievement->label), own[slot].label);
+            r_copy(achievement->description, sizeof(achievement->description), own[slot].description);
+        } else {
+            r_copy(name, sizeof(name), recon.key);
+            r_append(name, sizeof(name), ".label");
+            if (!recon_get(text, name, achievement->label, sizeof(achievement->label)) || achievement->label[0] == 0)
+                r_copy(achievement->label, sizeof(achievement->label), recon.label);
+        }
+        if (achievement->description[0] == 0) { // the other game's, or Halo 3's own without its Disc 2 SPA
+            r_copy(name, sizeof(name), recon.key);
+            r_append(name, sizeof(name), ".description");
+            recon_get(text, name, achievement->description, sizeof(achievement->description));
+        }
+    }
+    return GUIDE_RECON_COUNT;
+}
+
+// Not an XDK call: whether user_index has unlocked all seven of Road to Recon's achievements (in this game and the
+// other), read again at most every 2 seconds or once one is written.
+extern "C" long port_road_to_recon_complete(long user_index)
+{
+    if (user_index < 0 || user_index >= XUSER_MAX_COUNT)
+        return 0;
+    static struct { DWORD serial, checked; LONG revision; long complete; } cache[XUSER_MAX_COUNT];
+    const DWORD serial = port_profile_user_serial((unsigned int)user_index), now = GetTickCount();
+    if (serial == 0)
+        return 0;
+    if (cache[user_index].serial == serial && cache[user_index].revision == g_recon_revision &&
+        now - cache[user_index].checked < 2000)
+        return cache[user_index].complete;
+    guide_recon_achievement recon[GUIDE_RECON_COUNT];
+    long complete = port_road_to_recon((unsigned int)user_index, recon) == GUIDE_RECON_COUNT;
+    for (int slot = 0; slot < GUIDE_RECON_COUNT && complete; slot++)
+        complete = recon[slot].earned != 0;
+    cache[user_index].serial = serial;
+    cache[user_index].checked = now;
+    cache[user_index].revision = g_recon_revision;
+    cache[user_index].complete = complete;
+    return complete;
+}
+
+// A Road to Recon picture (GUIDE_RECON_IMAGE | slot): this game's from its SPA, the other's from the file beside the
+// profiles' (road_to_recon/<key>.png), read once.
+static int recon_image_get(unsigned int image_id, const void **out_data, unsigned int *out_size)
+{
+    const unsigned int slot = GUIDE_RECON_IMAGE_SLOT(image_id);
+    if (slot >= GUIDE_RECON_COUNT)
+        return 0;
+    if (k_recon_slots[slot].game == PORT_RECON_GAME) {
+        s_recon_own own[GUIDE_RECON_COUNT];
+        lock_enter(&g_lock);
+        recon_own(own);
+        lock_leave(&g_lock);
+        return own[slot].image != 0 && port_spa_image_get(own[slot].image, out_data, out_size);
+    }
+    static BYTE *pictures[GUIDE_RECON_COUNT];
+    static unsigned int sizes[GUIDE_RECON_COUNT];
+    if (pictures[slot] == 0) {
+        char path[PORT_STORAGE_PATH], leaf[32];
+        r_copy(leaf, sizeof(leaf), k_recon_slots[slot].key);
+        r_append(leaf, sizeof(leaf), ".png");
+        BYTE *buffer = (BYTE *)malloc(k_recon_picture_capacity);
+        unsigned int size = 0;
+        if (buffer == 0 || !recon_path(leaf, path) ||
+            port_host_read_file(path, buffer, k_recon_picture_capacity, &size) != 0 || size < 8) {
+            free(buffer);
+            return 0;
+        }
+        sizes[slot] = size;
+        pictures[slot] = buffer;
+    }
+    *out_data = pictures[slot];
+    *out_size = sizes[slot];
+    return 1;
+}
+
 PORT_MS_ABI int port_spa_image_get(unsigned int image_id, const void **out_data, unsigned int *out_size)
 {
     if (out_data == 0 || out_size == 0)
@@ -1729,6 +2138,8 @@ PORT_MS_ABI int port_spa_image_get(unsigned int image_id, const void **out_data,
     *out_size = 0;
     if (image_id == 0)
         return 0;
+    if (GUIDE_RECON_IMAGE_IS(image_id))
+        return recon_image_get(image_id, out_data, out_size);
 
     lock_enter(&g_lock);
     const s_spa &spa = spa_get();
@@ -1805,6 +2216,9 @@ DWORD XUserWriteAchievements(DWORD dwNumAchievements, const XUSER_ACHIEVEMENT *p
         guide_toast_post_icon(GUIDE_TOAST_ACHIEVEMENT, toast.image_id, "Achievement Unlocked", toast.label,
                               toast.gamerscore, "");
     }
+    for (DWORD user_index = 0; user_index < XUSER_MAX_COUNT; user_index++)
+        if ((earned_by & (1u << user_index)) != 0)
+            recon_sync(user_index, true); // Road to Recon's file: a Vidmaster achievement may be among them
     return complete(pOverlapped, result);
 }
 
@@ -1834,6 +2248,7 @@ DWORD XUserCreateAchievementEnumerator(DWORD dwTitleId, DWORD dwUserIndex, XUID 
         if (enumeration != 0)
             enumeration->position = dwStartingIndex;
         lock_leave(&g_lock);
+        recon_sync(dwUserIndex, false); // the title reads them as a profile signs in: Road to Recon's file brought up to date
     }
     return result;
 }

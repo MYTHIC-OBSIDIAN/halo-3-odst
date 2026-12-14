@@ -3138,9 +3138,23 @@ static void start_prewarm_then_play(HWND hwnd) {
     }
 }
 
+// Road to Recon (port/sdk/online/xlive_offline.cpp): the game writes the Vidmaster achievements a profile has unlocked
+// to Halo 3's data folder, which Halo 3's launcher notes (HKCU\Software\Halo 3 PC\DataFolder) as it starts Halo 3:
+// passed on as ODST_HALO3_DATA, unless that is set already.
+static void pass_halo3_data_folder(void) {
+    if (GetEnvironmentVariableW(L"ODST_HALO3_DATA", NULL, 0) != 0)
+        return;
+    wchar_t folder[PATH_CAP];
+    DWORD size = sizeof(folder);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Halo 3 PC", L"DataFolder", RRF_RT_REG_SZ, NULL, folder, &size) ==
+            ERROR_SUCCESS && dir_exists(folder))
+        SetEnvironmentVariableW(L"ODST_HALO3_DATA", folder);
+}
+
 static int launch_game(void) {
     ensure_dir_recursive(g_cfg.data_dir);
     ensure_dir_recursive(g_cfg.profiles_dir);
+    pass_halo3_data_folder();
 
     wchar_t game_exe[PATH_CAP];
     join_path(game_exe, PATH_CAP, g_cfg.bin_dir, L"halo3-odst.exe");

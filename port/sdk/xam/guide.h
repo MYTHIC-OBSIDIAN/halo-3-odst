@@ -81,6 +81,7 @@ enum guide_blade {
     GUIDE_BLADE_FRIEND_REQUEST, // XShowFriendRequestUI
     GUIDE_BLADE_GAMERCARD,      // XShowGamerCardUI
     GUIDE_BLADE_REVIEW,         // XShowPlayerReviewUI
+    GUIDE_BLADE_ROAD_TO_RECON,  // the menu's Road to Recon: the Vidmaster achievements of Halo 3 and ODST (PC)
     GUIDE_BLADE_COUNT
 };
 
@@ -137,6 +138,7 @@ enum guide_item_id {
     GUIDE_ITEM_KEYBOARD_OK,     // XShowKeyboardUI: accept entered text
     GUIDE_ITEM_KEYBOARD_CANCEL, // XShowKeyboardUI: cancel
     GUIDE_ITEM_ACCOUNT,    // the menu's Account (the main menu only): the launcher, then the game closes
+    GUIDE_ITEM_RECON,      // Road to Recon's "unlock my recon": once all seven Vidmaster achievements are unlocked
 };
 
 // How a request ended (guide_request::done).
@@ -363,6 +365,32 @@ typedef struct guide_achievement {
 } guide_achievement;
 typedef char guide_achievement_layout[sizeof(guide_achievement) == 280 ? 1 : -1]; // no 64-bit member: alike in both ABIs
 PORT_MS_ABI unsigned int port_guide_achievements(unsigned int user_index, guide_achievement *out, unsigned int capacity);
+
+// Road to Recon (PC; port/sdk/online/xlive_offline.cpp): Bungie.net's page for the Recon armour, the seven Vidmaster
+// achievements of Halo 3 (Annual, Brainpan, Lightswitch, 7 on 7) and Halo 3: ODST (Classic, Endure, Deja Vu), in its
+// order. Each game keeps which of its own a profile (by gamertag) has unlocked in Halo 3's data folder
+// (road_to_recon/<gamertag>.ini), with their names, descriptions and pictures, so either game shows all seven; Halo 3
+// unlocks the Recon armour (helmet, chest and shoulders) once all seven are.
+#define GUIDE_RECON_COUNT 7
+// An image ID (port_spa_image_get) for the picture of Road to Recon's achievement `slot` (0..6): its game's SPA icon;
+// with GUIDE_RECON_IMAGE_GREY, drawn in grey (locked).
+#define GUIDE_RECON_IMAGE 0x7e520000u
+#define GUIDE_RECON_IMAGE_GREY 0x00008000u
+#define GUIDE_RECON_IMAGE_SLOT(id) ((id) & 0xffu)
+#define GUIDE_RECON_IMAGE_IS(id) (((id) & 0xffff0000u) == GUIDE_RECON_IMAGE)
+typedef struct guide_recon_achievement {
+    unsigned int image_id;          // GUIDE_RECON_IMAGE | slot
+    int earned;
+    int known;                      // its game has said (the other game's: once it has run with this profile)
+    char game[GUIDE_LABEL];         // "Halo 3", "Halo 3: ODST"
+    char label[GUIDE_LABEL];        // UTF-8
+    char description[GUIDE_LABEL * 3];
+} guide_recon_achievement;
+typedef char guide_recon_achievement_layout[sizeof(guide_recon_achievement) == 12 + 5 * GUIDE_LABEL ? 1 : -1];
+// User `user_index`'s Road to Recon (GUIDE_RECON_COUNT written to `out`; this game's own are brought up to date in the
+// file first). Returns GUIDE_RECON_COUNT, or 0 for a user not signed in to a profile. Reads and writes files: not under
+// the guide's lock.
+PORT_MS_ABI unsigned int port_road_to_recon(unsigned int user_index, guide_recon_achievement *out);
 
 #ifdef __cplusplus
 }

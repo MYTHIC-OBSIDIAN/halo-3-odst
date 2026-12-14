@@ -160,12 +160,12 @@ enum { k_friends_none, k_friends_reading, k_friends_read, k_friends_unsupported,
 
 static const char *const k_blade_titles[GUIDE_BLADE_COUNT] = {
     "Achievements", "Friends", "Recent Players", "Messages", "Compose Message", "Invite to Game", "Friend Request",
-    "Gamer Card", "Player Review",
+    "Gamer Card", "Player Review", "Road to Recon",
 };
 // ... as LB / RB's tabs name them: the four social tabs fit a single card
 static const char *const k_blade_tabs[GUIDE_BLADE_COUNT] = {
     "Achievements", "Friends", "Players", "Messages", "Compose Message", "Invite to Game", "Friend Request",
-    "Gamer Card", "Player Review",
+    "Gamer Card", "Player Review", "Road to Recon",
 };
 
 static struct {
@@ -188,6 +188,10 @@ static struct {
     unsigned long achievement_count;
     int achievements_user;              // whose achievements those are; -1 none
     unsigned long achievements_serial;  // ... as signed in then (port_profile_user_serial)
+    // Road to Recon (port_road_to_recon), read each time its page opens
+    guide_recon_achievement recon[GUIDE_RECON_COUNT];
+    int recon_user;                     // whose those are; -1 none
+    unsigned long recon_serial;         // ... as signed in then
     // Live's friends list, read once per opening of the guide (the friends page)
     port_live_friend friends[GUIDE_ITEMS];
     unsigned long friend_count;
@@ -199,7 +203,7 @@ static struct {
     unsigned int keyboard_max_length;
     int keyboard_password;
     int keyboard_highlight;
-} g_guide = { .interactive = -1, .trace = -1, .achievements_user = -1 };
+} g_guide = { .interactive = -1, .trace = -1, .achievements_user = -1, .recon_user = -1 };
 
 // The items of the page being drawn or acted on (build_items), under the lock: valid until the next build_items. A
 // list is too large for the stacks of the game's threads, which poll the controllers.
@@ -231,6 +235,7 @@ typedef struct {
     char connect_live_profile[PORT_PROFILE_GAMERTAG_MAX + 1];
     unsigned int connect_live_generation;
     int load_achievements;  // >= 0: load that user's achievements
+    int load_recon;         // >= 0: read that user's Road to Recon
     int code_pane;          // >= 0: make the lobby code for that pane (and copy it)
     int copy_pane;          // >= 0: copy that pane's lobby code to the clipboard
     int paste_pane;         // >= 0: the clipboard into that pane's field
@@ -254,6 +259,7 @@ static void effects_init(guide_effects *fx)
     fx->create_pane = -1;
     fx->connect_live_pane = -1;
     fx->load_achievements = -1;
+    fx->load_recon = -1;
     fx->code_pane = fx->copy_pane = fx->paste_pane = fx->invite_pane = fx->accept_pane = -1;
 }
 
@@ -267,6 +273,22 @@ static int achievements_current(long user)
 {
     return user >= 0 && g_guide.achievements_user == user &&
            g_guide.achievements_serial == port_profile_user_serial((unsigned long)user);
+}
+
+// Whether the Road to Recon read is user `user`'s as signed in now.
+static int recon_current(long user)
+{
+    return user >= 0 && g_guide.recon_user == user &&
+           g_guide.recon_serial == port_profile_user_serial((unsigned long)user);
+}
+
+// How many of Road to Recon's achievements are unlocked.
+static int recon_unlocked(void)
+{
+    int n = 0;
+    for (int i = 0; i < GUIDE_RECON_COUNT; i++)
+        n += g_guide.recon[i].earned != 0;
+    return n;
 }
 
 // ---- text ----
@@ -924,6 +946,7 @@ static int build_level_items(int pane_index, const guide_level *level, guide_ite
         } k_menu[] = {
             { GUIDE_ITEM_PROFILES, 0, "Profiles" },
             { GUIDE_ITEM_BLADE, GUIDE_BLADE_ACHIEVEMENTS, "Achievements" },
+            { GUIDE_ITEM_BLADE, GUIDE_BLADE_ROAD_TO_RECON, "Road to Recon" }, // PC
         };
         // the menu is these, then Sign Out (when signed in) and, on the main menu, Account (back to the launcher): no
         // Resume Game (the guide button closes it), Live, friends, players, messages, lobby codes (System Link and
@@ -937,7 +960,8 @@ static int build_level_items(int pane_index, const guide_level *level, guide_ite
             if (item->id == GUIDE_ITEM_BLADE && info.kind == PORT_SIGNIN_NONE) {
                 item->enabled = 0;
                 item->why = "Sign in to a profile first.";
-            } else if (item->id == GUIDE_ITEM_BLADE && k_menu[i].blade == GUIDE_BLADE_ACHIEVEMENTS &&
+            } else if (item->id == GUIDE_ITEM_BLADE &&
+                       (k_menu[i].blade == GUIDE_BLADE_ACHIEVEMENTS || k_menu[i].blade == GUIDE_BLADE_ROAD_TO_RECON) &&
                        info.kind == PORT_SIGNIN_GUEST) {
                 item->enabled = 0;
                 item->why = "Guests do not earn achievements.";
@@ -1021,6 +1045,24 @@ static int build_level_items(int pane_index, const guide_level *level, guide_ite
                 item->checked = g_guide.achievements[i].earned;
                 item->enabled = 1;
             }
+        } else if (level->arg == GUIDE_BLADE_ROAD_TO_RECON && recon_current(pane_index)) {
+            // the seven achievements (the page's pictures, in Bungie.net's order), then "unlock my recon"
+            for (int i = 0; i < GUIDE_RECON_COUNT; i++) {
+                guide_item *item = &items[count++];
+                item->id = GUIDE_ITEM_INFO;
+                item->arg = (unsigned long)i;
+                item->image_id = g_guide.recon[i].image_id;
+                copy(item->text, GUIDE_LABEL, g_guide.recon[i].label);
+                copy(item->detail, GUIDE_LABEL, g_guide.recon[i].game);
+                item->checked = g_guide.recon[i].earned;
+                item->enabled = 1;
+            }
+            guide_item *item = &items[count++];
+            item->id = GUIDE_ITEM_RECON;
+            copy(item->text, GUIDE_LABEL, "unlock my recon");
+            item->enabled = recon_unlocked() == GUIDE_RECON_COUNT;
+            item->why = "Unlock all seven Vidmaster achievements, in Halo 3 and Halo 3: ODST, first.";
+            copy(item->about, sizeof(item->about), "All seven unlocked: the Recon helmet, chest and shoulders are yours in Halo 3.");
         } else if (level->arg == GUIDE_BLADE_FRIENDS || level->arg == GUIDE_BLADE_INVITE) {
             friend_items(level->arg, items, &count);
         } else if (level->arg == GUIDE_BLADE_MESSAGES) {
@@ -1223,6 +1265,15 @@ static void blade_text(int pane_index, int blade, guide_view_pane *view)
                 append(view->body, GUIDE_TEXT, pane->achievement_filter == 1 ? "\nNone unlocked yet." : "\nAll unlocked.");
         }
         break;
+    case GUIDE_BLADE_ROAD_TO_RECON:
+        if (!recon_current(pane_index)) {
+            copy(view->body, GUIDE_TEXT, "Reading achievements...");
+        } else {
+            copy(view->body, GUIDE_TEXT, "Road to Recon! ");
+            append_number(view->body, GUIDE_TEXT, (unsigned long)recon_unlocked());
+            append(view->body, GUIDE_TEXT, " of 7 Vidmaster achievements unlocked.");
+        }
+        break;
     case GUIDE_BLADE_FRIENDS:
     case GUIDE_BLADE_INVITE: {
         static const char k_code[] = "Share your lobby with a lobby code instead: it needs no server.";
@@ -1418,6 +1469,21 @@ static void pane_view(int pane_index, guide_view_pane *view)
             const guide_achievement *achievement = &g_guide.achievements[items[view->selected].arg];
             copy(view->hint, sizeof(view->hint), achievement->earned ? "Unlocked. " : "Locked. ");
             append(view->hint, sizeof(view->hint), achievement->description);
+        }
+        if (level->page == GUIDE_PAGE_BLADE && level->arg == GUIDE_BLADE_ROAD_TO_RECON && item->id == GUIDE_ITEM_INFO &&
+            item->arg < GUIDE_RECON_COUNT) {
+            const guide_recon_achievement *achievement = &g_guide.recon[item->arg];
+            copy(view->hint, sizeof(view->hint), achievement->label);
+            append(view->hint, sizeof(view->hint), " (");
+            append(view->hint, sizeof(view->hint), achievement->game);
+            append(view->hint, sizeof(view->hint), achievement->earned ? "): Unlocked. " : "): Locked. ");
+            if (achievement->known || achievement->earned)
+                append(view->hint, sizeof(view->hint), achievement->description);
+            else {
+                append(view->hint, sizeof(view->hint), "Play ");
+                append(view->hint, sizeof(view->hint), achievement->game);
+                append(view->hint, sizeof(view->hint), " with this profile to bring it here.");
+            }
         }
     }
     if (pane->notice[0] != 0 && !same_text(view->hint, pane->notice)) { // (A on a disabled item: its why, once)
@@ -1665,6 +1731,11 @@ static void push_page(int pane_index, int page, int arg, guide_effects *fx)
         fx->load_friends = 1;
         fx->session = g_guide.session;
     }
+    if (page == GUIDE_PAGE_BLADE && arg == GUIDE_BLADE_ROAD_TO_RECON) { // read again each time: the other game may have written
+        g_guide.recon_user = -1;
+        fx->load_recon = pane_index;
+        fx->session = g_guide.session;
+    }
     if ((page == GUIDE_PAGE_BLADE && (arg == GUIDE_BLADE_ACHIEVEMENTS || arg == GUIDE_BLADE_GAMERCARD))) {
         const long user = arg == GUIDE_BLADE_ACHIEVEMENTS ? pane_index : local_user_of(g_guide.request.xuid);
         if (user >= 0 && !achievements_current(user)) {
@@ -1796,6 +1867,10 @@ static void choose(int pane_index, guide_effects *fx)
         break;
     case GUIDE_ITEM_BLADE:
         push_page(pane_index, GUIDE_PAGE_BLADE, (int)item->arg, fx);
+        break;
+    case GUIDE_ITEM_RECON: // all seven unlocked (Halo 3 unlocks the armour itself: c_player_profile.cpp)
+        copy(pane->notice, sizeof(pane->notice), "Recon unlocked: its helmet, chest and shoulders are in Halo 3's armour choices.");
+        changed(fx);
         break;
     case GUIDE_ITEM_SIGN_OUT: {
         char name[GUIDE_LABEL];
@@ -2374,6 +2449,10 @@ static void act(int pane_index, int key, unsigned long character, int keyboard, 
     {
         if (achievements_key(pane_index, key == GUIDE_KEY_LEFT ? -1 : 1, fx)) {
             sound = GUIDE_SOUND_HORIZONTAL_NAVIGATION; // the Achievements page: its order
+        } else if (pane_level(&g_guide.panes[pane_index])->page == GUIDE_PAGE_BLADE &&
+                   pane_level(&g_guide.panes[pane_index])->arg == GUIDE_BLADE_ROAD_TO_RECON) {
+            if (move_selection(pane_index, key == GUIDE_KEY_LEFT ? -1 : 1, 1, fx)) // its pictures are in a row
+                sound = GUIDE_SOUND_HORIZONTAL_NAVIGATION;
         } else if (keyboard) { // the panes side by side
             if (next_pane(key == GUIDE_KEY_LEFT ? -1 : 1, fx))
                 sound = GUIDE_SOUND_HORIZONTAL_NAVIGATION;
@@ -2642,6 +2721,31 @@ static void run_effects_now(guide_effects *fx)
             guide_unlock();
             if (activated)
                 port_live_finish_signin((unsigned int)user);
+            continue;
+        }
+        if (fx->load_recon >= 0) {
+            // Road to Recon: files read (and this game's own written), outside the lock
+            static guide_recon_achievement loaded[GUIDE_RECON_COUNT];
+            static volatile char loading;
+            const int user = fx->load_recon;
+            fx->load_recon = -1;
+            while (__atomic_test_and_set(&loading, __ATOMIC_ACQUIRE))
+                port_cpu_relax();
+            const unsigned long serial = port_profile_user_serial((unsigned long)user);
+            const unsigned int count = port_road_to_recon((unsigned int)user, loaded);
+            guide_lock();
+            if (g_guide.open && g_guide.session == fx->session && count == GUIDE_RECON_COUNT) {
+                if (serial == port_profile_user_serial((unsigned long)user)) {
+                    __builtin_memcpy(g_guide.recon, loaded, sizeof(loaded));
+                    g_guide.recon_user = user;
+                    g_guide.recon_serial = serial;
+                    changed(fx);
+                } else {
+                    fx->load_recon = user;
+                }
+            }
+            guide_unlock();
+            __atomic_clear(&loading, __ATOMIC_RELEASE);
             continue;
         }
         if (fx->load_achievements >= 0) {

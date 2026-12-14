@@ -1288,6 +1288,97 @@ static void draw_list(s_frame *frame, const guide_view_pane *pane, long index, f
     }
 }
 
+// ---- Road to Recon (guide.h: GUIDE_BLADE_ROAD_TO_RECON) ----
+//
+// Bungie.net's Road to Recon, in HD: "Road to Recon!" over its blue "unlock my recon" button on the left, the seven
+// Vidmaster achievements' pictures in a row on the right; a locked one in grey, the button grey until all seven are
+// unlocked. The page's items are the seven (in order) and the button.
+
+const float k_recon_card_width = 780.0f;
+const float k_recon_panel_height = 124.0f;
+const float k_recon_icon = 56.0f;
+
+static bool shows_road_to_recon(const guide_view_pane *pane)
+{
+    return pane->page == GUIDE_PAGE_BLADE && pane->page_arg == GUIDE_BLADE_ROAD_TO_RECON && pane->item_count > 0;
+}
+
+// A ring (a circle's band from radius r0 to r1) centred at (cx, cy), in authored pixels.
+static void ring(const s_frame *frame, float cx, float cy, float r0, float r1, unsigned long color)
+{
+    const int segments = 40;
+    const unsigned long colors[4] = { color, color, color, color };
+    const float uvs[4] = { 0.5f, 0.5f, 0.5f, 0.5f };
+    for (int i = 0; i < segments; i++) {
+        const float a0 = 6.2831853f * i / segments, a1 = 6.2831853f * (i + 1) / segments;
+        const float c0 = (float)cos(a0), s0 = (float)sin(a0), c1 = (float)cos(a1), s1 = (float)sin(a1);
+        const float xs[4] = { fx(frame, cx + r0 * c0), fx(frame, cx + r1 * c0), fx(frame, cx + r1 * c1),
+                              fx(frame, cx + r0 * c1) };
+        const float ys[4] = { fy(frame, cy + r0 * s0), fy(frame, cy + r1 * s0), fy(frame, cy + r1 * s1),
+                              fy(frame, cy + r0 * s1) };
+        white_quad(frame, xs, ys, uvs, uvs, colors);
+    }
+}
+
+static void draw_road_to_recon(s_frame *frame, const guide_view_pane *pane, long index, float x0, float y, float x1,
+    float bottom, s_list_focus *focus)
+{
+    const bool focused = pane->focused != 0;
+    const float pulse = focus_pulse(frame->now - focus->since);
+    const float top = y + 2.0f, panel_bottom = top + k_recon_panel_height;
+    // the panel: Bungie.net's black strip between grey hairlines
+    fill_vertical(frame, x0, top, x1, panel_bottom, 0xf00b0b0b, 0xf0020202);
+    fill(frame, x0, top, x1, top + 1.0f / frame->scale, 0xff3c3c3c);
+    fill(frame, x0, panel_bottom - 1.0f / frame->scale, x1, panel_bottom, 0xff3c3c3c);
+    // "Road to Recon!"
+    text_line(frame, "Road to Recon!", k_font_heading, x0 + 16.0f, top + 22.0f, x0 + 230.0f, 30.0f, 0xffffffff,
+              _text_justification_left, false);
+    int unlocked = 0;
+    for (long i = 0; i < pane->item_count && i < GUIDE_RECON_COUNT; i++)
+        unlocked += pane->items[i].checked != 0;
+    // "unlock my recon": blue once all seven are unlocked, grey before
+    const long button = pane->item_count - 1;
+    if (button >= 0 && pane->items[button].id == GUIDE_ITEM_RECON) {
+        const bool lit = pane->items[button].enabled != 0, selected = focused && pane->selected == button;
+        const float bx0 = x0 + 16.0f, bx1 = bx0 + 178.0f, by0 = top + 62.0f, by1 = by0 + 28.0f;
+        if (selected)
+            outline(frame, bx0 - 3.0f, by0 - 3.0f, bx1 + 3.0f, by1 + 3.0f, mix(scaled(k_amber, 0.55f), k_amber, pulse));
+        fill_vertical(frame, bx0, by0, bx1, by1, lit ? 0xff245a8c : 0xff3a3a3a, lit ? 0xff123455 : 0xff222222);
+        fill(frame, bx0, by0, bx1, by0 + 1.0f / frame->scale, lit ? 0xff4f86bb : 0xff555555);
+        outline(frame, bx0, by0, bx1, by1, lit ? 0xff16395c : 0xff1a1a1a);
+        const unsigned long label = lit ? 0xffffffff : 0xff8a8a8a;
+        text_line(frame, "unlock my recon", k_font_body, bx0 + 10.0f, by0 + 2.0f, bx1 - 22.0f, 24.0f, label,
+                  _text_justification_left, false);
+        side_arrow(frame, bx1 - 12.0f, (by0 + by1) * 0.5f, 4.0f, false, lit ? 0xffd8e8ff : 0xff7a7a7a);
+        add_hit(frame, bx0, by0, bx1, by1, GUIDE_TARGET_ITEM, index, button);
+    }
+    // the seven pictures
+    const float icons0 = x0 + 250.0f, icons1 = x1 - 10.0f;
+    const float pitch = (icons1 - icons0) / GUIDE_RECON_COUNT, cy = top + k_recon_panel_height * 0.5f;
+    for (long i = 0; i < pane->item_count && i < GUIDE_RECON_COUNT; i++) {
+        const guide_view_item *item = &pane->items[i];
+        const float cx = icons0 + pitch * (i + 0.5f);
+        const bool selected = focused && pane->selected == i;
+        if (selected) // the selection: an amber ring round the badge, pulsing as Halo 3's bar does
+            ring(frame, cx, cy, k_recon_icon * 0.5f + 3.0f, k_recon_icon * 0.5f + 6.0f,
+                 mix(scaled(k_amber, 0.55f), k_amber, pulse));
+        const unsigned int image = item->image_id | (item->checked ? 0u : GUIDE_RECON_IMAGE_GREY);
+        if (!draw_spa_icon(frame, image, cx, cy, k_recon_icon, item->checked ? 0xffffffff : 0xffb0b0b0)) {
+            // no picture yet (the other game has not run with this profile): a grey badge
+            ring(frame, cx, cy, k_recon_icon * 0.5f - 4.0f, k_recon_icon * 0.5f - 1.0f, 0xff4a4a4a);
+            text_line(frame, "?", k_font_heading, cx - 20.0f, cy - 15.0f, cx + 20.0f, 30.0f, 0xff6a6a6a,
+                      _text_justification_center, false);
+        }
+        add_hit(frame, cx - pitch * 0.5f, top, cx + pitch * 0.5f, panel_bottom, GUIDE_TARGET_ITEM, index, i);
+    }
+    // how far along, under the panel
+    char count[GUIDE_LABEL] = "0 of 7 Vidmaster achievements unlocked";
+    count[0] = (char)('0' + (unlocked > 9 ? 9 : unlocked));
+    text_line(frame, count, k_font_small, x0, panel_bottom + 8.0f, x1, k_line_small + 4.0f,
+              unlocked == GUIDE_RECON_COUNT ? k_amber : k_ice, _text_justification_left, false);
+    (void)bottom;
+}
+
 // The lines of a read-only field's text ('\n' between them).
 static long field_lines(const guide_view_pane *pane)
 {
@@ -1448,7 +1539,7 @@ static void draw_pane_body(s_frame *frame, const guide_view_pane *pane, long ind
         text_line(frame, pane->title, k_font_heading, x0, y, x1, 30.0f, k_hilite, _text_justification_left, true);
         y += 34.0f;
     }
-    if (pane->body[0] != 0)
+    if (pane->body[0] != 0 && !shows_road_to_recon(pane)) // (the page draws its own)
         y += text_block(frame, pane->body, k_font_body, x0, y, x1, k_line_body, narrow ? 4 : 5, k_ice) + 10.0f;
     if (pane->has_field)
         y += draw_field(frame, pane, x0, x1, y) + 12.0f;
@@ -1468,6 +1559,10 @@ static void draw_pane_body(s_frame *frame, const guide_view_pane *pane, long ind
         rule(frame, x0, x1, bottom - hint_height - 2.0f, k_rule);
         text(frame, wide, k_font_small, x0, bottom - hint_height + 6.0f, x1, bottom + 2.0f, k_dim,
              _text_justification_left, true);
+    }
+    if (shows_road_to_recon(pane)) {
+        draw_road_to_recon(frame, pane, index, x0, y, x1, bottom - hint_height - 8.0f, focus);
+        return;
     }
     const float row_height = shows_every_row(pane) ? every_row_height(pane, y, bottom, hint_height) : k_row_height;
     if (pane->item_count > 0)
@@ -1845,6 +1940,8 @@ static void draw_signin_grid(s_frame *frame, const guide_view *view, float x0, f
 static float single_content_height(const s_frame *frame, const guide_view_pane *pane, float inner_width, bool tabs)
 {
     float height = 22.0f; // the body's margins: 12 over it, 10 under (draw_guide)
+    if (shows_road_to_recon(pane)) // the panel, the count under it, the hint
+        return height + k_recon_panel_height + 4.0f + k_line_small + 10.0f + (tabs ? k_hint_lines : 2) * k_line_small + 10.0f;
     if (pane->body[0] != 0) {
         static wchar_t wide[GUIDE_TEXT];
         to_wide(pane->body, wide, GUIDE_TEXT, false);
@@ -1901,9 +1998,10 @@ static void draw_guide(s_frame *frame, const guide_view *view, bool interactive,
         y0 = 56.0f;
         y1 = k_authored_height - 56.0f;
     } else {
-        x0 = (k_authored_width - k_card_width) * 0.5f;
-        x1 = x0 + k_card_width;
-        const float content = single_content_height(frame, &view->panes[0], k_card_width - 2.0f * k_padding, tabs);
+        const float card_width = shows_road_to_recon(&view->panes[0]) ? k_recon_card_width : k_card_width;
+        x0 = (k_authored_width - card_width) * 0.5f;
+        x1 = x0 + card_width;
+        const float content = single_content_height(frame, &view->panes[0], card_width - 2.0f * k_padding, tabs);
         float height = k_header_height + (tabs ? k_tabs_height : 0.0f) + content + k_footer_height;
         const float most = shows_every_row(&view->panes[0]) ? k_fit_card_height : 560.0f;
         height = height < 240.0f ? 240.0f : height > most ? most : height;
@@ -2190,7 +2288,10 @@ static IDirect3DTexture9 *toast_icon(IDirect3DDevice9 *device, unsigned int imag
     unsigned int size;
     s_port_image_info info;
     uint32_t *source;
-    if (!port_spa_image_get(image_id, &data, &size) || !port_image_decode(data, size, &info, &source))
+    // Road to Recon's locked achievements: the picture in grey (GUIDE_RECON_IMAGE_GREY)
+    const bool grey = GUIDE_RECON_IMAGE_IS(image_id) && (image_id & GUIDE_RECON_IMAGE_GREY) != 0;
+    if (!port_spa_image_get(grey ? image_id & ~GUIDE_RECON_IMAGE_GREY : image_id, &data, &size) ||
+        !port_image_decode(data, size, &info, &source))
         return NULL;
     if (info.width == k_spa_icon_size && info.height == k_spa_icon_size) {
         const size_t horizontal_count = k_spa_icon_size * k_toast_icon_size;
@@ -2198,6 +2299,13 @@ static IDirect3DTexture9 *toast_icon(IDirect3DDevice9 *device, unsigned int imag
         uint32_t *scaled = (uint32_t *)malloc(k_toast_icon_size * k_toast_icon_size * sizeof(uint32_t));
         if (horizontal && scaled) {
             resample_icon(source, horizontal, scaled);
+            if (grey)
+                for (int i = 0; i < k_toast_icon_size * k_toast_icon_size; i++) {
+                    const uint32_t argb = scaled[i];
+                    const unsigned int luma = (unsigned int)(((argb >> 16) & 255) * 0.30f + ((argb >> 8) & 255) * 0.59f +
+                                                             (argb & 255) * 0.11f) * 3u / 4u;
+                    scaled[i] = (argb & 0xff000000u) | luma << 16 | luma << 8 | luma;
+                }
             if (!slot->storage)
                 slot->storage = static_cast<IDirect3DTexture9 *>(D3DDevice_CreateTexture(k_toast_icon_size,
                     k_toast_icon_size, 1, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, D3DRTYPE_TEXTURE));
