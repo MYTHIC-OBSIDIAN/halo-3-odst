@@ -732,12 +732,18 @@ static __forceinline void players_copy_vector3d(real_vector3d *to, const real_ve
     *to = *from;
 }
 
+#if defined(HALO3_64BIT)
+void game_progression_profile_merge_into_game(); // src/blamlibxbox/game.cpp
+#endif
 // @address 0x1d7670 ?players_initialize_for_new_map@@YAXXZ
 void players_initialize_for_new_map(void)
 {
     // The options have been installed before subsystem initialization (ODST 0x8232ce4c).
     memcpy(game_globals->campaign_progression, game_globals->options.odst_campaign_data_1c0,
         sizeof(game_globals->campaign_progression));
+#if defined(HALO3_64BIT)
+    game_progression_profile_merge_into_game(); // PC: the audio logs the local profiles have found (game.cpp)
+#endif
     s_players_globals *globals;
     if (main_game_globals.reset_in_progress) {
         globals = players_globals;

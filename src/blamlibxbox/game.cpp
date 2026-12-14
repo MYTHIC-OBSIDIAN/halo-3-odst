@@ -1549,6 +1549,143 @@ private:
 };
 #endif
 
+#if defined(HALO3_64BIT)
+// PC: the campaign progression variables retail ODST keeps in the profile, so they last across playthroughs: the
+// audio logs found and listened to (the gpdt's integer region - the unlocked recordings, h100's f_arg_accessed - and its
+// boolean regions). The console kept a copy of the progression in its version 23 profile block (after the Resume
+// record); the port keeps one in <XUID>/odst-progression.bin. A local campaign starts with the profiles' values merged
+// in (players_initialize_for_new_map); new ones are saved to the local profiles as they change (game_tick).
+struct s_odst_progression_profile
+{
+    unsigned long version; // 1
+    unsigned long words[32];
+};
+static_assert(sizeof(s_odst_progression_profile) == 0x84, "odst-progression.bin");
+
+struct s_progression_region { short start, end; };    // gpdt boolean region (inclusive)
+struct s_progression_integer_region { short index, unused; };
+
+// Which words (whole: an integer) and bits (a boolean) of the progression the profile keeps.
+static bool odst_progression_persistent(unsigned long (&bits)[32], bool (&integers)[32])
+{
+    memset(bits, 0, sizeof(bits));
+    memset(integers, 0, sizeof(integers));
+    if (!global_game_globals || global_game_globals->game_progression_globals.index == -1)
+        return false;
+    const s_game_progression_definition *gpdt = TAG_TRY_AND_GET('gpdt', s_game_progression_definition,
+        global_game_globals->game_progression_globals.index);
+    if (!gpdt)
+        return false;
+    bool any = false;
+    const auto *integer_regions = (const s_progression_integer_region *)gpdt->integer_regions.address;
+    for (long i = 0; integer_regions && i < gpdt->integer_regions.count; ++i) {
+        const short index = integer_regions[i].index;
+        if (index >= 0 && index < gpdt->integers.count && index < 32)
+            integers[index] = any = true;
+    }
+    const auto *regions = (const s_progression_region *)gpdt->boolean_regions.address;
+    for (long r = 0; regions && r < gpdt->boolean_regions.count; ++r)
+        for (long b = regions[r].start; b >= 0 && b <= regions[r].end && b < gpdt->booleans.count; ++b) {
+            const long word = gpdt->integers.count + (b >> 5);
+            if (word >= 0 && word < 32) {
+                bits[word] |= 1ul << (b & 31);
+                any = true;
+            }
+        }
+    return any;
+}
+
+static bool odst_progression_profile_path(long controller, char (&path)[64])
+{
+    if (!VALID_INDEX(controller, k_number_of_controllers) || !saved_game_files_controller_can_persist((e_controller_index)controller))
+        return false;
+    const unsigned __int64 xuid = port_profile_user_xuid(controller);
+    if (!xuid)
+        return false;
+    _snprintf(path, sizeof(path), "%08x%08x/odst-progression.bin", (unsigned int)(xuid >> 32), (unsigned int)xuid);
+    return true;
+}
+
+static bool odst_progression_profile_read(const char *path, s_odst_progression_profile &file)
+{
+    unsigned int size = 0;
+    const unsigned int error = port_storage_profile_read(path, &file, sizeof(file), &size);
+    if (error == ERROR_SUCCESS && size == sizeof(file) && file.version == 1)
+        return true;
+    memset(&file, 0, sizeof(file));
+    file.version = 1;
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+}
+
+// `to` gains `from`'s kept values (the greater integer, the booleans set). Whether it changed.
+static bool odst_progression_merge(unsigned long (&to)[32], const unsigned long (&from)[32], const unsigned long (&bits)[32],
+                                   const bool (&integers)[32])
+{
+    bool changed = false;
+    for (int w = 0; w < 32; ++w) {
+        const unsigned long merged = integers[w] ? (from[w] > to[w] ? from[w] : to[w]) : (to[w] | (from[w] & bits[w]));
+        changed |= merged != to[w];
+        to[w] = merged;
+    }
+    return changed;
+}
+
+static unsigned long g_odst_progression_saved[32]; // the kept values the local profiles have (game_tick)
+
+// players_initialize_for_new_map: a local campaign's progression gains the local profiles' kept values (not a
+// System Link game's: its machines start from the host's progression, which their scripts must agree on).
+void game_progression_profile_merge_into_game()
+{
+    memset(g_odst_progression_saved, 0, sizeof(g_odst_progression_saved));
+    if (!game_globals || game_globals->options.game_mode != 1 || game_globals->options.game_playback ||
+        game_globals->options.survival_mode_enabled)
+        return;
+    unsigned long bits[32];
+    bool integers[32];
+    if (!odst_progression_persistent(bits, integers))
+        return;
+    unsigned long *progression = (unsigned long *)game_globals->campaign_progression;
+    static_assert(sizeof(game_globals->campaign_progression) == sizeof(unsigned long) * 32, "progression words");
+    unsigned long words[32];
+    memcpy(words, progression, sizeof(words));
+    for (long controller = 0; controller < k_number_of_controllers; ++controller) {
+        char path[64];
+        s_odst_progression_profile file;
+        if (odst_progression_profile_path(controller, path) && odst_progression_profile_read(path, file))
+            odst_progression_merge(g_odst_progression_saved, file.words, bits, integers);
+    }
+    if (game_simulation_get() == _game_simulation_local)
+        odst_progression_merge(words, g_odst_progression_saved, bits, integers);
+    memcpy(progression, words, sizeof(words));
+}
+
+// game_tick: the kept values the game has gained since saved go to the local profiles.
+static void game_progression_profile_update()
+{
+    if (!game_globals || !game_globals->map_active || game_globals->options.game_mode != 1 ||
+        game_globals->options.game_playback || game_globals->options.survival_mode_enabled)
+        return;
+    unsigned long bits[32];
+    bool integers[32];
+    if (!odst_progression_persistent(bits, integers))
+        return;
+    unsigned long current[32];
+    memcpy(current, game_globals->campaign_progression, sizeof(current));
+    unsigned long gained[32];
+    memcpy(gained, g_odst_progression_saved, sizeof(gained));
+    if (!odst_progression_merge(gained, current, bits, integers))
+        return;
+    memcpy(g_odst_progression_saved, gained, sizeof(gained));
+    for (long controller = 0; controller < k_number_of_controllers; ++controller) {
+        char path[64];
+        s_odst_progression_profile file;
+        if (odst_progression_profile_path(controller, path) && odst_progression_profile_read(path, file) &&
+            odst_progression_merge(file.words, gained, bits, integers))
+            port_storage_profile_write(path, &file, sizeof(file));
+    }
+}
+#endif
+
 // ODST 0x823087b8
 void game_update_campaign_map_entry_profiles(const game_options &options)
 {
@@ -2635,6 +2772,9 @@ void game_tick()
             game_engine_update_after_game();
             players_update_after_game(&update);
             campaign_metagame_update();
+#if defined(HALO3_64BIT)
+            game_progression_profile_update(); // the audio logs found and heard, kept in the local profiles
+#endif
             game_allegiance *entry = tls_game_allegiance_globals()->allegiances;
             for (short index = 0; index < tls_game_allegiance_globals()->count; ++index, ++entry)
             {
