@@ -194,11 +194,18 @@ extern "C" void BinkGetFrameBuffersInfo(bink_read_state *bink, s_bink_frame_buff
     }
 }
 
+#if !defined(_XBOX) || defined(__clang__)
+extern "C" void bink_port_clear_frame_buffers(const s_bink_frame_buffers *buffers);
+#endif
+
 // @address 0x70ef20 bink_register_frame_buffers
 extern "C" void bink_register_frame_buffers(bink_read_state *bink, s_bink_frame_buffers *buffers)
 {
     if (bink && buffers) {
         bink->buffers = buffers;
+#if !defined(_XBOX) || defined(__clang__)
+        bink_port_clear_frame_buffers(buffers);
+#endif
         if (XQueryMemoryProtect(buffers->frames[0].y.Buffer) & 0x400)
             OutputDebugStringA(
                 "\nERROR!! You are passing a write combined memory address to Bink!\n"

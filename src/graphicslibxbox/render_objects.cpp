@@ -1,4 +1,5 @@
 // graphicslibxbox/render_objects.obj: from the records 0x1638f8 0x1639e0 0x163b78 0x163df0 0x1641f8 0x1643b8 0x164458 0x1644b8 0x164540 0x164f90 0x165218 0x165350 0x165520 0x1655f0 0x165860 0x165998 0x16bd70 0x170880 0x170958 0x170a18 0x170aa8 0x170c98 0x172c48 0x172f50 0x1741d0 0x176110 0x17ec20 0x17f970 0x17fa98 0x180598 0x202a40 0x23d168 0x23d1f8 0x4470b0 0x447b60 0x447b78 0x468ef0 0x468f00 0x468f70 0x468fd0 0x469228 0x469290 0x4695d0 0x469638 0x4696b0 0x469b78 0x469d60 0x469e98 0x469fe0 0x46a1d8 0x46a278 0x46a290
+#include "../../port/sdk/runtime/port_config.h"
 #include "cseries/string_literal_pool.h"
 #include "cseries/pointer_utilities.h"
 #include "rasterizer/rasterizer_device_state.h"
@@ -2460,7 +2461,13 @@ void c_player_view::render()
         render_objects_clear_draw_counts();
         if (g_player_render_tuning.decal_distance != 0.0f)
         {
+#if !defined(_XBOX) || defined(__clang__)
+            // PC: Draw Distance (port_config_draw_distance: Original 1x, High 2x, Ultra 4x) extends decal fades too, as it
+            // does objects' (render_objects_static_lighting.cpp)
+            g_decal_distance_inverse = 1.0f / (g_player_render_tuning.decal_distance * port_config_draw_distance());
+#else
             g_decal_distance_inverse = 1.0f / g_player_render_tuning.decal_distance;
+#endif
             c_data_iterator<s_decals_cluster_request> iterator;
             iterator.m_iterator.absolute_index = -1;
             iterator.m_iterator.index = -1;

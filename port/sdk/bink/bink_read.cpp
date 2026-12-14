@@ -503,6 +503,36 @@ bool odst_gamma_on()
     return g_odst_gamma != 0;
 }
 
+} // namespace
+
+// PC: the game's frame buffers, newly registered, cleared to black (Y 16, Cb and Cr 128, alpha 255) and reported to the
+// renderer. They are the game's memory as it was allocated (bink_playback.cpp: allocate_list_contiguous), and the game
+// can show the current set before the first frame is decoded: the opening movie began with whatever that memory held
+// (purple patches before the startup animation). Called by bink_register_frame_buffers (src/binkxenon/binkread.cpp).
+extern "C" void bink_port_clear_frame_buffers(const s_bink_frame_buffers *buffers)
+{
+    if (buffers == 0 || buffers->count < 1)
+        return;
+    const long count = buffers->count > 2 ? 2 : buffers->count;
+    for (long s = 0; s < count; s++) {
+        bink_video_planes set;
+        planes_of(&buffers->frames[s], 1, &set);
+        const unsigned widths[4] = { buffers->y_width, buffers->chroma_width, buffers->chroma_width, buffers->y_width };
+        const unsigned heights[4] = { buffers->y_height, buffers->chroma_height, buffers->chroma_height,
+            buffers->y_height };
+        const unsigned char values[4] = { 16, 128, 128, 255 };
+        for (int p = 0; p < 4; p++) {
+            if (set.data[p] == 0 || set.pitch[p] < widths[p])
+                continue;
+            for (unsigned y = 0; y < heights[p]; y++)
+                memset(set.data[p] + (size_t)y * set.pitch[p], values[p], widths[p]);
+        }
+        texels_written(buffers, &set);
+    }
+}
+
+namespace {
+
 void decode_video(s_bink *b, unsigned frame)
 {
     bink_read_state *bink = &b->bink;

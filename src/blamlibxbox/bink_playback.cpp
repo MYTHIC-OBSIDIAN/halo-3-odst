@@ -1769,6 +1769,14 @@ extern "C" void bink_playback_bind_frame_textures(long index)
             constants[3].w = bink_globals.runtime.playback_rate * alpha_multiplier;
         }
     }
+#if !defined(_XBOX) || defined(__clang__)
+    // PC: a movie with no alpha of its own (sampler 3 the default texture), not fading by its alpha, is drawn opaque.
+    // Its alpha (constant 6.w times sampler 3's red) is 1 on the console, so blending it changed nothing there; on PC
+    // it could read below 1 while the main menu loaded, and the movie showed what was under it (Halo 3: 84e01b3).
+    if (frame_buffers->frames[index].alpha.Allocate == 0 && !TEST_BIT(control_flags, 8) &&
+        constants[3].w >= alpha_multiplier)
+        alpha_blend_mode = c_rasterizer::_alpha_blend_opaque;
+#endif
     D3DDevice_SetPixelShaderConstantFN(c_rasterizer::get_device(), 3, constants[0].n, 4, (unsigned __int64)3 << 62);
     c_rasterizer::set_alpha_blend_mode(alpha_blend_mode);
 }

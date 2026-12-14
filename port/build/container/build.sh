@@ -590,6 +590,13 @@ EOF
       if [ -f /src/build-pc/hd/hd_assets.pack ]; then
         install -D -m 0644 /src/build-pc/hd/hd_assets.pack "$WIN_STAGE/bin/hd/hd_assets.pack"
       fi
+      # Optional local HD map pictures (not in the repository): build-pc/hd_map_icons/<stem>.jpg or .png, named as the
+      # game pictures in maps/images they replace (port_hd_map_icon_read), staged as bin/hd_map_icons
+      for icon in /src/build-pc/hd_map_icons/*.jpg /src/build-pc/hd_map_icons/*.png; do
+        if [ -f "$icon" ]; then
+          install -D -m 0644 "$icon" "$WIN_STAGE/bin/hd_map_icons/$(basename "$icon")"
+        fi
+      done
       printf "%s\n" "$version"                    > "$WIN_STAGE/VERSION"
       printf "%s\n" "$shader_abi"                 > "$WIN_STAGE/SHADER_ABI"
       cp /etc/odst-build-manifest                 "$WIN_STAGE/BUILD_MANIFEST.txt"
