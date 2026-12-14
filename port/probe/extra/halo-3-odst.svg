@@ -26,18 +26,24 @@
     <mask id="edge-opacity" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="128">
       <rect width="512" height="128" fill="url(#edge-fade)"/>
     </mask>
-    <filter id="letter-shadow" filterUnits="userSpaceOnUse" x="-20" y="-20"
-            width="552" height="168" color-interpolation-filters="sRGB">
-      <feGaussianBlur in="SourceAlpha" stdDeviation="2.75"/>
-      <feOffset dy="6.25"/>
-      <feComponentTransfer result="soft"><feFuncA type="linear" slope=".56"/></feComponentTransfer>
-      <feGaussianBlur in="SourceAlpha" stdDeviation="1.05"/>
-      <feOffset dy="1.8"/>
-      <feComponentTransfer result="contact"><feFuncA type="linear" slope=".44"/></feComponentTransfer>
-      <feMerge><feMergeNode in="soft"/><feMergeNode in="contact"/><feMergeNode in="SourceGraphic"/></feMerge>
+    <!-- The original bitmap's black glow (its alpha round the letters, fitted to it): a close glow and a wide one
+     round every letter, over a soft dark plate behind ODST and the right of the wordmark -->
+    <filter id="letter-glow" filterUnits="userSpaceOnUse" x="-80" y="-80"
+            width="672" height="288" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="2.62"/>
+      <feOffset dy="0.39"/>
+      <feComponentTransfer result="close"><feFuncA type="linear" slope="1.25"/></feComponentTransfer>
+      <feGaussianBlur in="SourceAlpha" stdDeviation="13.05"/>
+      <feOffset dy="0.61"/>
+      <feComponentTransfer result="wide"><feFuncA type="linear" slope="1.58"/></feComponentTransfer>
+      <feMerge><feMergeNode in="wide"/><feMergeNode in="close"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="plate-blur" filterUnits="userSpaceOnUse" x="-80" y="-80" width="672" height="288">
+      <feGaussianBlur stdDeviation="12.54"/>
     </filter>
   </defs>
-  <g mask="url(#edge-opacity)" filter="url(#letter-shadow)">
+  <rect x="208.21" y="50.60" width="289.61" height="61.22" fill="#000" opacity="0.78" filter="url(#plate-blur)"/>
+  <g mask="url(#edge-opacity)" filter="url(#letter-glow)">
     <g id="halo-3" fill="url(#metal)">
       <path id="H" d="M 9.01 5.47 H 31.25 V 27.71 H 72.44 V 11.67 C 78.62 11.67 85.89 13.22 88.2 17.68 V 49.99 H
           93.27 V 52.51 H 88.2 V 54.99 H 78.04 V 52.51 H 72.44 V 33 H 36.36 V 45.83 C 36.36 50.26 41.03

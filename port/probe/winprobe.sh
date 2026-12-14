@@ -121,11 +121,11 @@ if [ -f "$src/extra/halo-3-odst.svg" ]; then
 fi
 if [ -f "$src/extra/bungie-logo.svg" ]; then
   bungie_png=$here/bungie_hd_logo.png
-  if [ ! -f "$bungie_png" ] || [ "$src/extra/bungie-logo.svg" -nt "$bungie_png" ]; then
+  if [ ! -f "$bungie_png" ] || [ "$src/extra/bungie-logo.svg" -nt "$bungie_png" ] || [ "$0" -nt "$bungie_png" ]; then
     echo "winprobe: rasterize bungie-logo.svg -> bungie_hd_logo.png (992x384)"
     bungie_svg=$here/bungie_hd_logo_framed.svg
-    sed -e 's/width="1000" height="291\.3"/width="992" height="384" style="color:#ffffff"/' \
-        -e 's/viewBox="0 0 1000 291\.3"/viewBox="0 -47.8984 1000 387.0968"/' \
+    sed -e 's/width="1000" height="291\.3"/width="992" height="384" style="color:#ffffff" preserveAspectRatio="none"/' \
+        -e 's/viewBox="0 0 1000 291\.3"/viewBox="-0.4923 -7.5488 971.8799 377.5848"/' \
         "$src/extra/bungie-logo.svg" > "$bungie_svg"
     if command -v rsvg-convert >/dev/null 2>&1; then
       rsvg-convert -w 992 -h 384 "$bungie_svg" -o "$bungie_png"

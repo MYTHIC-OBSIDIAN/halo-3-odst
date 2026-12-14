@@ -20,8 +20,8 @@ render_svg() {
 render_svg "$extra/halo-3-odst.svg" "$out/odst_hd_logo.png" 2048 512
 
 bungie_svg=$out/bungie_hd_logo_framed.svg
-sed -e 's/width="1000" height="291\.3"/width="992" height="384" style="color:#ffffff"/' \
-    -e 's/viewBox="0 0 1000 291\.3"/viewBox="0 -47.8984 1000 387.0968"/' \
+sed -e 's/width="1000" height="291\.3"/width="992" height="384" style="color:#ffffff" preserveAspectRatio="none"/' \
+    -e 's/viewBox="0 0 1000 291\.3"/viewBox="-0.4923 -7.5488 971.8799 377.5848"/' \
     "$extra/bungie-logo.svg" > "$bungie_svg"
 render_svg "$bungie_svg" "$out/bungie_hd_logo.png" 992 384
 
