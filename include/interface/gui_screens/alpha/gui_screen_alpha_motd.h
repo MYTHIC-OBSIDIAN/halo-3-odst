@@ -22,6 +22,22 @@ private:
 
 typedef char gui_screen_alpha_motd_size[(sizeof(void *) != 4 || ((sizeof(c_gui_screen_alpha_motd) == 0x2a90))) ? 1 : -1];
 
+#if !defined(_XBOX) || defined(__clang__)
+// PC: ODST's motd_popup screen (ui\\halox\\motd_popup) as the Vidmaster pop-up shows it: its title, header and message,
+// its picture in flavor_image and its button's text (port_vidmaster_popup_content, xlive_offline.cpp); A closes it.
+class c_gui_screen_vidmaster_popup : public c_gui_screen_widget
+{
+public:
+    __forceinline c_gui_screen_vidmaster_popup(long name) : c_gui_screen_widget(name) {}
+    virtual ~c_gui_screen_vidmaster_popup() {}
+    virtual void post_initialize();
+    virtual bool handle_controller_input_message(const c_controller_input_message *message);
+    virtual c_gui_bitmap_widget *create_bitmap_widget(const s_runtime_bitmap_widget_definition *definition);
+};
+// The motd_popup screen's name in the loaded cache's numbering (0 before a cache is loaded).
+long gui_screen_vidmaster_popup_name();
+#endif
+
 class c_gui_screen_alpha_locked_down : public c_gui_screen_widget
 {
 public:

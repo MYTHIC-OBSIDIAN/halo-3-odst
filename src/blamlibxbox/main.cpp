@@ -2213,6 +2213,12 @@ extern "C" void main_update_scenario_bits(void)
 }
 
 
+#if !defined(_XBOX) || defined(__clang__)
+#include "interface/gui_screens/alpha/gui_screen_alpha_motd.h"
+extern "C" long port_vidmaster_popup_take(void);
+extern "C" int port_vidmaster_popup_content(const char **title, const char **header, const char **message,
+                                            const char **button, const void **image, unsigned int *image_size);
+#endif
 // @address 0x211ab8 main_update_profile_messages
 extern "C" void main_update_profile_messages(void *signin_cache)
 {
@@ -2247,6 +2253,27 @@ extern "C" void main_update_profile_messages(void *signin_cache)
     if (show_second) {
         ((void (*)(void *))main_update_profile_rank_grade)(g_controller_signin_cache);
     }
+#if !defined(_XBOX) || defined(__clang__)
+    // PC: ODST's Vidmaster pop-up (ODST 0x825b1bf0), back in the menus once a profile has newly unlocked one of its
+    // Vidmaster Challenges (port_vidmaster_popup_take, xlive_offline.cpp), as the console's showed
+    if (show_first) {
+        const long popup = gui_screen_vidmaster_popup_name();
+        const char *title, *header, *message, *button;
+        const void *image;
+        unsigned int image_size;
+        if (popup != 0 && !g_window_manager.get_screen_by_name(_console_window, popup) &&
+            !c_window_manager::is_screen_queued_to_be_loaded(popup, _console_window) &&
+            port_vidmaster_popup_content(&title, &header, &message, &button, &image, &image_size)) {
+            const long user = port_vidmaster_popup_take();
+            if (user >= 0) {
+                void *memory = user_interface_malloc_tracked(sizeof(c_load_screen_message), 0, 0);
+                if (memory)
+                    ::user_interface_messaging_post(new (memory) c_load_screen_message(popup, (e_controller_index)user,
+                                                                                       _console_window, _string_id_top_most));
+            }
+        }
+    }
+#endif
 }
 
 extern "C" {

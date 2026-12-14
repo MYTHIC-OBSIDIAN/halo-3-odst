@@ -593,7 +593,7 @@ EOF
       # Optional local Road to Recon bundle (not in the repository): build-pc/road_to_recon/achievements.ini and
       # <key>.png, the seven Vidmaster achievements names, descriptions and pictures (port_road_to_recon), staged as
       # bin/road_to_recon so the Guide page shows all seven before the other game has run
-      for item in /src/build-pc/road_to_recon/*.png /src/build-pc/road_to_recon/achievements.ini; do
+      for item in /src/build-pc/road_to_recon/*.png /src/build-pc/road_to_recon/*.jpg /src/build-pc/road_to_recon/*.txt /src/build-pc/road_to_recon/achievements.ini; do
         if [ -f "$item" ]; then
           install -D -m 0644 "$item" "$WIN_STAGE/bin/road_to_recon/$(basename "$item")"
         fi

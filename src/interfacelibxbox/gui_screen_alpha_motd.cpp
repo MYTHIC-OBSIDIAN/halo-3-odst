@@ -411,6 +411,92 @@ void c_gui_screen_alpha_motd::post_initialize()
 #endif
 }
 
+#if !defined(_XBOX) || defined(__clang__)
+extern "C" int port_vidmaster_popup_content(const char **title, const char **header, const char **message,
+                                            const char **button, const void **image, unsigned int *image_size);
+extern "C" unsigned int PORT_MS_ABI port_string_id_from_name(const char *name); // port/data/string_id_map.cpp
+
+long gui_screen_vidmaster_popup_name()
+{
+    return (long)port_string_id_from_name("motd_popup");
+}
+
+// UTF-8 `source` as UTF-16 (the BMP; the pop-up's text has curly quotes)
+static void vidmaster_popup_utf8_to_wchar(const char *source, wchar_t *destination, long capacity)
+{
+    long n = 0;
+    const unsigned char *s = (const unsigned char *)source;
+    while (*s && n + 1 < capacity) {
+        unsigned long c = *s++;
+        if (c >= 0xe0 && s[0] && s[1]) {
+            c = ((c & 0x0f) << 12) | ((s[0] & 0x3f) << 6) | (s[1] & 0x3f);
+            s += 2;
+        } else if (c >= 0xc0 && s[0]) {
+            c = ((c & 0x1f) << 6) | (s[0] & 0x3f);
+            s += 1;
+        }
+        destination[n++] = (wchar_t)c;
+    }
+    destination[n] = 0;
+}
+
+c_gui_bitmap_widget *c_gui_screen_vidmaster_popup::create_bitmap_widget(const s_runtime_bitmap_widget_definition *definition)
+{
+    if (definition && definition->name == (long)port_string_id_from_name("flavor_image")) {
+        void *memory = user_interface_malloc_tracked(sizeof(c_gui_custom_bitmap_widget), 0, 0);
+        return memory ? new (memory) c_gui_custom_bitmap_widget() : 0;
+    }
+    return c_gui_screen_widget::create_bitmap_widget(definition);
+}
+
+void c_gui_screen_vidmaster_popup::post_initialize()
+{
+    c_gui_screen_widget::post_initialize();
+    const char *title = "", *header = "", *message = "", *button = "";
+    const void *image = 0;
+    unsigned int image_size = 0;
+    port_vidmaster_popup_content(&title, &header, &message, &button, &image, &image_size);
+    const struct { const char *widget, *text; bool glyph; } texts[] = {
+        { "title", title, false }, { "header", header, false }, { "message", message, false },
+        { "button_key_default", button, true },
+    };
+    for (const auto &entry : texts) {
+        c_gui_text_widget *widget = get_child_text_widget((long)port_string_id_from_name(entry.widget));
+        if (!widget)
+            continue;
+        wchar_t text[2048];
+        long offset = 0;
+        if (entry.glyph) { // the button's A, as the console's prompts show it
+            text[0] = 0xE100;
+            text[1] = L' ';
+            offset = 2;
+        }
+        vidmaster_popup_utf8_to_wchar(entry.text, text + offset, 2048 - offset);
+        widget->set_text(text);
+    }
+    // the wait prompt is for a download still coming: the build's pop-up has its picture already
+    if (c_gui_widget *wait = get_child_widget(_gui_text_widget, (long)port_string_id_from_name("button_key_wait")))
+        wait->set_visible(false);
+    if (c_gui_widget *flavor = get_child_widget(_gui_bitmap_widget, (long)port_string_id_from_name("flavor_image"))) {
+        if (image && image_size > 0)
+            gui_custom_bitmap_widget_load_bitmap_from_buffer((c_gui_custom_bitmap_widget *)flavor, false,
+                                                              (const char *)image, (long)image_size, 0);
+        flavor->set_visible(true);
+    }
+    if (c_gui_widget *spinner = get_child_widget(_gui_group_widget, (long)port_string_id_from_name("in_progress")))
+        spinner->set_visible(false);
+}
+
+bool c_gui_screen_vidmaster_popup::handle_controller_input_message(const c_controller_input_message *message)
+{
+    if (message->get_event_type() == _event_type_button_press && message->get_component() == 0) { // A
+        transition_out_with_transition_type(0, _screen_transition_normal);
+        return true;
+    }
+    return c_gui_screen_widget::handle_controller_input_message(message);
+}
+#endif
+
 // @address 0x4d6a38 ?handle_controller_input_message@c_gui_screen_alpha_motd@@UAA_NPBVc_controller_input_message@@@Z
 bool c_gui_screen_alpha_motd::handle_controller_input_message(const c_controller_input_message *message)
 {

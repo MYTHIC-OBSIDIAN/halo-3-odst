@@ -2201,6 +2201,77 @@ static int recon_image_get(unsigned int image_id, const void **out_data, unsigne
     return 1;
 }
 
+// ---- ODST's Vidmaster pop-up (port_vidmaster_popup_*) ----
+//
+// Retail ODST flags a profile that newly unlocks one of its Vidmaster Challenges (Deja Vu, Endure, Classic:
+// controller +0xc48, ODST 0x823fe270), and back in the menus downloads Bungie.net's Vidmaster pop-up
+// (black_vidmaster_popup.bin and black_vidmaster_popup_image.jpg, ODST 0x825b1bf0) and shows it in the motd_popup
+// screen: on PC the pop-up's text and picture are the build's own (bin/road_to_recon/vidmaster_popup.txt and .jpg,
+// recon_bundled), a pop-up being shown only when they are there, as retail showed none without its download.
+static volatile LONG g_vidmaster_popup_pending; // a bit per user
+
+// Under the lock or not: whether achievement `id` is one of this game's Vidmaster achievements (Road to Recon's).
+static bool recon_is_own_vidmaster(DWORD id)
+{
+    s_recon_own own[GUIDE_RECON_COUNT];
+    recon_own(own);
+    for (int slot = 0; slot < GUIDE_RECON_COUNT; slot++)
+        if (own[slot].found && own[slot].id == id && k_recon_slots[slot].game == PORT_RECON_GAME)
+            return true;
+    return false;
+}
+
+// Not an XDK call: a user with a Vidmaster pop-up to show (the bit taken), or -1.
+extern "C" long port_vidmaster_popup_take(void)
+{
+    for (long user_index = 0; user_index < XUSER_MAX_COUNT; user_index++) {
+        const LONG bit = 1L << user_index;
+        if ((g_vidmaster_popup_pending & bit) != 0) {
+            InterlockedAnd(&g_vidmaster_popup_pending, ~bit);
+            return user_index;
+        }
+    }
+    return -1;
+}
+
+// Not an XDK call: the Vidmaster pop-up's text (UTF-8) and picture (JPEG), read once from the build's files; FALSE
+// when there are none. The pointers stay valid for the run.
+extern "C" int port_vidmaster_popup_content(const char **title, const char **header, const char **message,
+                                            const char **button, const void **image, unsigned int *image_size)
+{
+    static bool read, have;
+    static char text[k_recon_file_capacity], t[GUIDE_LABEL], h[GUIDE_LABEL], m[2048], b[GUIDE_LABEL];
+    static BYTE *picture;
+    static unsigned int picture_size;
+    if (!read) {
+        read = true;
+        char path[PORT_STORAGE_PATH];
+        unsigned int size = 0;
+        if (recon_bundled("vidmaster_popup.txt", path) && port_host_read_file(path, text, sizeof(text) - 1, &size) == 0) {
+            text[size] = 0;
+            have = recon_get(text, "message", m, sizeof(m)) && m[0] != 0;
+            recon_get(text, "title", t, sizeof(t));
+            recon_get(text, "header", h, sizeof(h));
+            recon_get(text, "button", b, sizeof(b));
+        }
+        picture = (BYTE *)malloc(1u << 20);
+        if (picture && recon_bundled("vidmaster_popup.jpg", path) &&
+            port_host_read_file(path, picture, 1u << 20, &picture_size) == 0 && picture_size > 8) {
+        } else {
+            free(picture);
+            picture = 0;
+            picture_size = 0;
+        }
+    }
+    *title = t;
+    *header = h;
+    *message = m;
+    *button = b;
+    *image = picture;
+    *image_size = picture_size;
+    return have;
+}
+
 PORT_MS_ABI int port_spa_image_get(unsigned int image_id, const void **out_data, unsigned int *out_size)
 {
     if (out_data == 0 || out_size == 0)
@@ -2265,6 +2336,8 @@ DWORD XUserWriteAchievements(DWORD dwNumAchievements, const XUSER_ACHIEVEMENT *p
         record->achieved = now;
         earned_by |= 1u << user_index;
         toast_ids[toast_count++] = id; // one record each: at most XUSER_MAX_COUNT * k_achievement_record_capacity
+        if (recon_is_own_vidmaster(id))
+            g_vidmaster_popup_pending |= 1u << user_index; // ODST's Vidmaster pop-up at the next menu (main.cpp)
         if (trace_on()) {
             s_trace_line line;
             line.add("achievements: user ").number(user_index).add(" earned ").hex(id);

@@ -1863,6 +1863,10 @@ c_gui_screen_widget *c_window_manager::allocate_named_screen(long screen_name)
             screen = UI_MALLOC_NEW c_gui_screen_alpha_legal(screen_name);
         else if (screen_name == _string_id_alpha_motd)
             screen = UI_MALLOC_NEW c_gui_screen_alpha_motd(screen_name);
+#if !defined(_XBOX) || defined(__clang__)
+        else if (screen_name != 0 && screen_name == gui_screen_vidmaster_popup_name())
+            screen = UI_MALLOC_NEW c_gui_screen_vidmaster_popup(screen_name); // ODST's Vidmaster pop-up (main.cpp)
+#endif
         else if (screen_name == _start_menu_string_alpha_locked_down)
             screen = UI_MALLOC_NEW c_gui_screen_alpha_locked_down(screen_name);
         else if (screen_name == _string_id_forge_legal)
