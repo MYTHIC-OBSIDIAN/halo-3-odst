@@ -41,6 +41,8 @@
 #include "interface/user_interface_memory.h"
 #include "text/unicode.h"
 #include "interface/interface_constants.h"
+#include "rasterizer/rasterizer_main.h"
+#include "rasterizer/rasterizer_video_mode_types.h"
 #include "interface/user_interface_text.h"
 #include "interface/user_interface_text_parser.h"
 #include "interface/c_gui_bitmap_widget.h"
@@ -1771,6 +1773,16 @@ void scale_and_position_rectangle_for_display_resolution(e_gui_widget_type widge
     float y_offset = 0.0f;
 
     c_gui_widget_scale_real_rectangle2d_for_xenon_scaler(&scaled_rectangle);
+
+#if !defined(_XBOX) || defined(__clang__)
+    // PC (custom resolutions): an anchored widget keeps an edge where it was authored while the
+    // rest scales, for the 360's 4:3 SD scaler. On HD displays the 360 never scales the menus, so anchoring moved
+    // nothing; the port scales HD menus uniformly to the window, where it moved anchored widgets by the scale's
+    // difference times their edge's distance from the screen's centre (ODST's party size LB, 43 pixels away from its
+    // bar at 1920 wide). HD menus keep their authored layout, scaled as a whole.
+    if (rasterizer_main_get_video_mode()->fIsWideScreen != 0)
+        anchoring = (e_widget_anchoring)0;
+#endif
 
     switch (anchoring)
     {
