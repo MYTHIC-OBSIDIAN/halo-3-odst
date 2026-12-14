@@ -451,11 +451,13 @@ c_gui_bitmap_widget *c_gui_screen_vidmaster_popup::create_bitmap_widget(const s_
 }
 
 extern "C" void port_vidmaster_popup_opened(void);
+extern "C" void port_vidmaster_popup_note(const char *what, long value);
 
-void c_gui_screen_vidmaster_popup::post_initialize()
+// The pop-up's text, picture and prompt, and its spinner hidden (retail filled a plain screen from its load message;
+// the screen's own update may put its widgets back as authored, so this is done each frame). With `log`, which of its
+// widgets were found goes to vidmaster_popup.log.
+void c_gui_screen_vidmaster_popup::apply_content(bool log)
 {
-    c_gui_screen_widget::post_initialize();
-    port_vidmaster_popup_opened(); // recorded as shown only once its screen is up
     const char *title = "", *header = "", *message = "", *button = "";
     const void *image = 0;
     unsigned int image_size = 0;
@@ -464,10 +466,13 @@ void c_gui_screen_vidmaster_popup::post_initialize()
         { "title", title, false }, { "header", header, false }, { "message", message, false },
         { "button_key_default", button, true },
     };
-    for (const auto &entry : texts) {
+    long found = 0;
+    for (long index = 0; index < 4; index++) {
+        const auto &entry = texts[index];
         c_gui_text_widget *widget = get_child_text_widget((long)port_string_id_from_name(entry.widget));
         if (!widget)
             continue;
+        found |= 1 << index;
         wchar_t text[2048];
         long offset = 0;
         if (entry.glyph) { // the button's A, as the console's prompts show it
@@ -477,18 +482,45 @@ void c_gui_screen_vidmaster_popup::post_initialize()
         }
         vidmaster_popup_utf8_to_wchar(entry.text, text + offset, 2048 - offset);
         widget->set_text(text);
+        widget->set_visible(true);
     }
     // the wait prompt is for a download still coming: the build's pop-up has its picture already
-    if (c_gui_widget *wait = get_child_widget(_gui_text_widget, (long)port_string_id_from_name("button_key_wait")))
+    if (c_gui_widget *wait = get_child_widget(_gui_text_widget, (long)port_string_id_from_name("button_key_wait"))) {
         wait->set_visible(false);
+        found |= 1 << 4;
+    }
     if (c_gui_widget *flavor = get_child_widget(_gui_bitmap_widget, (long)port_string_id_from_name("flavor_image"))) {
-        if (image && image_size > 0)
+        if (!m_image_loaded && image && image_size > 0) {
             gui_custom_bitmap_widget_load_bitmap_from_buffer((c_gui_custom_bitmap_widget *)flavor, false,
                                                               (const char *)image, (long)image_size, 0);
+            m_image_loaded = true;
+        }
         flavor->set_visible(true);
+        found |= 1 << 5;
     }
-    if (c_gui_widget *spinner = get_child_widget(_gui_group_widget, (long)port_string_id_from_name("in_progress")))
+    c_gui_widget *spinner = get_child_widget(_gui_group_widget, (long)port_string_id_from_name("in_progress"));
+    if (!spinner)
+        spinner = get_child_widget(_gui_group_widget, _string_id_in_progress);
+    if (spinner) {
         spinner->set_visible(false);
+        found |= 1 << 6;
+    }
+    if (log) // bits: title, header, message, button, wait prompt, picture, spinner
+        port_vidmaster_popup_note("pop-up widgets found (bits: title header message button wait picture spinner)", found);
+}
+
+void c_gui_screen_vidmaster_popup::post_initialize()
+{
+    c_gui_screen_widget::post_initialize();
+    port_vidmaster_popup_opened(); // recorded as shown only once its screen is up
+    apply_content(true);
+}
+
+void c_gui_screen_vidmaster_popup::update(unsigned long milliseconds)
+{
+    c_gui_screen_widget::update(milliseconds);
+    apply_content(m_frames == 30);
+    m_frames++;
 }
 
 bool c_gui_screen_vidmaster_popup::handle_controller_input_message(const c_controller_input_message *message)
