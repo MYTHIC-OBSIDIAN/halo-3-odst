@@ -197,13 +197,27 @@ void render_view_compute_window_bounds(long screen, long arrangement, rectangle2
     bounds->x1 = (short)(view->x1 * width);
     bounds->y0 = (short)(view->y0 * height);
     bounds->y1 = (short)(view->y1 * height);
+    // PC: a full-width view in place of the 360's widescreen one (splitscreen_view_config) is a third wider than the
+    // view the HUD's split-screen layout was made for, and the HUD fills the view's title-safe bounds, so it came out
+    // stretched. The world still fills the full-width view; the title-safe bounds (what the HUD and the view's
+    // interface fill) keep the 360 view's horizontal span, so the HUD has the 360's proportions.
+    rectangle2d hud_span = *bounds;
+    if (arrangement > 1 && widescreen)
+    {
+        const view_config *retail = &k_interface_splitscreen_view_configs[1][arrangement - 1][screen];
+        if (retail != view)
+        {
+            hud_span.x0 = (short)(retail->x0 * width);
+            hud_span.x1 = (short)(retail->x1 * width);
+        }
+    }
     if (arrangement > 1 && port_config_splitscreen_symmetric_hud())
     {
         // Round 2.5% of the viewport width and 3.5% of its height once for each pair of edges.
-        const int dx = ((bounds->x1 - bounds->x0) + 20) / 40;
+        const int dx = ((hud_span.x1 - hud_span.x0) + 20) / 40;
         const int dy = (7 * (bounds->y1 - bounds->y0) + 100) / 200;
-        clipped->x0 = bounds->x0 + dx;
-        clipped->x1 = bounds->x1 - dx;
+        clipped->x0 = hud_span.x0 + dx;
+        clipped->x1 = hud_span.x1 - dx;
         clipped->y0 = bounds->y0 + dy;
         clipped->y1 = bounds->y1 - dy;
         return;
@@ -211,6 +225,10 @@ void render_view_compute_window_bounds(long screen, long arrangement, rectangle2
     rectangle2d safe_bounds;
     rasterizer_get_view_title_safe_pixel_bounds(&safe_bounds, widescreen && view->extra == 1);
     render_cameras_calculate_safe_bounds(bounds, &safe_bounds, clipped);
+    if (clipped->x0 < hud_span.x0)
+        clipped->x0 = hud_span.x0;
+    if (clipped->x1 > hud_span.x1)
+        clipped->x1 = hud_span.x1;
 }
 
 // @address 0x8977a0 g_chud_draw_globals
