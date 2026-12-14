@@ -1340,15 +1340,22 @@ static void draw_road_to_recon(s_frame *frame, const guide_view_pane *pane, long
     const long button = pane->item_count - 1;
     if (button >= 0 && pane->items[button].id == GUIDE_ITEM_RECON) {
         const bool lit = pane->items[button].enabled != 0, selected = focused && pane->selected == button;
-        const float bx0 = x0 + 16.0f, bx1 = bx0 + 178.0f, by0 = top + 62.0f, by1 = by0 + 28.0f;
+        // sized to its label in conduit-16, as Bungie.net's small button (the body font did not fit)
+        const char *caption = pane->items[button].text;
+        wchar_t caption_wide[GUIDE_LABEL * 2];
+        to_wide(caption, caption_wide, GUIDE_LABEL * 2, false);
+        float label_width = text_width(frame, caption_wide, k_font_small);
+        if (label_width < 120.0f)
+            label_width = 120.0f;
+        const float bx0 = x0 + 16.0f, bx1 = bx0 + label_width + 34.0f, by0 = top + 62.0f, by1 = by0 + 28.0f;
         if (selected)
             outline(frame, bx0 - 3.0f, by0 - 3.0f, bx1 + 3.0f, by1 + 3.0f, mix(scaled(k_amber, 0.55f), k_amber, pulse));
         fill_vertical(frame, bx0, by0, bx1, by1, lit ? 0xff245a8c : 0xff3a3a3a, lit ? 0xff123455 : 0xff222222);
         fill(frame, bx0, by0, bx1, by0 + 1.0f / frame->scale, lit ? 0xff4f86bb : 0xff555555);
         outline(frame, bx0, by0, bx1, by1, lit ? 0xff16395c : 0xff1a1a1a);
         const unsigned long label = lit ? 0xffffffff : 0xff8a8a8a;
-        text_line(frame, pane->items[button].text, k_font_body, bx0 + 10.0f, by0 + 2.0f, bx1 - 22.0f, 24.0f, label,
-                  _text_justification_left, false); // "unlock my recon", "recon unlocked" once it is
+        text_line(frame, caption, k_font_small, bx0 + 10.0f, by0 + (28.0f - k_line_small) * 0.5f, bx1 - 20.0f, k_line_small,
+                  label, _text_justification_left, false); // "unlock my recon", "recon unlocked" once it is
         side_arrow(frame, bx1 - 12.0f, (by0 + by1) * 0.5f, 4.0f, false, lit ? 0xffd8e8ff : 0xff7a7a7a);
         add_hit(frame, bx0, by0, bx1, by1, GUIDE_TARGET_ITEM, index, button);
     }
