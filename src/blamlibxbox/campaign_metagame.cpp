@@ -422,8 +422,9 @@ static void campaign_metagame_grant_completion_achievements(const game_options &
         if (deja_vu)
             odst_grant_player_achievement(player_index, 41);
         const auto *slot = campaign_metagame_try_and_get_owner_slot(globals, player_index, 1);
-        if (slot && legendary && player_count == 1 && !(slot->completion_flags & weapon_flags) &&
-            controller->is_signed_in_to_live())
+        // Vidmaster Challenge: Classic. Retail also required the player to be signed in to Xbox LIVE
+        // (controller->is_signed_in_to_live()); on PC, offline profiles count too, as Halo 3's Annual counts any co-op.
+        if (slot && legendary && player_count == 1 && !(slot->completion_flags & weapon_flags))
             odst_grant_player_achievement(player_index, 43);
     }
 }
