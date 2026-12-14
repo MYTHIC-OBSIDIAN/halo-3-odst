@@ -1432,6 +1432,11 @@ bool c_window_manager::named_screen_defined_in_code(long name)
         name == pregame_lobby_odst_string_id(_pregame_lobby_campaign_odst_string_campaign_select_skulls) ||
         name == pregame_lobby_odst_string_id(_pregame_lobby_survival_odst_string_survival_select_skulls))
         result = true;
+#if !defined(_XBOX) || defined(__clang__)
+    // PC: ODST's Vidmaster pop-up (motd_popup's screen, "message"), filled by its class (gui_screen_alpha_motd.cpp)
+    if (name != 0 && name == gui_screen_vidmaster_popup_name())
+        result = true;
+#endif
     return result;
 }
 
