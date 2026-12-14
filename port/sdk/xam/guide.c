@@ -1065,7 +1065,7 @@ static int build_level_items(int pane_index, const guide_level *level, guide_ite
             copy(item->text, GUIDE_LABEL, g_guide.recon_claimed ? "recon unlocked" : "unlock my recon");
             item->checked = g_guide.recon_claimed;
             item->enabled = g_guide.recon_claimed || recon_unlocked() == GUIDE_RECON_COUNT;
-            item->why = "Complete all 7 Vidmaster achievements across Halo 3 and Halo 3: ODST to unlock Recon armour.";
+            item->why = "Complete all 7 Vidmaster achievements across Halo 3 and Halo 3: ODST to unlock Recon armor.";
             copy(item->about, sizeof(item->about), g_guide.recon_claimed
                 ? "Recon is unlocked: its helmet, chest and shoulders are in Halo 3's armour choices."
                 : "Unlocks the Recon helmet, chest and shoulders in Halo 3.");
