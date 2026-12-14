@@ -1318,8 +1318,13 @@ extern "C" void campaign_metagame_update_final_scores(bool apply_time_bonus)
         }
         (g_campaing_metagame_globals)->final_score = total;
         (g_campaing_metagame_globals)->flags |= 4;
+#if !defined(HALO3_64BIT)
         if (apply_time_bonus)
             campaign_metagame_grant_score_achievements();
+#endif
+        // PC: not in ODST. That is Halo 3's (its levels' score achievements, Halo 3's 13..21); retail ODST has no
+        // score achievements and no such call, and here its indices are ODST's Good Samaritan .. Trading Down, which a
+        // level's score above its time curve's threshold would have granted.
     }
 }
 
