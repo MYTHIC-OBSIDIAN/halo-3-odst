@@ -191,6 +191,7 @@ static struct {
     // Road to Recon (port_road_to_recon), read each time its page opens
     guide_recon_achievement recon[GUIDE_RECON_COUNT];
     int recon_user;                     // whose those are; -1 none
+    int recon_claimed;                  // ... and Recon unlocked with its button (port_road_to_recon_claim)
     unsigned long recon_serial;         // ... as signed in then
     // Live's friends list, read once per opening of the guide (the friends page)
     port_live_friend friends[GUIDE_ITEMS];
@@ -236,6 +237,7 @@ typedef struct {
     unsigned int connect_live_generation;
     int load_achievements;  // >= 0: load that user's achievements
     int load_recon;         // >= 0: read that user's Road to Recon
+    int claim_recon;        // >= 0: that pane's "unlock my recon" (Recon unlocked), then its page read again
     int code_pane;          // >= 0: make the lobby code for that pane (and copy it)
     int copy_pane;          // >= 0: copy that pane's lobby code to the clipboard
     int paste_pane;         // >= 0: the clipboard into that pane's field
@@ -260,6 +262,7 @@ static void effects_init(guide_effects *fx)
     fx->connect_live_pane = -1;
     fx->load_achievements = -1;
     fx->load_recon = -1;
+    fx->claim_recon = -1;
     fx->code_pane = fx->copy_pane = fx->paste_pane = fx->invite_pane = fx->accept_pane = -1;
 }
 
@@ -1059,10 +1062,13 @@ static int build_level_items(int pane_index, const guide_level *level, guide_ite
             }
             guide_item *item = &items[count++];
             item->id = GUIDE_ITEM_RECON;
-            copy(item->text, GUIDE_LABEL, "unlock my recon");
-            item->enabled = recon_unlocked() == GUIDE_RECON_COUNT;
+            copy(item->text, GUIDE_LABEL, g_guide.recon_claimed ? "recon unlocked" : "unlock my recon");
+            item->checked = g_guide.recon_claimed;
+            item->enabled = g_guide.recon_claimed || recon_unlocked() == GUIDE_RECON_COUNT;
             item->why = "Unlock all seven Vidmaster achievements, in Halo 3 and Halo 3: ODST, first.";
-            copy(item->about, sizeof(item->about), "All seven unlocked: the Recon helmet, chest and shoulders are yours in Halo 3.");
+            copy(item->about, sizeof(item->about), g_guide.recon_claimed
+                ? "Recon is unlocked: its helmet, chest and shoulders are in Halo 3's armour choices."
+                : "Unlocks the Recon helmet, chest and shoulders in Halo 3.");
         } else if (level->arg == GUIDE_BLADE_FRIENDS || level->arg == GUIDE_BLADE_INVITE) {
             friend_items(level->arg, items, &count);
         } else if (level->arg == GUIDE_BLADE_MESSAGES) {
@@ -1477,7 +1483,7 @@ static void pane_view(int pane_index, guide_view_pane *view)
             append(view->hint, sizeof(view->hint), " (");
             append(view->hint, sizeof(view->hint), achievement->game);
             append(view->hint, sizeof(view->hint), achievement->earned ? "): Unlocked. " : "): Locked. ");
-            if (achievement->known || achievement->earned)
+            if (achievement->description[0] != 0)
                 append(view->hint, sizeof(view->hint), achievement->description);
             else {
                 append(view->hint, sizeof(view->hint), "Play ");
@@ -1868,8 +1874,13 @@ static void choose(int pane_index, guide_effects *fx)
     case GUIDE_ITEM_BLADE:
         push_page(pane_index, GUIDE_PAGE_BLADE, (int)item->arg, fx);
         break;
-    case GUIDE_ITEM_RECON: // all seven unlocked (Halo 3 unlocks the armour itself: c_player_profile.cpp)
-        copy(pane->notice, sizeof(pane->notice), "Recon unlocked: its helmet, chest and shoulders are in Halo 3's armour choices.");
+    case GUIDE_ITEM_RECON: // all seven unlocked: Recon unlocked in the profile's file (Halo 3: c_player_profile.cpp)
+        if (g_guide.recon_claimed) {
+            copy(pane->notice, sizeof(pane->notice), "Recon is already unlocked.");
+        } else {
+            fx->claim_recon = pane_index;
+            fx->session = g_guide.session;
+        }
         changed(fx);
         break;
     case GUIDE_ITEM_SIGN_OUT: {
@@ -2723,6 +2734,31 @@ static void run_effects_now(guide_effects *fx)
                 port_live_finish_signin((unsigned int)user);
             continue;
         }
+        if (fx->claim_recon >= 0) {
+            // "unlock my recon": the profile's file written, outside the lock; the page then read again
+            const int pane_index = fx->claim_recon;
+            fx->claim_recon = -1;
+            const int result = port_road_to_recon_claim((unsigned int)pane_index, 1);
+            guide_lock();
+            if (g_guide.open && g_guide.session == fx->session) {
+                guide_pane *pane = &g_guide.panes[pane_index];
+                if (result == 1) {
+                    g_guide.recon_claimed = 1;
+                    copy(pane->notice, sizeof(pane->notice),
+                         "Recon unlocked: its helmet, chest and shoulders are now in Halo 3's armour choices.");
+                    guide_sound_post(GUIDE_SOUND_RANK_UP);
+                } else {
+                    copy(pane->notice, sizeof(pane->notice), result < 0
+                        ? "Recon could not be unlocked: start Halo 3 once from its launcher, so its data folder is known."
+                        : "Recon could not be unlocked: all seven Vidmaster achievements are not unlocked yet.");
+                    guide_sound_post(GUIDE_SOUND_ERROR);
+                }
+                fx->load_recon = pane_index;
+                changed(fx);
+            }
+            guide_unlock();
+            continue;
+        }
         if (fx->load_recon >= 0) {
             // Road to Recon: files read (and this game's own written), outside the lock
             static guide_recon_achievement loaded[GUIDE_RECON_COUNT];
@@ -2733,10 +2769,12 @@ static void run_effects_now(guide_effects *fx)
                 port_cpu_relax();
             const unsigned long serial = port_profile_user_serial((unsigned long)user);
             const unsigned int count = port_road_to_recon((unsigned int)user, loaded);
+            const int claimed = port_road_to_recon_claim((unsigned int)user, 0) == 1;
             guide_lock();
             if (g_guide.open && g_guide.session == fx->session && count == GUIDE_RECON_COUNT) {
                 if (serial == port_profile_user_serial((unsigned long)user)) {
                     __builtin_memcpy(g_guide.recon, loaded, sizeof(loaded));
+                    g_guide.recon_claimed = claimed;
                     g_guide.recon_user = user;
                     g_guide.recon_serial = serial;
                     changed(fx);

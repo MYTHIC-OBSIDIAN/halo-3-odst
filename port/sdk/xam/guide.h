@@ -391,6 +391,10 @@ typedef char guide_recon_achievement_layout[sizeof(guide_recon_achievement) == 1
 // file first). Returns GUIDE_RECON_COUNT, or 0 for a user not signed in to a profile. Reads and writes files: not under
 // the guide's lock.
 PORT_MS_ABI unsigned int port_road_to_recon(unsigned int user_index, guide_recon_achievement *out);
+// "unlock my recon": with `claim`, Recon unlocked for user `user_index` once all seven are (written to its file, where
+// Halo 3 reads it). Returns 1 when Recon is unlocked, 0 when not, -1 when Halo 3's data folder is not known (ODST
+// before Halo 3's launcher has run). Files: not under the guide's lock.
+PORT_MS_ABI int port_road_to_recon_claim(unsigned int user_index, int claim);
 
 #ifdef __cplusplus
 }

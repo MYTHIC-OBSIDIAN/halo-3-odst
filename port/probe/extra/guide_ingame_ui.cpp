@@ -1347,8 +1347,8 @@ static void draw_road_to_recon(s_frame *frame, const guide_view_pane *pane, long
         fill(frame, bx0, by0, bx1, by0 + 1.0f / frame->scale, lit ? 0xff4f86bb : 0xff555555);
         outline(frame, bx0, by0, bx1, by1, lit ? 0xff16395c : 0xff1a1a1a);
         const unsigned long label = lit ? 0xffffffff : 0xff8a8a8a;
-        text_line(frame, "unlock my recon", k_font_body, bx0 + 10.0f, by0 + 2.0f, bx1 - 22.0f, 24.0f, label,
-                  _text_justification_left, false);
+        text_line(frame, pane->items[button].text, k_font_body, bx0 + 10.0f, by0 + 2.0f, bx1 - 22.0f, 24.0f, label,
+                  _text_justification_left, false); // "unlock my recon", "recon unlocked" once it is
         side_arrow(frame, bx1 - 12.0f, (by0 + by1) * 0.5f, 4.0f, false, lit ? 0xffd8e8ff : 0xff7a7a7a);
         add_hit(frame, bx0, by0, bx1, by1, GUIDE_TARGET_ITEM, index, button);
     }
