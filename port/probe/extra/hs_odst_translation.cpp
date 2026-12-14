@@ -1020,7 +1020,16 @@ void hs_odst_survival_evaluate(short function, long thread, bool initialize)
         case 1631: if ((short)args[0].short_value > 1) s.rounds_per_set = args[0].short_value; break;
         case 1632: if ((short)args[0].short_value > 1) s.waves_per_round = args[0].short_value; break;
         case 1634: survival_mode_event_new(args[0].long_value); break;
-        case 1635: ++s.sets_started; break;
+        case 1635: // ODST 0x823f75c8: a new set
+            ++s.sets_started;
+            // Vidmaster Challenge: Endure: the 4th set passed (the 5th begun) on Heroic or Legendary with four players
+            // in the game, to each local player. Retail also required each to be signed in to Xbox LIVE; on PC offline
+            // profiles count too, as for Classic.
+            if (s.sets_started == 5 && players_get_active_and_in_game_count(false) == 4 &&
+                game_globals->options.game_mode == 1 && game_globals->options.campaign_difficulty >= 2)
+                for (long player = data_next_index(player_data, NONE); player != NONE; player = data_next_index(player_data, player))
+                    odst_grant_player_achievement(player, 42);
+            break;
         case 1636: survival_mode_begin_round(); break;
         case 1637:
             if ((unsigned long)++s.waves_started < NUMBEROF(s.history)) {

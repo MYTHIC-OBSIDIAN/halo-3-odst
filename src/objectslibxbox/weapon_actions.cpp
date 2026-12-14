@@ -1690,6 +1690,9 @@ bool unit_action_throw_grenade_submit(long unit_index, const action_request *req
     return result;
 }
 
+#if defined(HALO3_64BIT)
+extern "C" void odst_grant_player_achievement(long player_index, long achievement); // src/blamlibxbox/game_results.cpp
+#endif
 // @address 0x381cb8 ?unit_action_weapon_trade_submit@@YA_NJPBUaction_request@@@Z
 bool unit_action_weapon_trade_submit(long unit_index, const action_request *request)
 {
@@ -1758,6 +1761,12 @@ bool unit_action_weapon_trade_submit(long unit_index, const action_request *requ
                         else
                             ai_handle_weapon_trade(unit->unit.actor, request->unit_index, weapon_index, NONE);
                     }
+#if defined(HALO3_64BIT)
+                    // ODST 0x822cb888: Trading Down, for a trade the other character took the player's weapon in (to
+                    // the local player's controller); missing from the port until now
+                    if (traded)
+                        odst_grant_player_achievement(request->unit_index, 21);
+#endif
                     if (action_executing(unit_index, _action_ai_impulse))
                     {
                         c_motor_task *task = motor_task_find_by_action(unit_index, _action_ai_impulse);
