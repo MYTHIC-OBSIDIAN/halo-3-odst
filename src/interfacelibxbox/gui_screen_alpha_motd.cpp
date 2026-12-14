@@ -418,7 +418,8 @@ extern "C" unsigned int PORT_MS_ABI port_string_id_from_name(const char *name); 
 
 long gui_screen_vidmaster_popup_name()
 {
-    return (long)port_string_id_from_name("motd_popup");
+    // ui\halox\motd_popup\motd_popup's screen is named "message" (the tag's path is not its name)
+    return (long)port_string_id_from_name("message");
 }
 
 // UTF-8 `source` as UTF-16 (the BMP; the pop-up's text has curly quotes)

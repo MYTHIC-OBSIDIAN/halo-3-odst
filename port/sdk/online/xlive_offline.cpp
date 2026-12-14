@@ -2208,18 +2208,18 @@ static int recon_image_get(unsigned int image_id, const void **out_data, unsigne
 // (black_vidmaster_popup.bin and black_vidmaster_popup_image.jpg, ODST 0x825b1bf0) and shows it in the motd_popup
 // screen: on PC the pop-up's text and picture are the build's own (bin/road_to_recon/vidmaster_popup.txt and .jpg,
 // recon_bundled), a pop-up being shown only when they are there, as retail showed none without its download.
-// One pop-up for each of this game's Vidmaster achievements a profile has unlocked, whenever and however it was
-// unlocked (here, in an earlier run, or imported): "<key>.popup=1" in the profile's Road to Recon file once its pop-up
-// has been shown (in memory too, for a profile whose Halo 3 data folder is not known).
+// One pop-up for a profile, for the first of this game's Vidmaster achievements it has unlocked, whenever and however it
+// was unlocked (here, in an earlier run, or imported): "vidmaster_popup=1" in the profile's Road to Recon file once
+// shown (in memory too, for a profile whose Halo 3 data folder is not known).
 static struct
 {
-    DWORD serial;   // the sign-in the masks are for
-    unsigned shown; // a bit per Road to Recon slot: its pop-up shown
-    bool read;      // the file read for this sign-in
+    DWORD serial; // the sign-in this is for
+    bool shown;   // its pop-up shown
+    bool read;    // the file read for this sign-in
 } g_vidmaster_popups[XUSER_MAX_COUNT];
 
-// Not an XDK call: a user with a Vidmaster pop-up to show (marked shown), or -1. Called each menu frame while no pop-up is
-// up: the achievements are checked in memory, the profile's file read once per sign-in and written once per pop-up.
+// Not an XDK call: a user with the Vidmaster pop-up to show (marked shown), or -1. Called each menu frame while no
+// pop-up is up: the achievements are checked in memory, the profile's file read once per sign-in and written once.
 extern "C" long port_vidmaster_popup_take(void)
 {
     s_recon_own own[GUIDE_RECON_COUNT];
@@ -2228,54 +2228,43 @@ extern "C" long port_vidmaster_popup_take(void)
         port_profile_user_info info;
         if (!port_profile_user(user_index, &info) || info.kind != PORT_SIGNIN_PROFILE)
             continue;
+        if (g_vidmaster_popups[user_index].serial != info.serial)
+            g_vidmaster_popups[user_index] = { info.serial, false, false };
+        if (g_vidmaster_popups[user_index].shown)
+            continue;
         if (!own_read) {
             lock_enter(&g_lock);
             recon_own(own);
             lock_leave(&g_lock);
             own_read = true;
         }
-        if (g_vidmaster_popups[user_index].serial != info.serial)
-            g_vidmaster_popups[user_index] = { info.serial, 0, false };
-        unsigned earned = 0;
+        bool earned = false;
         lock_enter(&g_lock);
         const s_achievements *table = achievements_load(user_index);
-        for (int slot = 0; slot < GUIDE_RECON_COUNT; slot++)
-            if (own[slot].found && k_recon_slots[slot].game == PORT_RECON_GAME &&
-                achievement_record_find(table, own[slot].id) != 0)
-                earned |= 1u << slot;
+        for (int slot = 0; slot < GUIDE_RECON_COUNT && !earned; slot++)
+            earned = own[slot].found && k_recon_slots[slot].game == PORT_RECON_GAME &&
+                achievement_record_find(table, own[slot].id) != 0;
         lock_leave(&g_lock);
-        if ((earned & ~g_vidmaster_popups[user_index].shown) == 0)
+        if (!earned)
             continue;
         static char text[k_recon_file_capacity];
-        char path[PORT_STORAGE_PATH], key[48], value[8];
+        char path[PORT_STORAGE_PATH], value[8];
         const bool have_file = recon_read(info.name, text, path);
         if (have_file && !g_vidmaster_popups[user_index].read) {
             g_vidmaster_popups[user_index].read = true;
-            for (int slot = 0; slot < GUIDE_RECON_COUNT; slot++) {
-                r_copy(key, sizeof(key), k_recon_slots[slot].key);
-                r_append(key, sizeof(key), ".popup");
-                if (recon_get(text, key, value, sizeof(value)) && r_cmp(value, "1") == 0)
-                    g_vidmaster_popups[user_index].shown |= 1u << slot;
+            if (recon_get(text, "vidmaster_popup", value, sizeof(value)) && r_cmp(value, "1") == 0) {
+                g_vidmaster_popups[user_index].shown = true;
+                continue;
             }
         }
-        const unsigned due = earned & ~g_vidmaster_popups[user_index].shown;
-        if (due == 0)
-            continue;
-        int slot = 0;
-        while ((due & (1u << slot)) == 0)
-            slot++;
-        g_vidmaster_popups[user_index].shown |= 1u << slot;
+        g_vidmaster_popups[user_index].shown = true;
         if (have_file) {
             if (text[0] == 0)
                 r_copy(text, k_recon_file_capacity, "; Road to Recon: the Vidmaster achievements this profile has "
                                                     "unlocked (1), written by Halo 3 and Halo 3: ODST\n");
             recon_set(text, k_recon_file_capacity, "gamertag", info.name);
-            r_copy(key, sizeof(key), k_recon_slots[slot].key);
-            recon_set(text, k_recon_file_capacity, key, "1");
-            r_append(key, sizeof(key), ".popup");
-            recon_set(text, k_recon_file_capacity, key, "1");
+            recon_set(text, k_recon_file_capacity, "vidmaster_popup", "1");
             port_host_write_file_atomic(path, text, (unsigned long)r_len(text));
-            InterlockedIncrement(&g_recon_revision);
         }
         return (long)user_index;
     }
