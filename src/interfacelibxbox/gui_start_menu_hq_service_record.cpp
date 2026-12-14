@@ -328,6 +328,13 @@ void c_gui_start_menu_hq_service_record::update(unsigned long current_millisecon
         if (spinner != 0)
             spinner->set_visible(loading);
         bool failed = (image_status == 3 || image_status == 4) ? true : false;
+#if !defined(_XBOX) || defined(__clang__)
+        // PC: offline the news picture's download never starts (status 0, none), where the console's failed (3, 4)
+        // and showed Bungie Favorites' own picture in its place: show it while nothing is downloading or loaded
+        // (Halo 3: fc2efb3)
+        if (image_status == 0 && image_widget->bitmap_index == -1 && !m_image_applied)
+            failed = true;
+#endif
         c_gui_widget *busy = get_child_widget(_gui_bitmap_widget, 0x10247);
         if (busy != 0)
             busy->set_visible(failed);

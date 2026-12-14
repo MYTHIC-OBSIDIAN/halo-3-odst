@@ -552,6 +552,9 @@ void gui_render_bitmap_with_texture_bounds(const s_gui_bitmap_widget_render_data
         float screen_width = (float)display_width;
         float screen_height = (float)display_height;
         c_rasterizer_texture_ref texture;
+#if !defined(_XBOX) || defined(__clang__)
+        bool custom_image = false; // PC: the texture is a custom bitmap widget's (or none)
+#endif
         c_rasterizer_texture_ref secondary_texture;
         const bitmap_data *bitmap = NULL;
         const bitmap_data *secondary_bitmap = NULL;
@@ -632,6 +635,9 @@ void gui_render_bitmap_with_texture_bounds(const s_gui_bitmap_widget_render_data
         }
         else if ((bool)(render_data->flags & 1))
         {
+#if !defined(_XBOX) || defined(__clang__)
+            custom_image = true;
+#endif
             long bitmap_index = render_data->custom_storage_index;
             if (bitmap_index != NONE)
             {
@@ -684,6 +690,13 @@ void gui_render_bitmap_with_texture_bounds(const s_gui_bitmap_widget_render_data
         if (bitmap)
             bitmaps_ready &= c_gui_bitmap_widget_precache_bitmap(bitmap, 0.0f) != NULL;
         bitmaps_ready &= secondary_bitmap ? c_gui_bitmap_widget_precache_bitmap(secondary_bitmap, 0.0f) != NULL : true;
+#if !defined(_XBOX) || defined(__clang__)
+        // PC: a custom bitmap with no image (not loaded yet, or never: the downloaded news picture offline) draws
+        // nothing, as the console's empty texture fetch did. The port's renderer stands in an opaque white texture
+        // for none, which drew the widget as a solid panel over Bungie Favorites' own picture (Halo 3: ae29aaf).
+        if (custom_image && !texture.valid())
+            bitmaps_ready = false;
+#endif
         if (bitmaps_ready)
         {
             rasterizer_dynamic_screen_geometry_parameters parameters;
