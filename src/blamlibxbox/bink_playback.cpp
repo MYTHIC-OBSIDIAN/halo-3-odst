@@ -304,6 +304,9 @@ extern "C" void bink_playback_render_first_frame(void)
 
 
 // 0x20f028
+#if !defined(_XBOX) || defined(__clang__)
+extern "C" float port_bink_startup_seconds(void); // port/sdk/bink/bink_read.cpp
+#endif
 extern "C" float bink_playback_get_time(void)
 {
     float result = k_real_zero_storage;
@@ -1625,7 +1628,16 @@ extern "C" void bink_playback_update_frame(long unused)
         bool skip = false;
         // ODST 0x82352cfc: flag 0x8000 holds the skip for the first 5 s, 0x80 until the movie is ready (Halo 3's 0x80
         // did both); the intro sets both, story_60 only 0x8000
-        if (TEST_BIT(bink_globals.control_flags, 1) && (!TEST_BIT(bink_globals.control_flags, 15) || bink_playback_get_time() > 5.0f) &&
+#if !defined(_XBOX) || defined(__clang__)
+        // PC: the console's startup animation the opening movie begins with (port/sdk/bink/bink_read.cpp) can be
+        // skipped while it plays; ODST's own 5 s hold starts when it ends
+        const float startup = port_bink_startup_seconds();
+        const bool skip_time = !TEST_BIT(bink_globals.control_flags, 15) || bink_playback_get_time() < startup ||
+                               bink_playback_get_time() > startup + 5.0f;
+#else
+        const bool skip_time = !TEST_BIT(bink_globals.control_flags, 15) || bink_playback_get_time() > 5.0f;
+#endif
+        if (TEST_BIT(bink_globals.control_flags, 1) && skip_time &&
             (!TEST_BIT(bink_globals.control_flags, 7) || bink_globals.ready))
             skip = bink_query_analog_controller_buttons() || (online_guide_is_active() && !TEST_BIT(bink_globals.control_flags, 10));
         if (skip && !runtime->playing)

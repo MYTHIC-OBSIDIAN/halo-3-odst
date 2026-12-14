@@ -586,6 +586,11 @@ namespace {
 // The startup movie for the opening movie (d:\bink\intro_60.bik opened from its file): d:\bink\startup.mpg, the
 // console's own startup animation (bin\media\startup.mpg: port/sdk/kernel/storage.c), which the console played
 // before the game's intro. 0 for any other movie, or without it.
+// How long the movie last opened plays the console's startup animation before its own frames (0: none): the
+// opening movie's skip is free while it plays (src/blamlibxbox/bink_playback.cpp)
+static float g_port_bink_startup_seconds;
+extern "C" float port_bink_startup_seconds(void) { return g_port_bink_startup_seconds; }
+
 struct bink_mpeg *open_startup_movie(const void *data, unsigned long flags, const bink_codec_header *header)
 {
     if (flags & (k_open_frommemory | k_open_filehandle))
@@ -812,6 +817,8 @@ extern "C" bink_read_state *BinkOpen(const void *data, unsigned long flags)
     bink->movie_height = bink->height = header.height;
     b->prefix = prefix;
     b->prefix_frames = bink_mpeg_frame_count(prefix);
+    g_port_bink_startup_seconds = prefix && header.rate ?
+        (float)b->prefix_frames * (float)header.rate_divisor / (float)header.rate : 0.0f;
     bink->frame_count = total_frames(b);
     bink->frame = 1;
     bink->last_frame = 0;
