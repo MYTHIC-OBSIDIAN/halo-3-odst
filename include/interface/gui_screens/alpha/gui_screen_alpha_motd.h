@@ -28,14 +28,13 @@ typedef char gui_screen_alpha_motd_size[(sizeof(void *) != 4 || ((sizeof(c_gui_s
 class c_gui_screen_vidmaster_popup : public c_gui_screen_widget
 {
 public:
-    __forceinline c_gui_screen_vidmaster_popup(long name) : c_gui_screen_widget(name), m_image_loaded(false), m_frames(0) {}
+    __forceinline c_gui_screen_vidmaster_popup(long name) : c_gui_screen_widget(name), m_image_loaded(false) {}
     virtual ~c_gui_screen_vidmaster_popup() {}
     virtual void post_initialize();
     virtual void update(unsigned long milliseconds);
 private:
-    void apply_content(bool log);
+    void apply_content();
     bool m_image_loaded;
-    long m_frames;
 public:
     virtual bool handle_controller_input_message(const c_controller_input_message *message);
     virtual c_gui_bitmap_widget *create_bitmap_widget(const s_runtime_bitmap_widget_definition *definition);
