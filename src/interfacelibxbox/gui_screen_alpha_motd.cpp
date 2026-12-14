@@ -450,9 +450,12 @@ c_gui_bitmap_widget *c_gui_screen_vidmaster_popup::create_bitmap_widget(const s_
     return c_gui_screen_widget::create_bitmap_widget(definition);
 }
 
+extern "C" void port_vidmaster_popup_opened(void);
+
 void c_gui_screen_vidmaster_popup::post_initialize()
 {
     c_gui_screen_widget::post_initialize();
+    port_vidmaster_popup_opened(); // recorded as shown only once its screen is up
     const char *title = "", *header = "", *message = "", *button = "";
     const void *image = 0;
     unsigned int image_size = 0;

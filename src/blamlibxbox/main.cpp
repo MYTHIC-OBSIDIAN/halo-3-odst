@@ -2216,6 +2216,7 @@ extern "C" void main_update_scenario_bits(void)
 #if !defined(_XBOX) || defined(__clang__)
 #include "interface/gui_screens/alpha/gui_screen_alpha_motd.h"
 extern "C" long port_vidmaster_popup_take(void);
+extern "C" void port_vidmaster_popup_note(const char *what, long value);
 extern "C" int port_vidmaster_popup_content(const char **title, const char **header, const char **message,
                                             const char **button, const void **image, unsigned int *image_size);
 #endif
@@ -2256,6 +2257,12 @@ extern "C" void main_update_profile_messages(void *signin_cache)
 #if !defined(_XBOX) || defined(__clang__)
     // PC: ODST's Vidmaster pop-up (ODST 0x825b1bf0), back in the menus once a profile has newly unlocked one of its
     // Vidmaster Challenges (port_vidmaster_popup_take, xlive_offline.cpp), as the console's showed
+    if (!show_first) {
+        port_vidmaster_popup_note(!active || globals->options.game_mode != 3 ? "not in the menus: game mode"
+                                                                             : "a dialog is up: screen",
+                                  !active ? -1 : node && (active && globals->options.game_mode == 3)
+                                                  ? node->get_name() : (long)globals->options.game_mode);
+    }
     if (show_first) {
         const long popup = gui_screen_vidmaster_popup_name();
         const char *title, *header, *message, *button;
@@ -2270,7 +2277,13 @@ extern "C" void main_update_profile_messages(void *signin_cache)
                 if (memory)
                     ::user_interface_messaging_post(new (memory) c_load_screen_message(popup, (e_controller_index)user,
                                                                                        _console_window, _string_id_top_most));
+                port_vidmaster_popup_note(memory ? "posted the pop-up screen, name" : "no memory for the message", popup);
             }
+        } else if (popup == 0) {
+            port_vidmaster_popup_note("the pop-up screen's name is unknown", 0);
+        } else if (!g_window_manager.get_screen_by_name(_console_window, popup) &&
+                   !c_window_manager::is_screen_queued_to_be_loaded(popup, _console_window)) {
+            port_vidmaster_popup_note("no pop-up text or picture in bin/road_to_recon", popup);
         }
     }
 #endif
