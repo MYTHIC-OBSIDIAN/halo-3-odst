@@ -2,7 +2,7 @@
      viewBox="0 0 1000 291.3" role="img" aria-labelledby="title">
   <title id="title">Bungie</title>
 
-  <g id="wordmark" fill="#727471">
+  <g id="wordmark" fill="#2a2a2a">
     <path id="B" fill-rule="evenodd" d="
       M4.75 122.42H88.7
       C117.91 122.42 142.15 140.06 142.15 166.65
@@ -57,4 +57,19 @@
       V127.1A4.68 4.68 0 0 1 841.49 122.42Z"/>
   </g>
   <circle id="i-dot" cx="781.58" cy="144.38" r="23.42" fill="#727471"/>
+  <!-- The arc: a crescent between two circles, fading toward its tail in the U, and the dot over its end.
+       Colours are the original 62x24 bitmap's as the menu draws them (the HD path draws a texture brighter:
+       about 255 * (value / 255) ^ 0.58). -->
+  <defs>
+    <linearGradient id="arc-fade" gradientUnits="userSpaceOnUse" x1="214" y1="0" x2="560" y2="0">
+      <stop offset="0" stop-color="#1b1b1b" stop-opacity="0.06"/>
+      <stop offset="0.23" stop-color="#1b1b1b" stop-opacity="0.37"/>
+      <stop offset="0.43" stop-color="#1b1b1b" stop-opacity="0.58"/>
+      <stop offset="0.66" stop-color="#1b1b1b" stop-opacity="0.80"/>
+      <stop offset="0.91" stop-color="#1b1b1b" stop-opacity="0.98"/>
+      <stop offset="1" stop-color="#1b1b1b" stop-opacity="1"/>
+    </linearGradient>
+  </defs>
+  <path id="arc" fill="url(#arc-fade)" d="M214.0 240.0 A321 321 0 0 1 767.5 104.5 L744.8 127.80000000000001 A309 309 0 0 0 214.0 240.0Z"/>
+  <circle id="dot" cx="780.9" cy="143.3" r="23.6" fill="#001221"/>
 </svg>

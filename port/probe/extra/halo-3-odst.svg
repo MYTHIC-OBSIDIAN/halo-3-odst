@@ -2,16 +2,18 @@
      role="img" aria-labelledby="logo-title">
   <title id="logo-title">Halo 3: ODST</title>
   <defs>
+    <!-- Colours: the original bitmap's as the menu draws it (the HD path draws a texture brighter: about
+     255 * (value / 255) ^ 0.58), matched to a capture of the original logo -->
     <linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="0" y1="3.3" x2="0" y2="57.7">
-      <stop offset="0.0000" stop-color="#bfc8ba"/>
-      <stop offset="0.1140" stop-color="#b6c2b6"/>
-      <stop offset="0.2794" stop-color="#acb2a9"/>
-      <stop offset="0.4265" stop-color="#99a297"/>
-      <stop offset="0.5919" stop-color="#828b82"/>
-      <stop offset="0.7022" stop-color="#7c837b"/>
-      <stop offset="0.8309" stop-color="#727a73"/>
-      <stop offset="0.9596" stop-color="#72746c"/>
-      <stop offset="1.0000" stop-color="#71736b"/>
+      <stop offset="0.0000" stop-color="#798a77"/>
+      <stop offset="0.1140" stop-color="#738574"/>
+      <stop offset="0.2794" stop-color="#6b746a"/>
+      <stop offset="0.4265" stop-color="#5a6359"/>
+      <stop offset="0.5919" stop-color="#464f45"/>
+      <stop offset="0.7022" stop-color="#3e463d"/>
+      <stop offset="0.8309" stop-color="#343c34"/>
+      <stop offset="0.9596" stop-color="#32372f"/>
+      <stop offset="1.0000" stop-color="#31362e"/>
     </linearGradient>
     <linearGradient id="edge-fade" gradientUnits="userSpaceOnUse" x1="482" y1="34" x2="502" y2="36">
       <stop offset="0" stop-color="#fff"/>
@@ -70,7 +72,7 @@
         <path d="M397.4 24.02v-2.07h.7c.45 0 .68.19.68.54s-.26.56-.69.56h-.69m.7 0 .8.97"/>
       </g>
     </g>
-    <g id="odst" fill="#637563" fill-rule="evenodd">
+    <g id="odst" fill="#203320" fill-rule="evenodd">
       <path id="odst-o" d="M 306.85 64.65 C 321.63 64.65 329.17 69.8 329.17 81 C 329.17 92.71 321.97 97.69 306.85 97.69 C
           291.61 97.69 284.44 92.47 284.44 81 C 284.44 69.81 291.69 64.65 306.85 64.65 Z M 306.58 70.04 C
           298.7 70.04 294.66 73.71 294.66 81.01 C 294.66 88.82 298.71 92.31 306.58 92.31 C 315.24 92.31

@@ -71,9 +71,10 @@ static const config_setting k_settings[PORT_SETTING_COUNT] = {
       "windowed, borderless (no frame, filling the screen's work area) or fullscreen" },
     { k_section_display, "aspect_ratio", "ODST_ASPECT_RATIO", k_kind_choice, 1, 0, 0, k_aspect_ratios, "auto",
       "auto (match your display), 16:9, 16:10, or 21:9 (ultrawide)" },
-    { k_section_display, "resolution", "ODST_RESOLUTION", k_kind_resolution, 1, 0, 0, 0, "native",
-      "native (the game's own 1152x640, shown 16:9; res_scale applies) or the size the game renders at:\n"
-      "1280x720, 1920x1080, 2560x1440, 3840x2160, ultrawide 2560x1080 or 3440x1440, ... (res_scale is then 1)" },
+    { k_section_display, "resolution", "ODST_RESOLUTION", k_kind_resolution, 1, 0, 0, 0, "display",
+      "display (the size your display shows), native (the game's own 1152x640, shown 16:9; res_scale applies)\n"
+      "or the size the game renders at: 1280x720, 1920x1080, 2560x1440, 3840x2160, ultrawide 2560x1080 or\n"
+      "3440x1440, ... (res_scale is then 1)" },
     { k_section_display, "res_scale", "ODST_RES_SCALE", k_kind_number, 0, 1, 3, 0, "1",
       "with resolution = native: 1 (the game's own 1152x640), 2 (about 1440p) or 3 (about 4K)" },
     { k_section_display, "fps_cap", "ODST_FPS", k_kind_rate, 1, 30, 1000, 0, "60",
@@ -87,7 +88,7 @@ static const config_setting k_settings[PORT_SETTING_COUNT] = {
       "where available (Settings > Graphics > HD Assets, or F9); 0: the original assets" },
     { k_section_display, "draw_distance", "ODST_DRAW_DISTANCE", k_kind_choice, 1, 0, 0, k_draw_distances, "2",
       "object and decorator draw distance: 1 (original), 2 (high), or 4 (ultra)" },
-    { k_section_display, "anisotropy", "ODST_ANISOTROPY", k_kind_choice, 1, 0, 0, k_anisotropies, "16",
+    { k_section_display, "anisotropy", "ODST_ANISOTROPY", k_kind_choice, 1, 0, 0, k_anisotropies, "0",
       "anisotropic texture filtering: 0 (original), 4 (4x), 8 (8x), or 16 (16x)" },
     { k_section_display, "antialiasing", "ODST_AA", k_kind_choice, 1, 0, 0, k_antialiasings, "off",
       "pre-HUD post-process anti-aliasing: off, fxaa, or smaa" },
@@ -396,6 +397,10 @@ static int normalize(int setting, const char *text, config_size length, char out
         unsigned long width, height;
         if (length == 0 || equals_word(text, length, "native")) {
             copy_string(out, PORT_CONFIG_VALUE, "native");
+            return 1;
+        }
+        if (equals_word(text, length, "display")) {
+            copy_string(out, PORT_CONFIG_VALUE, "display");
             return 1;
         }
         if (!resolution_of(text, length, &width, &height))
@@ -1491,13 +1496,41 @@ unsigned long port_config_save(void)
 
 unsigned long port_config_revision(void) { return __atomic_load_n(&g_config.revision, __ATOMIC_ACQUIRE); }
 
+// The display's size as a resolution the game can render at: its desktop mode, made smaller (keeping its shape)
+// until it is within the bounds at the top, both sides even. Asked once: 0 when the host does not say.
+static int display_resolution(unsigned long *width, unsigned long *height)
+{
+    static int known; // 0 not asked, 1 found, -1 none
+    static unsigned long w, h;
+    if (__atomic_load_n(&known, __ATOMIC_ACQUIRE) == 0) {
+        unsigned long dw = 0, dh = 0;
+        int found = port_config_host_display_size(&dw, &dh) && dw != 0 && dh != 0;
+        dw &= ~1ul;
+        dh &= ~1ul;
+        // ODST's bounds are port_resolution_supported's: smaller (keeping the shape) until within them
+        while (found && !port_resolution_supported(dw, dh) && dw >= 640 && dh >= 360) {
+            dw = (dw * 15 / 16) & ~1ul;
+            dh = (dh * 15 / 16) & ~1ul;
+        }
+        found = found && port_resolution_supported(dw, dh);
+        w = dw;
+        h = dh;
+        __atomic_store_n(&known, found ? 1 : -1, __ATOMIC_RELEASE);
+    }
+    if (__atomic_load_n(&known, __ATOMIC_ACQUIRE) != 1)
+        return 0;
+    *width = w;
+    *height = h;
+    return 1;
+}
+
 PORT_MS_ABI int port_config_resolution(unsigned int *width, unsigned int *height)
 {
     // the live resolution (applies immediately when changed): before port_config_init finishes, read the env variable
     char value[PORT_CONFIG_VALUE];
     if (!__atomic_load_n(&g_config.initialized, __ATOMIC_ACQUIRE)) {
         const char *v = port_config_host_getenv(k_settings[PORT_SETTING_RESOLUTION].variable);
-        copy_string(value, PORT_CONFIG_VALUE, v != 0 ? v : "native");
+        copy_string(value, PORT_CONFIG_VALUE, v != 0 ? v : k_settings[PORT_SETTING_RESOLUTION].fallback);
     } else {
         config_lock();
         current(PORT_SETTING_RESOLUTION, value);
@@ -1507,13 +1540,14 @@ PORT_MS_ABI int port_config_resolution(unsigned int *width, unsigned int *height
     config_size length = length_of(value);
     const char *text = value;
     trimmed(&text, &length);
-    const int custom = resolution_of(text, length, &w, &h);
-    if (!custom && length != 0 && !equals_word(text, length, "native")) {
+    const int display = equals_word(text, length, "display");
+    const int custom = display ? display_resolution(&w, &h) : resolution_of(text, length, &w, &h);
+    if (!custom && length != 0 && !equals_word(text, length, "native") && !display) {
         static volatile char reported;
         if (!__atomic_test_and_set(&reported, __ATOMIC_RELAXED)) {
             port_write_error("port: config: ODST_RESOLUTION ");
             port_write_error(value);
-            port_write_error(" is not native or an even WxH from 640x360 to 7680x4320 (at most 5120x2160's pixels): native\n");
+            port_write_error(" is not display, native or an even WxH from 640x360 to 7680x4320 (at most 5120x2160's pixels): native\n");
         }
     }
     if (width != 0)

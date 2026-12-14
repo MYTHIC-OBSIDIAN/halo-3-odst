@@ -909,7 +909,7 @@ public:
 
     virtual long get_current_item_count_internal()
     {
-        return m_native_count + m_category_count + 1;
+        return m_native_count + m_category_count; // (Reset PC Defaults is Screen Settings' last row, not one here)
     }
 
     virtual bool get_string_id_value(long element, long column, long *value)
@@ -933,12 +933,12 @@ public:
         return true;
     }
 private:
-    // A PC page in this list: not Mouse & Keyboard (a submenu of Game Controls) nor Screen Settings (its rows follow
-    // the retail Screen Settings pane's, as in the Halo 3 port). Voice Communication stays one: ODST's Settings has no
-    // retail Voice pane for its Microphone row.
+    // A PC page in this list: none now. Mouse & Keyboard is a submenu of Game Controls; Screen Settings' rows (the
+    // Microphone among them: ODST's Settings has no retail Voice pane) follow the retail Screen Settings pane's, as
+    // in the Halo 3 port. A category with rows and no retail pane would be listed.
     static bool listed(const port_settings_category *categories, int i)
     {
-        return !categories[i].has_bindings && i != PORT_SETTINGS_CATEGORY_SCREEN;
+        return !categories[i].has_bindings && i != PORT_SETTINGS_CATEGORY_SCREEN && categories[i].row_count > 0;
     }
     int category_at(int slot) const
     {

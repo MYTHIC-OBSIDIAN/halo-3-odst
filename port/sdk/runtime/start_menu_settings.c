@@ -52,14 +52,11 @@ static port_setting_descriptor k_screen_rows[] = {
       { "0", "1" }, { "Original", "Performance" } },
     { PORT_SETTING_SPLITSCREEN_SYMMETRIC_HUD, "Split-Screen HUD Margins", "Symmetric gives each player equal margins. Retail TV uses the outer edges of the display.",
       { "0", "1" }, { "Retail TV", "Symmetric" } },
+    // ODST's Settings has no retail Voice Communication pane: the Microphone is here, above campaign co-op
+    { PORT_SETTING_MIC_DEVICE, "Voice Communication", "Microphone for voice chat in System Link and co-op.",
+      { "off", "default" }, { "Off", "System Default" } },
     { PORT_SETTING_COOP_4P, "4-Player Campaign Co-op", "Allows up to 4 players in local and System Link campaign co-op.",
       { "0", "1" }, { "Off", "On" } },
-};
-
-// Voice Communication: the microphone, first above the retail pane's rows. (System Link is always on: no row.)
-static const port_setting_descriptor k_voice_rows[] = {
-    { PORT_SETTING_MIC_DEVICE, "Microphone", "Voice chat input device for multiplayer and co-op.",
-      { "off", "default" }, { "Off", "System Default" } },
 };
 
 // The Mouse & Keyboard page's settings ([input]): what the mouse does, the crouch key's mode and the preset the
@@ -93,7 +90,7 @@ static const port_setting_descriptor k_kbm_rows[] = {
 #define ROW_COUNT(rows) (int)(sizeof(rows) / sizeof((rows)[0]))
 static const port_settings_category k_categories[] = {
     { "Screen Settings", "Display, graphics and HUD options.", k_screen_rows, ROW_COUNT(k_screen_rows), 0, 1 },
-    { "Voice Communication", "Voice chat input device.", k_voice_rows, ROW_COUNT(k_voice_rows), 0, 0 },
+    { "Voice Communication", "Voice chat input device.", 0, 0, 0, 0 }, // (no rows: the Microphone is in Screen Settings)
     { "Mouse & Keyboard", "Mouse look, crouch behavior and key bindings.", k_kbm_rows, ROW_COUNT(k_kbm_rows), 1, 0 },
 };
 

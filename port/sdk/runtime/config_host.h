@@ -20,6 +20,9 @@ int port_config_host_current_directory(char *path, unsigned long size);
 // Whether the launch is in a desktop session a window can open in (Linux: WAYLAND_DISPLAY or DISPLAY is set; Windows:
 // always).
 int port_config_host_display(void);
+// The size the primary display is showing now, in pixels (its desktop mode: Windows' EnumDisplaySettings). Returns 1,
+// or 0 when the host does not say (Linux).
+int port_config_host_display_size(unsigned long *width, unsigned long *height);
 // Primary output's current physical size and highest whole Hz advertised at that size (zero if unknown).
 typedef struct { unsigned int width, height, hz; } port_display_mode;
 void port_config_host_display_mode(port_display_mode *mode);

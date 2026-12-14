@@ -457,6 +457,15 @@ static int handle_input(unsigned int message, w_wparam w, w_lparam l, int shift,
     case W_WM_MOUSEMOVE: {
         const int x = (short)(l & 0xffff), y = (short)((w_wparam)l >> 16);
         if (g_w.guide) { // the pointer is the guide's: no look, no re-centring
+            // a real move makes the mouse the last input (the pointer shows, the guide's hints show the keys)
+            if (g_w.pointer_known) {
+                const int dx = x - g_w.pointer_x, dy = y - g_w.pointer_y;
+                if ((dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) >= 8) // keyboard_mouse.c's PORT_INPUT_MOUSE_SOURCE_THRESHOLD
+                    port_input_note_kbm_activity();
+            }
+            g_w.pointer_x = x;
+            g_w.pointer_y = y;
+            g_w.pointer_known = 1;
             guide_ingame_pointer(GUIDE_POINTER_MOVE, 0, x, y, (int)g_w.width, (int)g_w.height);
             return 1;
         }
@@ -1026,10 +1035,13 @@ static void mouse_capture_follow(void)
                      !__atomic_load_n(&g_w.frame_held, __ATOMIC_ACQUIRE);
     if (__atomic_exchange_n(&g_w.clip_stale, 0, __ATOMIC_ACQ_REL))
         g_w.captured = -1; // focus lost, the window moved or resized: confined again (or not) below
+    // the pointer is hidden too while a controller was the last input (it shows again when the mouse moves), as in
+    // the Halo 3 port
+    const int hide = want || (__atomic_load_n(&g_w.focused, __ATOMIC_ACQUIRE) && !port_input_last_source_is_kbm());
+    if (__atomic_exchange_n(&g_w.cursor_hidden, hide, __ATOMIC_ACQ_REL) != hide)
+        g_w.PostMessageA(g_w.window, W_WM_APP_CURSOR, 0, 0);
     if (want != g_w.captured) {
         g_w.captured = want;
-        if (__atomic_exchange_n(&g_w.cursor_hidden, want, __ATOMIC_ACQ_REL) != want)
-            g_w.PostMessageA(g_w.window, W_WM_APP_CURSOR, 0, 0);
         w_rect client;
         if (g_w.ClipCursor != 0 && want && g_w.GetClientRect != 0 && g_w.GetClientRect(g_w.window, &client)) {
             w_point corners[2] = { { client.left, client.top }, { client.right, client.bottom } };

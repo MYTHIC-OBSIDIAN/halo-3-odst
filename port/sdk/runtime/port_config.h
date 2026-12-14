@@ -40,7 +40,7 @@ extern "C" {
 enum port_setting {
     PORT_SETTING_WINDOW_MODE,   // [display] window_mode    ODST_WINDOW_MODE    windowed | borderless | fullscreen  (live)
     PORT_SETTING_ASPECT_RATIO,  // [display] aspect_ratio   ODST_ASPECT_RATIO   auto | 16:9 | 16:10 | 21:9          (live)
-    PORT_SETTING_RESOLUTION,    // [display] resolution     ODST_RESOLUTION     native | WxH (1920x1080, 3440x1440, ...)
+    PORT_SETTING_RESOLUTION,    // [display] resolution     ODST_RESOLUTION     display | native | WxH (1920x1080, ...)
     PORT_SETTING_RES_SCALE,     // [display] res_scale      ODST_RES_SCALE      1 | 2 | 3
     PORT_SETTING_FPS_CAP,       // [display] fps_cap        ODST_FPS            0 (uncapped) | 30..1000          (live)
     PORT_SETTING_VSYNC,         // [display] vsync          ODST_VSYNC          1 | 0 | auto                     (live)
@@ -122,8 +122,9 @@ int port_config_set(int setting, const char *value);
 unsigned long port_config_save(void);
 
 // The resolution this run renders at ([display] resolution as the launch had it; a change applies at the next launch):
-// 1 and its size for a custom WxH, in square pixels, the game's render targets and display mode that size and res_scale
-// 1; 0 (and 0 x 0) for native, the game's own 1152x640 shown 16:9 (res_scale applies). Any thread, any time.
+// 1 and its size for a custom WxH or display (the display's own size), in square pixels, the game's render targets and
+// display mode that size and res_scale 1; 0 (and 0 x 0) for native, the game's own 1152x640 shown 16:9 (res_scale
+// applies), and for display when the host cannot say its size. Any thread, any time.
 PORT_MS_ABI int port_config_resolution(unsigned int *width, unsigned int *height);
 
 // Changes with every change of a live setting: their readers below compare it with the one they last saw.

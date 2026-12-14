@@ -70,3 +70,10 @@ int port_config_host_absolute(const char *path)
 {
     return path[0] == '/';
 }
+
+int port_config_host_display_size(unsigned long *width, unsigned long *height)
+{
+    (void)width;
+    (void)height;
+    return 0; // resolution = display falls back to native
+}

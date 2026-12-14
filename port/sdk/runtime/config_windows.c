@@ -124,6 +124,34 @@ void port_config_host_display_mode(port_display_mode *mode)
     host_FreeLibrary(user32);
 }
 
+PORT_HOST_IMPORT(void *, LoadLibraryA, 4, (const char *name));
+PORT_HOST_IMPORT(void *, GetProcAddress, 8, (void *module, const char *name));
+
+// user32's EnumDisplaySettingsA for the primary display's current mode (ENUM_CURRENT_SETTINGS): DEVMODEA's
+// dmPelsWidth and dmPelsHeight, the mode's pixels whatever the desktop's scaling
+int port_config_host_display_size(unsigned long *width, unsigned long *height)
+{
+    void *user32 = host_LoadLibraryA("user32.dll");
+    if (user32 == 0)
+        return 0;
+    int(__stdcall *enum_settings)(const char *, unsigned long, void *);
+    *(void **)&enum_settings = host_GetProcAddress(user32, "EnumDisplaySettingsA");
+    if (enum_settings == 0)
+        return 0;
+    unsigned char mode[156] = { 0 }; // DEVMODEA
+    mode[36] = 156;                  // dmSize
+    if (!enum_settings(0, 0xfffffffful, mode))
+        return 0;
+    unsigned int w, h;
+    __builtin_memcpy(&w, mode + 108, 4); // dmPelsWidth
+    __builtin_memcpy(&h, mode + 112, 4); // dmPelsHeight
+    if (w == 0 || h == 0)
+        return 0;
+    *width = w;
+    *height = h;
+    return 1;
+}
+
 int port_config_host_file_exists(const char *path)
 {
     const unsigned long attributes = host_GetFileAttributesA(path);
