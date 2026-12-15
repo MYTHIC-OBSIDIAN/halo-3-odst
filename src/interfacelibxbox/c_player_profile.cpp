@@ -1090,11 +1090,11 @@ void c_player_profile_interface::propagate_settings()
         settings.preferences.buttons[4] = 10;
         break;
 #if !defined(_XBOX) || defined(__clang__)
-    case button_preset_classic: // Halo 1 and 2's: X reloads, RB swaps grenades, LB uses equipment
+    case button_preset_classic: // Halo 1 and 2's: X reloads, RB swaps grenades, LB is VISR mode (ODST has no equipment)
         settings.preferences.buttons[3] = 12;  // action / reload right weapon: X
         settings.preferences.buttons[1] = 15;  // swap grenades: RB
         settings.preferences.buttons[4] = 15;  // ... reload / swap left weapon with it
-        settings.preferences.buttons[6] = 14;  // use equipment: LB
+        settings.preferences.buttons[17] = 14; // VISR mode: LB (the default layout has it on X, which X now reloads with)
         break;
 #endif
     case button_preset_walkie_talkie:

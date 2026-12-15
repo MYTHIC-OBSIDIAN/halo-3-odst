@@ -104,6 +104,7 @@ long g_loaded_language_index = -1;
 
 #include "game/game_system_types.h"
 #include "physics/havok_monitor_storage.h"
+#include "game/odst_campaign_maps.h"
 extern "C" char *getenv(const char *name); // tmp/probe: the host C library's
 extern "C" long atol(const char *text);
 extern "C" int port_coop_4p_enabled(void); // port/sdk/xam/xam.c (ODST_COOP_4P)
@@ -285,8 +286,20 @@ static __forceinline bool main_game_build_progression_map_options(long map_progr
         return false;
     (game_options &)*options = *main_game_options_get();
     main_game_options_store_campaign_progression(options);
-    return game_progression_get_map_scenario(map_progression_index, &options->campaign_id, &options->map_id,
-        options->scenario_path, sizeof(options->scenario_path));
+    if (!game_progression_get_map_scenario(map_progression_index, &options->campaign_id, &options->map_id,
+        options->scenario_path, sizeof(options->scenario_path)))
+        return false;
+#if !defined(_XBOX) || defined(__clang__)
+    // PC: an add-on campaign's progression entry (Digsite's, set by the map conversion) names one of its maps by id;
+    // the scenario path is where the add-on was found (the levels). An entry naming no map of it ends the game as the
+    // campaign's last mission does: back to the lobby.
+    if (options->campaign_id == k_digsite_campaign_id) {
+        levels_get_map_scenario_path(options->campaign_id, options->map_id, options->scenario_path,
+            sizeof(options->scenario_path));
+        return options->scenario_path[0] != 0;
+    }
+#endif
+    return true;
 }
 
 // ODST 0x823076b0 (level advance type 1, gpdt type Default): go to another campaign map with the current armaments

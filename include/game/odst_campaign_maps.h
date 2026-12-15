@@ -14,8 +14,9 @@ enum
 
 // PC: Digsite, the restored pre-release missions (the Switch Lobby's DIGSITE): an add-on campaign of its own
 // (<data>/dlc/Digsite: digsite.campaign, a .mapinfo, its pictures and its .map per mission). Its missions are not
-// ODST's campaign: they leave the profiles' campaign progress, achievements and saved game alone, each returns to the
-// lobby when won, and its lobby lists every one of them unlocked.
+// ODST's campaign: they leave the profiles' campaign progress, achievements and saved game alone, a won mission returns
+// to the lobby (Rooftops' and Underground's ends go back to Mombasa Streets, Mombasa Streets' beacons to them: the
+// maps' game progression, main_game.cpp), and its lobby lists every one of them unlocked.
 enum
 {
     k_digsite_campaign_id = 100,

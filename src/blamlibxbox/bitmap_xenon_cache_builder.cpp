@@ -156,9 +156,14 @@ real_argb_color bitmap_2d_xenon_get_real_pixel(const bitmap_data *bitmap,void *t
             offset=bitmap_xenon_cache_builder_pixel_offset(bitmap,texture,level,format,x,y,block_width,block_height,desc,pixel,tail,false);
         pixel+=offset;
 #if !defined(_XBOX) || defined(__clang__)
+        // PC: retail texture data is big-endian (the header's Endian), converted add-on maps' (Digsite's, from MCC)
+        // is written in host order with Endian 0 (GPUENDIAN_NONE): read as it is. Swapped, the DXT5 lightmaps that
+        // light objects gave them yellow and blue casts.
         unsigned char host_element[16];
-        bitmap_xenon_element_to_host(bitmap->format, pixel, desc.BytesPerBlock, host_element);
-        pixel=host_element;
+        if (texture->Format.Endian != 0) {
+            bitmap_xenon_element_to_host(bitmap->format, pixel, desc.BytesPerBlock, host_element);
+            pixel=host_element;
+        }
 #endif
         switch (bitmap->format) {
         case _bitmap_format_a8: result.alpha=(float)*pixel*(1.0f/255.0f); result.red=result.green=result.blue=0.0f; break;
