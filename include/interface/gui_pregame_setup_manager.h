@@ -19,7 +19,8 @@ extern "C" bool gui_pregame_setup_manager_initialize_squad_for_mode(long game_mo
 // chosen; the campaign lobby then lists, shows and starts Digsite's missions.
 extern "C" bool gui_pregame_setup_manager_initialize_squad_for_digsite(void);
 extern "C" bool gui_digsite_lobby_requested(void);   // the squad's campaign setup is Digsite's
-extern "C" bool gui_digsite_lobby_active(void);      // the squad is in campaign mode on a Digsite mission
+extern "C" bool gui_digsite_lobby_active(void);      // the Digsite lobby: requested, and the squad on a Digsite mission
+extern "C" bool gui_digsite_session_stale(void);     // a campaign squad on a Digsite mission, not in the Digsite lobby
 extern "C" bool gui_digsite_campaign_available(void); // the Digsite add-on's campaign has been loaded
 extern "C" bool gui_digsite_session_map_missing(void); // the squad's Digsite mission has no .map file yet
 

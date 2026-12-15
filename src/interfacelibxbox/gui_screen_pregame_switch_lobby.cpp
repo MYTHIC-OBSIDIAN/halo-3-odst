@@ -193,7 +193,8 @@ bool c_gui_screen_pregame_switch_lobby::handle_list_item_chosen(
                 transition_out_with_transition_type(0, _screen_transition_normal);
                 return true;
             }
-            const bool leaving_digsite = value == _lobby_selection_campaign && gui_digsite_lobby_requested();
+            const bool leaving_digsite = value == _lobby_selection_campaign &&
+                (gui_digsite_lobby_requested() || gui_digsite_session_stale());
 #else
             const bool leaving_digsite = false;
 #endif

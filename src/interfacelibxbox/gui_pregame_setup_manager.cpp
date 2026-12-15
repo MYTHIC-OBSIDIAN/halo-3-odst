@@ -726,11 +726,25 @@ extern "C" bool gui_digsite_lobby_requested(void)
     return g_gui_digsite_lobby_requested;
 }
 
+// the Digsite lobby is open: asked for from Switch Lobby's DIGSITE, and the session holds a Digsite mission. A
+// session left holding one without that (a restored setup, a returned game) is the campaign lobby, which
+// gui_digsite_session_stale finds and gui_pregame_setup_manager_sync_coop_campaign moves off it
 extern "C" bool gui_digsite_lobby_active(void)
 {
     e_campaign_id campaign_id;
     e_map_id map_id;
-    return network_life_cycle_squad_session_get_ui_game_mode() == _gui_game_mode_campaign &&
+    return g_gui_digsite_lobby_requested &&
+        network_life_cycle_squad_session_get_ui_game_mode() == _gui_game_mode_campaign &&
+        gui_digsite_session_campaign(&campaign_id, &map_id);
+}
+
+// a campaign session holding a Digsite mission outside the Digsite lobby
+extern "C" bool gui_digsite_session_stale(void)
+{
+    e_campaign_id campaign_id;
+    e_map_id map_id;
+    return !g_gui_digsite_lobby_requested &&
+        network_life_cycle_squad_session_get_ui_game_mode() == _gui_game_mode_campaign &&
         gui_digsite_session_campaign(&campaign_id, &map_id);
 }
 
@@ -809,6 +823,7 @@ void gui_pregame_setup_manager_sync_coop_campaign(e_controller_index controller,
         saved_game_files_read_game_options_for_player_count(controller, player_count, &options) &&
         options.campaign_id >= 1 && options.map_id >= 0 && options.campaign_insertion_point >= 0 &&
         options.campaign_insertion_point < 9 && options.campaign_difficulty >= 0 && options.campaign_difficulty < 4 &&
+        options.campaign_id != k_digsite_campaign_id && // PC: a Digsite mission only in the Digsite lobby
         options.campaign_metagame_scoring >= 0 && options.campaign_metagame_scoring < 3 &&
         (options.primary_skulls & ~0x1ff) == 0 && (options.secondary_skulls & ~0x7f) == 0;
     if (!saved)
