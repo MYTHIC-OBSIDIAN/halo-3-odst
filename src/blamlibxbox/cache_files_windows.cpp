@@ -56,6 +56,8 @@
 #include "networking/logic/life_cycle/life_cycle_globals_types.h"
 #include "networking/session/network_session_parameter_game_types.h"
 #include "main/loading.h"
+#include "saved_games/content_catalogue.h"
+#include "networking/logic/network_storage_cache_services.h"
 #include "cache/cache_file_tag_resource_runtime_manager_storage.h"
 #include "cache/geometry_globals.h"
 #include "game/game_globals_inline.h"
@@ -983,6 +985,42 @@ static __forceinline bool cache_files_windows_read_header(const char *path, s_ca
     }
     return result;
 }
+#if !defined(_XBOX) || defined(__clang__)
+extern "C" void port_write_error(const char *text);   // the port's log
+// PC (as the Halo 3 port, 0f64fa2 / 7607685): a cached map is a copy of its source as it was when copied, and only the
+// level files' copies are checked against their sources (above): on the 360 a map never changed. A converted map
+// replaced by a newer version (the Digsite missions) would keep playing as the old copy. The first time in a session
+// that a cached map is the lobby's next map (cache_files_windows_process_loading_requests), its source's content
+// checksum (s_cache_file_header.cached_map_checksum, which the copy is verified against) is compared with the copy's;
+// a copy of another version is dropped, so the map is copied again before it is played. A source that cannot be read
+// leaves the copy as it is.
+static void cache_files_windows_drop_stale_copy(const char *path)
+{
+    static unsigned long s_checked_files;
+    c_static_string<256> canonical_path;
+    cache_files_windows_get_canonical_map_path(path, &canonical_path);
+    long index = game_state_xenon_find_file_by_path(canonical_path.get_string());
+    if (index == NONE || index < 3 || index >= 32 || (s_checked_files & (1UL << index)) != 0
+        || index == xenon_game_state_globals.active_file_index || index == xenon_game_state_globals.pending_file_index)
+        return;
+    s_checked_files |= 1UL << index;
+    if (cache_files_windows_is_external_map_path(canonical_path.get_string()))
+        content_catalogue_make_ready_for_path(canonical_path.get_string(), true);
+    s_cache_file_header source_header;
+    cache_files_windows_header_construct(&source_header);
+    if (!cache_files_windows_read_header(canonical_path.get_string(), &source_header))
+        return;
+    s_xenon_game_state_file *file = cache_files_windows_map_file_get(index);
+    if (source_header.cached_map_checksum == file->header.cached_map_checksum)
+        return;
+    c_static_string<256> line;
+    line.print("port: map cache: %s changed since it was copied (checksum %08lx, the copy's %08lx); copying it again\n",
+        canonical_path.get_string(), (unsigned long)source_header.cached_map_checksum,
+        (unsigned long)file->header.cached_map_checksum);
+    port_write_error(line.get_string());
+    cached_map_file_close(index);
+}
+#endif
 // @address 0x1f3df8 cache_files_windows_scan_cached_maps
 extern "C" void cache_files_windows_scan_cached_maps(bool *success_out)
 {
@@ -1343,6 +1381,16 @@ extern "C" bool cache_files_windows_update_map_copy()
         g_cache_files_windows_pending_load.phase = _cache_file_copy_pending;
         break;
     case _cache_file_copy_open_source:
+#if !defined(_XBOX) || defined(__clang__)
+        // PC: an add-on's map (a content package's, dlc) has its package made ready before it is opened, as the
+        // Halo 3 port does (f1e9d39): nothing else may have mounted it (its picture taken from an HD icon, the
+        // Digsite missions)
+        if (cache_files_windows_is_external_map_path(g_cache_files_windows_pending_load.m_current_map_name.m_string))
+        {
+            content_catalogue_update_active_map_items(true);
+            content_catalogue_make_ready_for_path(g_cache_files_windows_pending_load.m_current_map_name.m_string, true);
+        }
+#endif
         g_cache_files_windows_pending_load.task_id = cache_files_windows_async_create_file(
             g_cache_files_windows_pending_load.m_current_map_name.m_string, _async_category_cache_files, (e_async_priority)priority,
             (s_file_handle *)&g_cache_files_windows_pending_load.source_file_handle,
@@ -1723,6 +1771,12 @@ extern "C" void cache_files_windows_process_loading_requests(void)
         return;
     }
 
+#if !defined(_XBOX) || defined(__clang__)
+    // the next map (the lobby's) checked against its source before it is asked for: a copy of another version is
+    // dropped, so the map is copied again before it is played, as a map not yet cached is
+    if (has_request && next.has_path)
+        cache_files_windows_drop_stale_copy(next.path);
+#endif
     if (has_request && next.has_path)
     {
         long type = next.type;
@@ -1792,6 +1846,13 @@ extern "C" void cache_files_windows_idle(void)
             xenon_game_state_globals.cached_map_level = NONE;
         }
 
+#if !defined(_XBOX) || defined(__clang__)
+        if (cache_files_windows_is_external_map_path(request->name.m_string))
+        {
+            content_catalogue_update_active_map_items(true);
+            content_catalogue_make_ready_for_path(request->name.m_string, true);
+        }
+#endif
         long index = cached_map_files_find_free_map(0, 5); // ODST 0x82091c3c: li r4,5 (the flashback slots)
         if (game_state_xenon_open_file(index, request->name.m_string))
         {
