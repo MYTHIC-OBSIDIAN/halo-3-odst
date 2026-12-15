@@ -806,6 +806,14 @@ bool c_gui_screen_widget::get_string_by_string_id(long string_id, c_static_wchar
                                          : L"Classic. This is the button configuration from Halo 1 and 2.");
         return true;
     }
+    if (string_id == k_port_string_id_lobby_digsite) { // PC: the Switch Lobby's DIGSITE row ...
+        string->print(L"DIGSITE");
+        return true;
+    }
+    if (string_id == k_port_string_id_lobby_digsite_description) { // ... and its description
+        string->print(L"Take your party to explore pre-release content restored by the Digsite team.");
+        return true;
+    }
 #endif
     bool result = false;
     if (string_id != 0 && string_id != -1 && m_core_definition.string_list_index != -1)

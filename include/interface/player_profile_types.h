@@ -20,6 +20,9 @@ enum e_button_presets {
 // description, string ids no string list holds (c_gui_screen_widget::get_string_by_string_id answers them)
 #define k_port_string_id_button_layout_classic 0x7f000001
 #define k_port_string_id_button_layout_classic_description 0x7f000002
+// PC: the Switch Lobby's DIGSITE row (gui_screen_pregame_switch_lobby.cpp): its name and description
+#define k_port_string_id_lobby_digsite 0x7f000003
+#define k_port_string_id_lobby_digsite_description 0x7f000004
 #endif
 enum e_joystick_presets { joystick_preset_default = 0, joystick_preset_count = 4 };
 

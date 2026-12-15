@@ -70,6 +70,9 @@
 #include "cseries/async.h"
 #include "interface/gui_screens/game_details/gui_game_details.h"
 #include "interface/gui_screens/pregame_lobby/gui_screen_pregame_lobby.h"
+#include <wchar.h>
+#include "interface/player_profile_types.h"
+#include "interface/gui_pregame_setup_manager.h"
 #include "interface/gui_screens/pregame_lobby/gui_screen_pregame_lobby_campaign.h"
 #include "interface/gui_screens/campaign/gui_screen_campaign_options.h"
 #include "interface/gui_screens/player_select/gui_player_select_screen_widget.h"
@@ -557,7 +560,8 @@ static __forceinline long gui_screen_pregame_lobby_get_name_from_gui_game_mode(l
     long name;
     switch (game_mode) {
     case _gui_game_mode_campaign:
-        name = _pregame_lobby_string_campaign;
+        // PC: the Digsite lobby's Switch Lobby focuses DIGSITE
+        name = gui_digsite_lobby_active() ? k_port_string_id_lobby_digsite : _pregame_lobby_string_campaign;
         break;
     case _gui_game_mode_matchmaking:
         name = _pregame_lobby_string_matchmaking;
@@ -623,11 +627,14 @@ bool c_gui_screen_pregame_lobby::handle_list_item_chosen(
                             ::user_interface_messaging_post(load_message);
                         }
                     } else if (column_value == _pregame_lobby_string_start_game) {
-                        if (::user_interface_squad_start_countdown_timer(message->get_controller(), 6, 4)) {
+                        if (gui_digsite_session_map_missing()) {
+                            // PC: a Digsite mission whose map is not installed yet does not start
+                            ::user_interface_play_sound(_ui_sound_error, -1);
+                        } else if (::user_interface_squad_start_countdown_timer(message->get_controller(), 6, 4)) {
                             e_controller_index controller_index = user_interface_networking_get_saved_game_controller();
                             const long max_coop_players = saved_game_files_get_max_coop_players();
                             const long total_players = ::user_interface_squad_get_player_count();
-                            if ((unsigned long)controller_index <= 3 &&
+                            if ((unsigned long)controller_index <= 3 && !gui_digsite_lobby_active() &&
                                 total_players >= 1 &&
                                 total_players <= max_coop_players &&
                                 ::user_interface_squad_get_local_player_count() == total_players)
@@ -824,12 +831,40 @@ void c_gui_screen_pregame_lobby::load_game_options(e_controller_index controller
 }
 
 
+// PC: the Digsite lobby is the campaign lobby named DIGSITE: "CAMPAIGN LOBBY" reads "DIGSITE LOBBY"
+static void gui_digsite_lobby_rename(c_gui_screen_pregame_lobby *screen, c_static_wchar_string<1024> *string)
+{
+    if (screen->get_gui_game_mode() != _gui_game_mode_campaign || !gui_digsite_lobby_active())
+        return;
+    static const wchar_t *const k_from[] = { L"CAMPAIGN", L"Campaign", L"campaign" };
+    static const wchar_t *const k_to[] = { L"DIGSITE", L"Digsite", L"digsite" };
+    wchar_t renamed[1024];
+    const wchar_t *source = string->get_string();
+    long length = 0;
+    while (*source && length < 1023) {
+        long match = -1;
+        for (long i = 0; i < 3 && match == -1; i++)
+            if (wcsncmp(source, k_from[i], 8) == 0)
+                match = i;
+        if (match != -1) {
+            for (const wchar_t *to = k_to[match]; *to && length < 1023; to++)
+                renamed[length++] = *to;
+            source += 8;
+        } else {
+            renamed[length++] = *source++;
+        }
+    }
+    renamed[length] = 0;
+    string->set(renamed);
+}
+
 extern "C" bool parse_xml_lobby_header(void *context, wchar_t *output, long capacity)
 {
     bool result = false;
     c_static_wchar_string<1024> string;
     c_gui_screen_pregame_lobby *screen = (c_gui_screen_pregame_lobby *)context;
     if (screen->get_string_by_string_id(screen->get_lobby_header(), &string)) {
+        gui_digsite_lobby_rename(screen, &string);
         string.copy_to(output, capacity);
         result = true;
     }
@@ -842,6 +877,7 @@ extern "C" bool parse_xml_lobby_title(void *context, wchar_t *output, long capac
     c_static_wchar_string<1024> string;
     c_gui_screen_pregame_lobby *screen = (c_gui_screen_pregame_lobby *)context;
     if (screen->get_string_by_string_id(screen->get_lobby_title(), &string)) {
+        gui_digsite_lobby_rename(screen, &string);
         string.copy_to(output, capacity);
         result = true;
     }

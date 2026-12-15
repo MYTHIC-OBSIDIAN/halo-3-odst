@@ -14,6 +14,15 @@ void global_preferences_set_last_game_setup(const s_gui_game_setup_storage *last
 extern "C" bool gui_pregame_setup_manager_get_film_map_title(void *context, wchar_t *output, long capacity);
 extern "C" bool gui_pregame_setup_manager_initialize_squad_for_mode(long game_mode);
 
+// PC: the Digsite lobby, the campaign lobby holding the Digsite missions (odst_campaign_maps.h), opened from the Switch
+// Lobby's DIGSITE row. Choosing it marks the squad's campaign setup as Digsite's until another mode (or Campaign) is
+// chosen; the campaign lobby then lists, shows and starts Digsite's missions.
+extern "C" bool gui_pregame_setup_manager_initialize_squad_for_digsite(void);
+extern "C" bool gui_digsite_lobby_requested(void);   // the squad's campaign setup is Digsite's
+extern "C" bool gui_digsite_lobby_active(void);      // the squad is in campaign mode on a Digsite mission
+extern "C" bool gui_digsite_campaign_available(void); // the Digsite add-on's campaign has been loaded
+extern "C" bool gui_digsite_session_map_missing(void); // the squad's Digsite mission has no .map file yet
+
 enum e_pregame_saved_film_type
 {
     _pregame_saved_film_none = 0,

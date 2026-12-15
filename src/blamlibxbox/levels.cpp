@@ -19,6 +19,10 @@
 #include "text/unicode.h"
 #include "text/font_cache.h"
 #include "main/levels.h"
+#include "game/odst_campaign_maps.h"
+#include "tag_files/files.h"
+#include "tag_files/files_windows.h"
+#include "tag_files/file_reference.h"
 #include "saved_games/content_catalogue.h"
 #include "cache/cache_files.h"
 #include "saved_games/autosave_queue.h"
@@ -255,6 +259,11 @@ extern "C" short levels_get_campaign_map_index(long campaign_id, long map_id)
 }
 
 // @address 0x1e5620 levels_get_main_campaign_map_count
+extern "C" short levels_get_campaign_progress_map_index(long campaign_id, long map_id)
+{
+    return campaign_id == k_digsite_campaign_id ? -1 : levels_get_campaign_map_index(campaign_id, map_id);
+}
+
 extern "C" long levels_get_main_campaign_map_count()
 {
     long map_count = 0;
@@ -386,6 +395,9 @@ extern "C" bool levels_try_and_get_datum(s_data_array *data, int unique_id, s_da
 e_map_id levels_get_campaign_next_map_id(e_campaign_id campaign_id, e_map_id map_id)
 {
     long next_map_id = -1;
+    // PC: each Digsite mission stands alone: won, it returns to the lobby
+    if (campaign_id == k_digsite_campaign_id)
+        return (e_map_id)next_map_id;
     if (g_level_globals.enabled && campaign_id != -1 && map_id != -1) {
         internal_critical_section_enter(22);
         c_data_iterator<levels_campaign_datum> iterator;
@@ -727,6 +739,15 @@ extern "C" void levels_add_map(const s_levels_map_source *source, bool byte_swap
         {
             csnzprintf(map->name, 256, "%s\\%s", map_directory, source->scenario_file);
             csnzprintf(map->image_file_base, 256, "%s\\%s", map_directory, source->image_file_base);
+#if !defined(_XBOX) || defined(__clang__)
+            // PC: an add-on that has its .mapinfo but not yet its .map (Digsite's missions before their maps are
+            // converted) is listed but not started (gui_selected_items_level.cpp, gui_screen_pregame_lobby.cpp)
+            char map_path[260];
+            csnzprintf(map_path, sizeof(map_path), "%s.map", map->name);
+            s_file_reference map_file;
+            if (!file_reference_create_from_path(&map_file, map_path, false) || !file_exists(&map_file))
+                map->flags |= 1 << k_levels_map_flag_port_map_missing;
+#endif
         }
         else
         {

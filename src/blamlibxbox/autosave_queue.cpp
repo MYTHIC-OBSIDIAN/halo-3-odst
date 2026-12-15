@@ -235,8 +235,14 @@ extern "C" void levels_load_campaign_file(s_file_reference *file, const char *ma
                     network_blf_read_next_known_chunk(buffer, file_size, byte_swap, '_eof', 1, &chunk_size,
                         &chunk_buffer, 0, 0, &eof_found) &&
                     chunk_buffer && chunk_size == sizeof(s_blf_chunk_end_of_file_with_rsa) && eof_found &&
-                    network_blf_verify_end_of_file(buffer, file_size, byte_swap, chunk_buffer - sizeof(s_blf_header),
-                        _blf_file_authentication_signature))
+                    (network_blf_verify_end_of_file(buffer, file_size, byte_swap, chunk_buffer - sizeof(s_blf_header),
+                        _blf_file_authentication_signature)
+#if !defined(_XBOX) || defined(__clang__)
+                    // PC: an add-on's unsigned file (authentication none) is accepted, as in the Halo 3 port
+                    || (downloadable && network_blf_verify_end_of_file(buffer, file_size, byte_swap,
+                        chunk_buffer - sizeof(s_blf_header), _blf_file_authentication_none))
+#endif
+                    ))
                 {
                     valid = true;
                 }
@@ -276,8 +282,14 @@ extern "C" void levels_load_mapinfo_file(s_file_reference *file, const char *map
                     chunk_buffer &&
                     chunk_size == sizeof(s_blf_chunk_end_of_file_with_rsa) &&
                     eof_found &&
-                    network_blf_verify_end_of_file(buffer, file_size, byte_swap, chunk_buffer - sizeof(s_blf_header),
-                        _blf_file_authentication_signature))
+                    (network_blf_verify_end_of_file(buffer, file_size, byte_swap, chunk_buffer - sizeof(s_blf_header),
+                        _blf_file_authentication_signature)
+#if !defined(_XBOX) || defined(__clang__)
+                    // PC: an add-on's unsigned file (authentication none) is accepted, as in the Halo 3 port
+                    || (downloadable && network_blf_verify_end_of_file(buffer, file_size, byte_swap,
+                        chunk_buffer - sizeof(s_blf_header), _blf_file_authentication_none))
+#endif
+                    ))
                 {
                     valid = true;
                 }

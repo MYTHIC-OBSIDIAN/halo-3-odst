@@ -714,6 +714,10 @@ extern "C" e_async_completion network_storage_cache_load_bitmap_file(s_cache_loa
             s_cache_load_chunk *chunk = static_cast<s_cache_load_chunk *>(network_blf_find_chunk_in_file(
                 operation->buffer, operation->file_size, 0x6d617069, 1, _blf_file_authentication_signature, &chunk_size));
 #if !defined(_XBOX) || defined(__clang__)
+            // an add-on's unsigned image file (authentication none) is accepted, as in the Halo 3 port
+            if (!chunk)
+                chunk = static_cast<s_cache_load_chunk *>(network_blf_find_chunk_in_file(
+                    operation->buffer, operation->file_size, 0x6d617069, 1, _blf_file_authentication_none, &chunk_size));
             // the chunk payload's version and size are big-endian file data, which the Xbox loads natively;
             // a little-endian host must swap them (0x59c2 would read as 0xc2590000 and reject the image)
             const long chunk_version = (chunk && chunk_size > 8u) ? (long)byte_swap_long((unsigned long)chunk->version) : -1;

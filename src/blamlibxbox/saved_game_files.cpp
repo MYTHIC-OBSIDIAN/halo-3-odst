@@ -114,6 +114,7 @@
 #include "saved_games/saved_game_scope_lock.h"
 #include "saved_games/content_item_types.h"
 #include "saved_games/game_state_header_types.h"
+#include "game/odst_campaign_maps.h"
 #include "saved_games/game_state_saved_header.h"
 #include "interface/c_player_marketplace.h"
 #include "interface/marketplace_consume_assets_task.h"
@@ -2646,6 +2647,9 @@ void saved_game_files_write_saved_game_state(const game_state_header *header, lo
 {
     (void)header_size;
     if (!header || !buffer || buffer_size < 0x7e0000)
+        return;
+    // PC: a Digsite mission keeps no saved game: the profiles' campaign save (Resume) stays ODST's
+    if (header->game_options.game_mode == 1 && header->game_options.campaign_id == k_digsite_campaign_id)
         return;
     saved_game_files_wait_for_async_autosave(-1);
     s_saved_game_async_autosave_target local_targets[4];

@@ -30,6 +30,7 @@
 
 #include "main/levels_globals.h"
 #include "main/levels.h"
+#include "game/odst_campaign_maps.h"
 #include "interface/controller_inline.h"
 #include "interface/c_player_profile.h"
 #include "game/game_engine_string_types.h"
@@ -316,6 +317,21 @@ bool c_gui_level_subitem_selectable_item_datasource::initialize_levels(long cont
                 bool unlocked = false;
                 if (level_index >= 0 && level_index < 32)
                     unlocked = (player->campaign.campaign_map_unlocked[level_index >> 5] & (1UL << (level_index & 31))) != 0;
+                if (campaign == k_digsite_campaign_id) {
+                    // PC: every Digsite mission is open; one whose map is not installed yet is listed but locked
+                    const bool missing = (level.flags & (1 << k_levels_map_flag_port_map_missing)) != 0;
+                    s_gui_level_list_entry &entry = m_entries[m_item_count];
+                    gui_selected_items_level_wstring_copy(entry.m_name, level.display_name, 32);
+                    char item_storage[sizeof(c_gui_level_selected_item)];
+                    c_gui_level_selected_item *item = (c_gui_level_selected_item *)item_storage;
+                    entry.m_item = *new (item) c_gui_level_selected_item(level.display_name,
+                        missing ? L"This mission's map is not installed yet: put its converted .map file in data\\dlc\\Digsite."
+                                : level.description,
+                        campaign, (e_map_id)level.unique_id, missing ? 1 : 0, 2);
+                    unlocked_found = true;
+                    ++m_item_count;
+                    continue;
+                }
                 if (unlocked || index == 0 || completed_hub) {
                     s_gui_level_list_entry &entry = m_entries[m_item_count];
                     gui_selected_items_level_wstring_copy(entry.m_name, level.display_name, 32);

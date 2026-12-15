@@ -635,6 +635,9 @@ static const c_network_session_parameters::s_network_session_parameters_internal
 
 static bool pregame_setup_campaign_map_unlocked(e_campaign_id campaign_id, e_map_id map_id)
 {
+    // PC: a Digsite mission belongs only to the Digsite lobby, where every one is open
+    if (campaign_id == k_digsite_campaign_id)
+        return false;
     levels_map_datum level;
     if (!levels_try_and_get_datum(g_level_globals.map_levels, map_id, (s_datum *)&level) || !test_bit(level.flags, 2))
         return false;
@@ -658,6 +661,92 @@ static bool pregame_setup_set_coop_map(e_campaign_id campaign_id, e_map_id map_i
 }
 
 static const e_map_id k_campaign_hub_map_id = (e_map_id)0x1388;
+
+// ---- PC: Digsite (odst_campaign_maps.h, gui_pregame_setup_manager.h) ----
+
+static bool g_gui_digsite_lobby_requested = false;
+static long g_gui_digsite_map_id = _map_id_none; // the mission last chosen in the Digsite lobby
+
+static long gui_digsite_get_map_ids(long (&map_ids)[64])
+{
+    long count = 64;
+    levels_get_campaign_map_ids(k_digsite_campaign_id, map_ids, &count);
+    return count;
+}
+
+static bool gui_digsite_map_listed(long map_id)
+{
+    long map_ids[64];
+    const long count = gui_digsite_get_map_ids(map_ids);
+    for (long i = 0; i < count; ++i)
+        if (map_ids[i] == map_id)
+            return true;
+    return false;
+}
+
+static bool gui_digsite_map_missing(long map_id)
+{
+    levels_map_datum level;
+    return !levels_try_and_get_datum(g_level_globals.map_levels, map_id, (s_datum *)&level) ||
+        test_bit(level.flags, k_levels_map_flag_port_map_missing);
+}
+
+// the mission the lobby opens on: the one last chosen, else the first whose map is there, else the first
+static long gui_digsite_default_map_id()
+{
+    if (g_gui_digsite_map_id != _map_id_none && gui_digsite_map_listed(g_gui_digsite_map_id))
+        return g_gui_digsite_map_id;
+    long map_ids[64];
+    const long count = gui_digsite_get_map_ids(map_ids);
+    for (long i = 0; i < count; ++i)
+        if (!gui_digsite_map_missing(map_ids[i]))
+            return map_ids[i];
+    return count > 0 ? map_ids[0] : _map_id_none;
+}
+
+// a Digsite mission as the squad's map, from its start: no armaments, progression or hub return carried in
+static bool gui_digsite_set_session_map(long map_id, short insertion_point)
+{
+    if (map_id == _map_id_none)
+        return false;
+    s_pregame_campaign_setup_snapshot payload = {};
+    return pregame_setup_set_coop_map((e_campaign_id)k_digsite_campaign_id, (e_map_id)map_id, insertion_point,
+        payload.campaign_players, payload.campaign_progression, &payload.hub_return);
+}
+
+static bool gui_digsite_session_campaign(e_campaign_id *campaign_id, e_map_id *map_id)
+{
+    *campaign_id = _campaign_id_none;
+    *map_id = _map_id_none;
+    return network_life_cycle_session_get_map(campaign_id, map_id) && *campaign_id == k_digsite_campaign_id;
+}
+
+extern "C" bool gui_digsite_lobby_requested(void)
+{
+    return g_gui_digsite_lobby_requested;
+}
+
+extern "C" bool gui_digsite_lobby_active(void)
+{
+    e_campaign_id campaign_id;
+    e_map_id map_id;
+    return network_life_cycle_squad_session_get_ui_game_mode() == _gui_game_mode_campaign &&
+        gui_digsite_session_campaign(&campaign_id, &map_id);
+}
+
+extern "C" bool gui_digsite_campaign_available(void)
+{
+    long map_ids[64];
+    return gui_digsite_get_map_ids(map_ids) > 0;
+}
+
+extern "C" bool gui_digsite_session_map_missing(void)
+{
+    e_campaign_id campaign_id;
+    e_map_id map_id;
+    return gui_digsite_lobby_active() && gui_digsite_session_campaign(&campaign_id, &map_id) &&
+        gui_digsite_map_missing(map_id);
+}
 
 static bool pregame_setup_can_resume_hub(e_controller_index controller)
 {
@@ -700,6 +789,13 @@ void gui_pregame_setup_manager_sync_coop_campaign(e_controller_index controller,
     const s_network_session_parameter_map *current = parameters ? parameters->map.get() : 0;
     if (!current)
         return;
+    if (g_gui_digsite_lobby_requested)
+    {
+        // PC: the Digsite lobby keeps its mission (no saved game holds one)
+        if (current->campaign_id != k_digsite_campaign_id)
+            gui_digsite_set_session_map(gui_digsite_default_map_id(), 0);
+        return;
+    }
 
     const short insertion_point = (short)network_banhammer_find_cheaters_in_current_session();
     const long difficulty = user_interface_game_settings_get_campaign_difficulty();
@@ -825,7 +921,33 @@ extern "C" void gui_pregame_setup_manager_apply_pending_setup(c_gui_pregame_setu
         s_pregame_stored_campaign_setup campaign_settings;
         memcpy(&campaign_settings, &setup->data, sizeof(campaign_settings));
         const s_pregame_stored_campaign_setup *campaign = &campaign_settings;
-        if (campaign->valid == k_campaign_setup_session_snapshot)
+        if (g_gui_digsite_lobby_requested)
+        {
+            // PC: the Digsite lobby: the mission last chosen there (or the session's, kept across a change of network),
+            // the campaign's own difficulty, scoring and skulls
+            long map_id = gui_digsite_default_map_id();
+            short insertion_point = 0;
+            if (campaign->valid == k_campaign_setup_session_snapshot && campaign->campaign_id == k_digsite_campaign_id &&
+                gui_digsite_map_listed(campaign->map_id))
+            {
+                map_id = campaign->map_id;
+                insertion_point = campaign->insertion_point;
+            }
+            if (gui_digsite_set_session_map(map_id, insertion_point))
+            {
+                const bool settings_valid = campaign->valid && campaign->difficulty >= 0 && campaign->difficulty < 4;
+                network_squad_session_set_campaign_difficulty(settings_valid ?
+                    (e_campaign_difficulty_level)campaign->difficulty : _campaign_difficulty_level_normal);
+                network_squad_session_set_campaign_metagame_scoring(settings_valid ? campaign->metagame_scoring : 0);
+                network_squad_session_set_primary_skulls(settings_valid ?
+                    campaign->primary_skulls & controller_get_signed_in_mask1() & 0x1ff : 0);
+                network_squad_session_set_secondary_skulls(settings_valid ?
+                    campaign->secondary_skulls & controller_get_signed_in_mask() & 0x7f : 0);
+                break;
+            }
+            g_gui_digsite_lobby_requested = false; // no Digsite missions: the campaign lobby as ever
+        }
+        if (campaign->valid == k_campaign_setup_session_snapshot && campaign->campaign_id != k_digsite_campaign_id)
         {
             s_pregame_campaign_setup_snapshot snapshot;
             memcpy(&snapshot, &setup->data, sizeof(snapshot));
@@ -1186,6 +1308,7 @@ extern "C" bool gui_pregame_setup_manager_get_film_map_title(void *context, wcha
 // @address 0x4790c8 gui_pregame_setup_manager_initialize_squad_for_mode
 bool gui_pregame_setup_manager_initialize_squad_for_mode(long game_mode)
 {
+    g_gui_digsite_lobby_requested = false; // PC: any mode chosen is not Digsite (..._for_digsite)
     bool success = true;
     bool is_new_session = false;
     if (!user_interface_squad_exists())
@@ -1208,6 +1331,17 @@ bool gui_pregame_setup_manager_initialize_squad_for_mode(long game_mode)
         }
         g_pregame_setup_manager.m_pending_setup_valid = false;
     }
+    return success;
+}
+
+// PC: the Switch Lobby's DIGSITE: the campaign mode, its setup (applied by gui_pregame_setup_manager_apply_pending_setup)
+// Digsite's
+extern "C" bool gui_pregame_setup_manager_initialize_squad_for_digsite(void)
+{
+    if (!gui_digsite_campaign_available())
+        return false;
+    const bool success = gui_pregame_setup_manager_initialize_squad_for_mode(_gui_game_mode_campaign);
+    g_gui_digsite_lobby_requested = success;
     return success;
 }
 
@@ -1394,7 +1528,7 @@ void c_gui_pregame_setup_manager::set_selected_item(
             (test_bit(level.flags, 2) || resume_hub))
         {
             s_pregame_campaign_setup_snapshot payload = {};
-            if (valid_controller && user_interface_squad_get_player_count() == 1)
+            if (valid_controller && user_interface_squad_get_player_count() == 1 && campaign_id != k_digsite_campaign_id)
             {
                 // The PC stores solo GPDT in the checkpoint's game options.
                 game_options saved_options;
@@ -1407,7 +1541,13 @@ void c_gui_pregame_setup_manager::set_selected_item(
             map_set = pregame_setup_set_coop_map(campaign_id, map_id, insertion_point, payload.campaign_players,
                 payload.campaign_progression, &payload.hub_return);
         }
-        if (map_set)
+        if (map_set && campaign_id == k_digsite_campaign_id)
+        {
+            // PC: a Digsite mission is remembered for the Digsite lobby, not stored as the campaign's setup
+            g_gui_digsite_map_id = map_id;
+            m_item_locked[selected_item->get_selection_type()] = locked;
+        }
+        else if (map_set)
         {
             setup.campaign = last_setup->campaign;
             setup_changed = true;

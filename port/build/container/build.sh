@@ -605,6 +605,14 @@ EOF
           install -D -m 0644 "$icon" "$WIN_STAGE/bin/hd_map_icons/$(basename "$icon")"
         fi
       done
+      # Optional local add-ons (not in the repository): build-pc/dlc/<name>/ (for Digsite, the Switch Lobby row DIGSITE:
+      # digsite.campaign, the missions .mapinfo, pictures and, once converted, .map files), staged as data/dlc/<name>,
+      # the drop-in add-on directory of the portable data directory (port/sdk/kernel/content.c)
+      for item in /src/build-pc/dlc/*/*; do
+        if [ -f "$item" ]; then
+          install -D -m 0644 "$item" "$WIN_STAGE/data/dlc/$(basename "$(dirname "$item")")/$(basename "$item")"
+        fi
+      done
       printf "%s\n" "$version"                    > "$WIN_STAGE/VERSION"
       printf "%s\n" "$shader_abi"                 > "$WIN_STAGE/SHADER_ABI"
       cp /etc/odst-build-manifest                 "$WIN_STAGE/BUILD_MANIFEST.txt"

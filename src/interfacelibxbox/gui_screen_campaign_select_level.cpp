@@ -641,7 +641,8 @@ void c_gui_screen_campaign_select_level::initialize()
     m_controller = controller_get_first_signed_in_controller();
     m_can_resume_solo = false;
     m_can_resume_coop = false;
-    if ((unsigned long)m_controller < 4)
+    // PC: a Digsite mission keeps no saved game: nothing to resume or overwrite
+    if ((unsigned long)m_controller < 4 && !gui_digsite_lobby_active())
     {
         const long player_count = user_interface_squad_get_player_count();
         game_options saved_options;

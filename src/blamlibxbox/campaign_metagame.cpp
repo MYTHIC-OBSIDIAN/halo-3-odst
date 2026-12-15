@@ -842,7 +842,7 @@ extern "C" void campaign_metagame_grant_score_achievements(void)
             table[10] = -1;
             table[1] = 13; table[2] = 14; table[3] = 15; table[4] = 16; table[5] = 17;
             table[6] = 18; table[7] = 19; table[8] = 20; table[9] = 21;
-            int index = levels_get_campaign_map_index(g->options.campaign_id, g->options.map_id);
+            int index = levels_get_campaign_progress_map_index(g->options.campaign_id, g->options.map_id);
             if (index >= 0 && (unsigned)index < 11)
                 value = table[index];
         }

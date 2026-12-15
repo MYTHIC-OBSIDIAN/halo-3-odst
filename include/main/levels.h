@@ -55,6 +55,12 @@ extern "C" e_async_completion levels_enumerate_info_files(s_levels_enumeration_t
 extern "C" void levels_add_campaign(const s_levels_campaign_source *source, bool byte_swap, const char *map_directory, bool downloadable);
 e_map_id levels_get_campaign_next_map_id(e_campaign_id campaign_id, e_map_id map_id);
 
+// PC: a map flag no mapinfo sets: an add-on map whose .map file was not beside its .mapinfo when it was enumerated
+const long k_levels_map_flag_port_map_missing = 15;
+// PC: the index of a map in its campaign for the profiles' campaign progress, achievements and rewards: as
+// levels_get_campaign_map_index, but -1 for an add-on campaign that keeps no progress (Digsite, odst_campaign_maps.h)
+extern "C" short levels_get_campaign_progress_map_index(long campaign_id, long map_id);
+
 void levels_initialize_for_new_map();
 void levels_dispose_from_old_map();
 

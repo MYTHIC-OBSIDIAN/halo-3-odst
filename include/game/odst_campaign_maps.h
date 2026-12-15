@@ -12,4 +12,14 @@ enum
     k_campaign_intro_map_id = 0x1004,
 };
 
+// PC: Digsite, the restored pre-release missions (the Switch Lobby's DIGSITE): an add-on campaign of its own
+// (<data>/dlc/Digsite: digsite.campaign, a .mapinfo, its pictures and its .map per mission). Its missions are not
+// ODST's campaign: they leave the profiles' campaign progress, achievements and saved game alone, each returns to the
+// lobby when won, and its lobby lists every one of them unlocked.
+enum
+{
+    k_digsite_campaign_id = 100,
+    k_digsite_first_map_id = 19000, // Mombasa Streets (h100), Rooftops (sc110), Underground (sc100): 19000..19002
+};
+
 #endif // GAME_ODST_CAMPAIGN_MAPS_H

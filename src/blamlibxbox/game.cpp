@@ -70,6 +70,7 @@
 #include "game/game_time.h"
 #include "interface/chud/chud_messaging.h"
 #include "main/levels.h"
+#include "game/odst_campaign_maps.h"
 #include "physics/breakable_surfaces.h"
 #include "saved_games/saved_film.h"
 #include "scenario/scenario_map_variant.h"
@@ -1691,7 +1692,9 @@ void game_update_campaign_map_entry_profiles(const game_options &options)
 {
     if (options.game_mode != 1 || options.game_playback || options.survival_mode_enabled)
         return;
-    const long map_index = levels_get_campaign_map_index(options.campaign_id, options.map_id);
+    if (options.campaign_id == k_digsite_campaign_id)
+        return; // PC: Digsite keeps no campaign progress (odst_campaign_maps.h)
+    const long map_index = levels_get_campaign_progress_map_index(options.campaign_id, options.map_id);
 #if defined(HALO3_64BIT)
     s_datum level;
     const bool save_resume = game_campaign_has_multiple_players() &&
@@ -1772,7 +1775,7 @@ static void game_set_insertion_point_completed(short insertion_point, bool compl
     if (game_is_cooperative())
         return;
 
-    int map = levels_get_campaign_map_index(globals->options.campaign_id, globals->options.map_id);
+    int map = levels_get_campaign_progress_map_index(globals->options.campaign_id, globals->options.map_id);
     if ((unsigned int)map > 31)
         return;
 
@@ -2384,8 +2387,10 @@ extern "C" void game_record_campaign_completion(void)
     game_options *options = &game_globals->options;
     if (options->game_mode != 1 || options->survival_mode_enabled || options->map_id == -1)
         return;
+    if (options->campaign_id == k_digsite_campaign_id)
+        return; // PC: Digsite keeps no campaign progress or achievements (odst_campaign_maps.h)
 
-    long map_index = levels_get_campaign_map_index(options->campaign_id, options->map_id);
+    long map_index = levels_get_campaign_progress_map_index(options->campaign_id, options->map_id);
     e_campaign_game_mode campaign_game_mode = game_campaign_is_multiplayer() ? _campaign_game_mode_cooperative : _campaign_game_mode_solo;
     long difficulty = options->campaign_difficulty;
     __int64 time = _time64(0);
