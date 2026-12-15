@@ -1,6 +1,8 @@
 // networkinglibxbox/network_session_interface.obj: from the records 0x8a348 0x8b790 0x8b7e8 0x8dc48 0x90828 0x90a28 0x1cee08 0x3a2f98 0x3b08f8 0x3b0980 0x3b0a50 0x3b0b28 0x3b0b80 0x3b0c68 0x3b0cf0 0x3b0e20 0x3b0ed8 0x3b0fa0 0x3b11c0 0x3b1298 0x3b1390 0x3b1480 0x3b15a0 0x3b1740 0x3b1850 0x3b1970 0x3b19e8 0x3b1b00 0x3b1bd8 0x3b1cb0 0x3b1d88 0x3b1e60 0x3b2060 0x3b21e0 0x3b22f0 0x3b23c8 0x3b24d8 0x3b2788 0x3b29e0 0x3b2ad0 0x3b2ba8 0x3b2c80 0x3b2d08 0x3b2db8 0x3b2e38 0x3b2f20 0x3b2fc8 0x3b3110 0x3b3190 0x3b3608 0x3b37e0 0x3b38d8 0x3b3d28 0x3b4100 0x3b4450 0x3b4610 0x3b4bd0 0x3b4e98 0x3b4f60 0x3b5630 0x3b5738 0x3b5898 0x3b5930 0x3b59c0 0x3b5a50 0x3b5b20 0x3b5bf0 0x3b5cc0 0x3b5e68 0x3c6338 0x3cd980 0x3d1de0 0x412d08 0x412dc0 0x46d7f8 0x46d8b0 0x46d968 0x46f8f8 0x495440
 // @flags /TP /O2 /Oc
 
+#include "game/odst_campaign_maps.h"
+#include "interface/gui_pregame_setup_manager.h"
 #include "networking/network_build_identifiers.h"
 #include "networking/logic/network_search_types.h"
 #include "networking/online/online_url_version.h"
@@ -784,6 +786,12 @@ bool network_squad_session_set_coop_game_options(e_campaign_id campaign_id, e_ma
 {
   bool result = false;
   s_network_session *session = 0;
+#if defined(HALO3_64BIT)
+  // PC: the campaign's missions and Digsite's each belong to their own lobby: a Digsite mission only while Switch
+  // Lobby's DIGSITE asked for the Digsite lobby, a campaign mission only while it did not
+  if ((campaign_id == k_digsite_campaign_id) != gui_digsite_lobby_requested())
+    return false;
+#endif
   if (network_life_cycle_in_squad_session(&session) && session->established()) {
     if (session->get_session_membership()->is_leader()) {
       s_session_membership *parameters = network_session_interface_parameters(session);
