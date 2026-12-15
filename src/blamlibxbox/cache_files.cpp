@@ -515,10 +515,25 @@ static __forceinline void cache_files_header_construct(s_cache_file_header *head
     header->ranges[5].start = 0;
     header->ranges[5].size = 0;
 }
+#if !defined(_XBOX) || defined(__clang__)
+// PC: "MCC->360 CONVERTED MAP (UNSIGNED)" at the start of signature[]: a map converted from MCC (Digsite's missions,
+// the Halo 3 port's port/tools/mcc-convert, MCC_GAME=odst), unsigned; its sections are hashed as usual
+static bool cache_file_header_is_converted_map(const s_cache_file_header *header)
+{
+    static const char k_marker[] = "MCC->360 CONVERTED MAP (UNSIGNED)";
+    return memcmp(header->signature, k_marker, sizeof(k_marker) - 1) == 0;
+}
+#endif
+
 // @address 0x1a10b0 cache_file_header_verify_signature
 extern "C" unsigned char cache_file_header_verify_signature(const s_cache_file_header *header)
 {
     bool result = false;
+#if !defined(_XBOX) || defined(__clang__)
+    if (header->header_signature == k_cache_file_header_signature && header->footer_signature == k_cache_file_footer_signature &&
+        cache_file_header_is_converted_map(header))
+        return true;
+#endif
     if (header->header_signature == k_cache_file_header_signature && header->footer_signature == k_cache_file_footer_signature)
     {
         s_cache_file_header copy;
@@ -846,6 +861,11 @@ bool scenario_tags_load(const char *scenario_path)
                     memcpy(security->signature, cache_file_globals_get_header()->signature, sizeof(security->signature));
                     main_update_idle_tasks();
                     s_cache_file_security_globals *verified = cache_file_get_security_globals();
+#if !defined(_XBOX) || defined(__clang__)
+                    if (cache_file_header_is_converted_map(cache_file_globals_get_header()))
+                        success = true;   // PC: a converted map: no signature to check
+                    else
+#endif
                     success = security_verify_signature(&verified->hash, verified->signature);
             if (!success) OutputDebugStringA("scenario_tags_load: signature verification failed\n");
                     if (success)
