@@ -1,5 +1,8 @@
 // graphicslibxbox/rasterizer_hue_saturation.obj: from the records 0x1849e8 0x184e60
 // @flags /TP /O2 /Oc
+#if !defined(_XBOX) || defined(__clang__)
+#include "../../port/sdk/input/port_input.h"
+#endif
 #include <xtl.h>
 #include "cseries/crt_xdk.h"
 #include "math/real_math_types.h"
@@ -138,6 +141,21 @@ extern "C" void rasterizer_set_hue_saturation_constants(
     float blue = filter->blue * RASTERIZER_HUE_SATURATION_PIN(parameters->color_filter.blue, 0.0f, 1.0f);
     float brightness_squared = brightness * brightness;
     float scale = brightness_squared * 10.0f + 1.0f;
+#if !defined(_XBOX) || defined(__clang__)
+    // PC: the lighting tuning keys. Saturation (F11/F12) scales the matrix's own; contrast (F2/F3) stretches the
+    // filtered colour about a middle grey of 0.18: k (c - 0.18) + 0.18.
+    saturation *= port_input_tuning_saturation();
+    const float contrast = port_input_tuning_contrast();
+    const float contrast_offset = (contrast - 1.0f) * (brightness_squared + 0.18f);
+    real_rgb_color contrast_filter_offset;
+    contrast_filter_offset.red = offset->red * contrast + contrast_offset;
+    contrast_filter_offset.green = offset->green * contrast + contrast_offset;
+    contrast_filter_offset.blue = offset->blue * contrast + contrast_offset;
+    offset = &contrast_filter_offset;
+    red *= contrast;
+    green *= contrast;
+    blue *= contrast;
+#endif
     XMMATRIX filter_matrix;
     filter_matrix = XMMatrixIdentity();
     filter_matrix._11 = scale * red;

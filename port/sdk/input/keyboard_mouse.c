@@ -286,17 +286,22 @@ static void toggle_hd(void)
     port_config_save();
 }
 
-// Lighting tuning keys (temporary, asked for while matching Digsite's Mombasa Streets to a reference picture):
-// F5 / F6 exposure down / up, F7 / F8 bloom down / up, F4 both back to the map's own. A tap is one step (a quarter stop;
-// bloom x1.1 or /1.1); held past a third of a second the value keeps moving (1.5 stops a second; bloom x2 a second).
-// Neither has a limit. Each change is written to the log, for the map's settings.
-static volatile int g_tune_steps[2];  // taps not yet applied: exposure, bloom (window thread -> render thread)
+// Lighting tuning keys (temporary, asked for while matching Digsite's Mombasa Streets to a reference picture), each pair
+// down / up: F5 / F6 exposure, F7 / F8 bloom, F2 / F3 contrast, F11 / F12 saturation; F4 puts all back to the map's own.
+// A tap is one step (a quarter stop of exposure; the others x1.1 or /1.1); held past a third of a second the value keeps
+// moving (exposure 1.5 stops a second, bloom and saturation x2 a second, contrast x1.41 a second). None has a limit.
+// Each change is written to the log, for the map's settings.
+enum { k_tune_exposure, k_tune_bloom, k_tune_contrast, k_tune_saturation, k_tune_count };
+static const enum e_port_key g_tune_down_keys[k_tune_count] = { k_port_key_f5, k_port_key_f7, k_port_key_f2, k_port_key_f11 };
+static const enum e_port_key g_tune_up_keys[k_tune_count] = { k_port_key_f6, k_port_key_f8, k_port_key_f3, k_port_key_f12 };
+static const float g_tune_tap[k_tune_count] = { 0.25f, 0.13750352f, 0.13750352f, 0.13750352f }; // log2(1.1)
+static const float g_tune_rate[k_tune_count] = { 1.5f, 1.0f, 0.5f, 1.0f };                       // a second, held
+static volatile int g_tune_steps[k_tune_count];  // taps not yet applied (window thread -> render thread)
 static volatile int g_tune_reset;
-static volatile unsigned long g_tune_pressed[2]; // GetTickCount of the held key's press, per value
-static float g_tune_exposure;         // stops (render thread)
-static float g_tune_bloom_stops;      // bloom multiplier = 2^this (render thread)
-static unsigned long g_tune_last;     // GetTickCount of the last update
-static int g_tune_changed;            // changed since the last log line
+static volatile unsigned long g_tune_pressed[k_tune_count]; // GetTickCount of the key's press
+static float g_tune_stops[k_tune_count];         // exposure in stops; the others' multipliers are 2^this (render thread)
+static unsigned long g_tune_last;                // GetTickCount of the last update
+static int g_tune_changed;                       // changed since the last log line
 static unsigned long g_tune_last_report;
 
 static void tune_number(char *out, float value) // +1.25 style, two decimals
@@ -319,22 +324,25 @@ static float tune_pow2(float stops)
 {
     // 2^stops without libm: whole stops by doubling, the rest by a short series
     float scale = 1.0f;
-    while (stops >= 1.0f) { scale *= 2.0f; stops -= 1.0f; }
-    while (stops < 0.0f) { scale *= 0.5f; stops += 1.0f; }
+    while (stops >= 1.0f && scale < 1e30f) { scale *= 2.0f; stops -= 1.0f; }
+    while (stops < 0.0f && scale > 1e-30f) { scale *= 0.5f; stops += 1.0f; }
+    if (stops < 0.0f || stops >= 1.0f)
+        return scale;
     const float x = stops * 0.69314718f;
     return scale * (1.0f + x * (1.0f + x * (0.5f + x * (0.16666667f + x * (0.04166667f + x * 0.00833333f)))));
 }
 
 static void tune_report(void)
 {
-    char exposure[32], bloom[32];
-    tune_number(exposure, g_tune_exposure);
-    tune_number(bloom, tune_pow2(g_tune_bloom_stops));
-    port_write_error("port: tuning: exposure ");
-    port_write_error(exposure);
-    port_write_error(" stops, bloom x");
-    port_write_error(bloom + 1);
-    port_write_error(" (F5/F6 exposure, F7/F8 bloom, F4 reset)\n");
+    static const char *const names[k_tune_count] = { "exposure ", " stops, bloom x", ", contrast x", ", saturation x" };
+    port_write_error("port: tuning: ");
+    for (int value = 0; value < k_tune_count; value++) {
+        char number[48];
+        tune_number(number, value == k_tune_exposure ? g_tune_stops[value] : tune_pow2(g_tune_stops[value]));
+        port_write_error(names[value]);
+        port_write_error(value == k_tune_exposure ? number : number + 1);
+    }
+    port_write_error(" (F5/F6 exposure, F7/F8 bloom, F2/F3 contrast, F11/F12 saturation, F4 reset)\n");
 }
 
 PORT_MS_ABI void port_input_tuning_update(void)
@@ -345,32 +353,24 @@ PORT_MS_ABI void port_input_tuning_update(void)
         seconds = 0.25f; // a stall does not jump the value
     g_tune_last = now;
     if (__atomic_exchange_n(&g_tune_reset, 0, __ATOMIC_ACQ_REL)) {
-        g_tune_exposure = 0.0f;
-        g_tune_bloom_stops = 0.0f;
+        for (int value = 0; value < k_tune_count; value++)
+            g_tune_stops[value] = 0.0f;
         g_tune_changed = 1;
     }
-    const int exposure_steps = __atomic_exchange_n(&g_tune_steps[0], 0, __ATOMIC_ACQ_REL);
-    const int bloom_steps = __atomic_exchange_n(&g_tune_steps[1], 0, __ATOMIC_ACQ_REL);
-    if (exposure_steps || bloom_steps) {
-        g_tune_exposure += (float)exposure_steps * 0.25f;
-        g_tune_bloom_stops += (float)bloom_steps * 0.13750352f; // log2(1.1)
-        g_tune_changed = 1;
-    }
-    static const enum e_port_key down_keys[2] = { k_port_key_f5, k_port_key_f7 };
-    static const enum e_port_key up_keys[2] = { k_port_key_f6, k_port_key_f8 };
-    static const float rates[2] = { 1.5f, 1.0f };
-    for (int value = 0; value < 2; value++) {
-        const int down = g_keys[down_keys[value]], up = g_keys[up_keys[value]];
+    int holding = 0;
+    for (int value = 0; value < k_tune_count; value++) {
+        const int steps = __atomic_exchange_n(&g_tune_steps[value], 0, __ATOMIC_ACQ_REL);
+        if (steps) {
+            g_tune_stops[value] += (float)steps * g_tune_tap[value];
+            g_tune_changed = 1;
+        }
+        const int down = g_keys[g_tune_down_keys[value]], up = g_keys[g_tune_up_keys[value]];
+        holding |= down | up;
         if (down == up || now - __atomic_load_n(&g_tune_pressed[value], __ATOMIC_RELAXED) < 333u)
             continue;
-        const float change = (up ? rates[value] : -rates[value]) * seconds;
-        if (value == 0)
-            g_tune_exposure += change;
-        else
-            g_tune_bloom_stops += change;
+        g_tune_stops[value] += (up ? g_tune_rate[value] : -g_tune_rate[value]) * seconds;
         g_tune_changed = 1;
     }
-    const int holding = g_keys[k_port_key_f5] || g_keys[k_port_key_f6] || g_keys[k_port_key_f7] || g_keys[k_port_key_f8];
     if (g_tune_changed && (!holding || now - g_tune_last_report >= 250u)) {
         g_tune_changed = 0;
         g_tune_last_report = now;
@@ -380,12 +380,22 @@ PORT_MS_ABI void port_input_tuning_update(void)
 
 PORT_MS_ABI float port_input_tuning_exposure(void)
 {
-    return g_tune_exposure;
+    return g_tune_stops[k_tune_exposure];
 }
 
 PORT_MS_ABI float port_input_tuning_bloom(void)
 {
-    return tune_pow2(g_tune_bloom_stops);
+    return tune_pow2(g_tune_stops[k_tune_bloom]);
+}
+
+PORT_MS_ABI float port_input_tuning_contrast(void)
+{
+    return tune_pow2(g_tune_stops[k_tune_contrast]);
+}
+
+PORT_MS_ABI float port_input_tuning_saturation(void)
+{
+    return tune_pow2(g_tune_stops[k_tune_saturation]);
 }
 
 PORT_MS_ABI void port_input_key(enum e_port_key key, int down)
@@ -406,10 +416,11 @@ PORT_MS_ABI void port_input_key(enum e_port_key key, int down)
                 __atomic_store_n(&g_shader_pack_toggle, 1, __ATOMIC_RELEASE);
             if (key == k_port_key_f4)
                 __atomic_store_n(&g_tune_reset, 1, __ATOMIC_RELEASE);
-            if (key >= k_port_key_f5 && key <= k_port_key_f8) {
-                const int value = key >= k_port_key_f7;
-                __atomic_store_n(&g_tune_pressed[value], GetTickCount(), __ATOMIC_RELAXED);
-                __atomic_add_fetch(&g_tune_steps[value], key == k_port_key_f6 || key == k_port_key_f8 ? 1 : -1, __ATOMIC_RELEASE);
+            for (int value = 0; value < k_tune_count; value++) {
+                if (key == g_tune_down_keys[value] || key == g_tune_up_keys[value]) {
+                    __atomic_store_n(&g_tune_pressed[value], GetTickCount(), __ATOMIC_RELAXED);
+                    __atomic_add_fetch(&g_tune_steps[value], key == g_tune_up_keys[value] ? 1 : -1, __ATOMIC_RELEASE);
+                }
             }
         }
         g_keys[key] = down != 0;
