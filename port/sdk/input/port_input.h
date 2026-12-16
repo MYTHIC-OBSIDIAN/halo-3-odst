@@ -91,7 +91,9 @@ void port_input_script_kbm(int code, int down);
 PORT_MS_ABI void port_input_keyboard_attach(int attached);
 PORT_MS_ABI void port_input_key(enum e_port_key key, int down);
 PORT_MS_ABI int port_input_take_shader_pack_toggle(void);
-// Lighting tuning keys (keyboard_mouse.c): the exposure offset in stops (F5/F6) and the bloom multiplier (F7/F8)
+// Lighting tuning keys (keyboard_mouse.c): the exposure offset in stops (F5/F6) and the bloom multiplier (F7/F8),
+// brought up to date (held keys, the log) once a frame by port_input_tuning_update on the render thread
+PORT_MS_ABI void port_input_tuning_update(void);
 PORT_MS_ABI float port_input_tuning_exposure(void);
 PORT_MS_ABI float port_input_tuning_bloom(void);
 PORT_MS_ABI void port_input_mouse_button(enum e_port_mouse_button button, int down);

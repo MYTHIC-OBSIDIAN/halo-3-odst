@@ -945,10 +945,16 @@ void c_player_view::setup_camera_fx_parameters(float value, bool vision_mode_act
             vision_mode_settings = (const c_camera_fx_settings *)instances[DATUM_INDEX_TO_ABSOLUTE_INDEX(
                 vision_mode->camera_fx_overlay.index)].definition;
     }
+#if !defined(_XBOX) || defined(__clang__)
+    port_input_tuning_update(); // PC: the lighting tuning keys
+    const c_camera_fx_settings::s_real_exposure_parameter *exposure_parameter =
+#endif
     this->camera_settings->values.update((const c_camera_fx_settings *)this->camera_settings, vision_mode_settings, palette,
         scenario_settings, game_settings, value);
 #if !defined(_XBOX) || defined(__clang__)
-    g_postprocess_exposure_offset = port_input_tuning_exposure(); // PC: the lighting tuning keys (F5/F6)
+    // PC: the exposure tuning keys (F5/F6). Auto exposure would measure an offset added here and take it back out, so
+    // there the keys move its target instead (calculate_new_value); fixed exposure takes them here.
+    g_postprocess_exposure_offset = exposure_parameter && (exposure_parameter->flags & 4) ? 0.0f : port_input_tuning_exposure();
 #endif
     float range = render_player_view_compute_exposure_multiplier(&this->camera_settings->values);
     this->lights_view.exposure = camera_fx_globals->exposure_scale * range;
