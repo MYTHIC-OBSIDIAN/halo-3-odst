@@ -1,9 +1,6 @@
 // blamlibxbox/atmosphere.obj: from the records 0x16c730 0x16c7d8 0x16ca48 0x16fbf8 0x180618 0x23d218 0x23d268
 // @compiler xdk6130
 // @flags /TP /O2 /Oc
-#if !defined(_XBOX) || defined(__clang__)
-#include "../../port/sdk/input/port_input.h"
-#endif
 #include "objects/object_reference_types.h"
 #include "tag_files/tag_index.h"
 #include "objects/object_types.h"
@@ -358,25 +355,6 @@ void c_atmosphere_fog_interface::set_constant(const s_weighted_atmosphere_parame
     constants[5].z = parameters->mie_color.blue * mie_scale;
     constants[5].w = parameters->mie_height;
     constants[6].x = constants[6].y = constants[6].z = constants[6].w = parameters->mie_anisotropy * 2.0f;
-#if !defined(_XBOX) || defined(__clang__)
-    {
-        // PC: the lighting tuning keys. Thickness (Page Down/Up) scales the scattering, brightness ([ / ]) the colour it
-        // brings in (sun in-scatter, fog and mie colours).
-        const float thickness = port_input_tuning_fog_thickness();
-        const float brightness = port_input_tuning_fog_brightness();
-        for (int constant = 2; constant <= 3; constant++) {
-            constants[constant].x *= thickness;
-            constants[constant].y *= thickness;
-            constants[constant].z *= thickness;
-        }
-        static const int colours[3] = { 1, 4, 5 };
-        for (int colour = 0; colour < 3; colour++) {
-            constants[colours[colour]].x *= brightness;
-            constants[colours[colour]].y *= brightness;
-            constants[colours[colour]].z *= brightness;
-        }
-    }
-#endif
     if (vertex_shader)
     {
         c_rasterizer::get_device()->SetVertexShaderConstantF(233, &constants[0].x, 6);

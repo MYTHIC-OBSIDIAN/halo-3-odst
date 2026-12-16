@@ -1,8 +1,5 @@
 // graphicslibxbox/lighting_interface.obj: from the records 0x1799d0 0x179f40 0x17a270 0x45c1f0 0x45c340
 // @flags /TP /O2 /Oc
-#if !defined(_XBOX) || defined(__clang__)
-#include "../../port/sdk/input/port_input.h"
-#endif
 #include <xtl.h>
 #include <xboxmath.h>
 #include "rasterizer/rasterizer.h"
@@ -218,9 +215,6 @@ void c_lighting_interface::calculate_and_set_ravi_constants_internal(const float
  float root3=sqrt(3.0);
  static float sqrt_pi = sqrt(k_pi);
  XMFLOAT4 constants[10];
-#if !defined(_XBOX) || defined(__clang__)
- scale *= port_input_tuning_object_lighting(); // PC: the lighting tuning keys (Delete/Insert)
-#endif
  constants[0]=XMFLOAT4(red[0],green[0],blue[0],0.0f);
  constants[1]=XMFLOAT4(red[3],red[1],-red[2],0.0f);
  constants[2]=XMFLOAT4(green[3],green[1],-green[2],0.0f);
@@ -248,10 +242,6 @@ void c_lighting_interface::set_object_dominant_light_direction_and_intensity(con
  constant.x=direction->i; constant.y=direction->j; constant.z=direction->k; constant.w=1.0f;
  c_rasterizer::get_device()->SetPixelShaderConstantF(11,(const float *)&constant,1);
  constant.x=intensity->red; constant.y=intensity->green; constant.z=intensity->blue; constant.w=1.0f;
-#if !defined(_XBOX) || defined(__clang__)
- const float object_lighting = port_input_tuning_object_lighting(); // PC: the lighting tuning keys (Delete/Insert)
- constant.x*=object_lighting; constant.y*=object_lighting; constant.z*=object_lighting;
-#endif
  c_rasterizer::get_device()->SetPixelShaderConstantF(13,(const float *)&constant,1);
 }
 
