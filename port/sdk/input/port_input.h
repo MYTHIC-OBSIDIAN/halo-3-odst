@@ -91,6 +91,9 @@ void port_input_script_kbm(int code, int down);
 PORT_MS_ABI void port_input_keyboard_attach(int attached);
 PORT_MS_ABI void port_input_key(enum e_port_key key, int down);
 PORT_MS_ABI int port_input_take_shader_pack_toggle(void);
+// Lighting tuning keys (keyboard_mouse.c): the exposure offset in stops (F5/F6) and the bloom multiplier (F7/F8)
+PORT_MS_ABI float port_input_tuning_exposure(void);
+PORT_MS_ABI float port_input_tuning_bloom(void);
 PORT_MS_ABI void port_input_mouse_button(enum e_port_mouse_button button, int down);
 // Wheel notches: positive up (away from the user), negative down. Each notch is a press of PORT_KBM_WHEEL_UP / DOWN
 // for one poll (a few are kept for the polls after when they come faster).

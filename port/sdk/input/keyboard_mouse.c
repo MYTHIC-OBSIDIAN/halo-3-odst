@@ -4,6 +4,7 @@
 #include "port_input.h"
 #include "../include/port_start_menu_settings.h"
 #include "../runtime/port_config.h"
+#include "../runtime/port_runtime.h"
 #include "../xam/guide.h"
 #include "../xam/guide_ingame.h"
 #include "../xam/xam_ui.h"
@@ -285,6 +286,48 @@ static void toggle_hd(void)
     port_config_save();
 }
 
+// Lighting tuning keys (temporary, asked for while matching Digsite's Mombasa Streets to a reference picture):
+// F5 / F6 exposure down / up a quarter stop, F7 / F8 bloom down / up a tenth of its own strength, F4 both back to
+// none. Each press writes the values to the log, for the map's settings.
+static int g_tune_exposure_quarters, g_tune_bloom_tenths;
+
+static void tune_number(char *out, int value, int denominator) // +1.25 style, two decimals
+{
+    int hundredths = value * 100 / denominator, n = 0;
+    out[n++] = hundredths < 0 ? '-' : '+';
+    if (hundredths < 0) hundredths = -hundredths;
+    char digits[12]; int d = 0;
+    int whole = hundredths / 100;
+    do { digits[d++] = (char)('0' + whole % 10); whole /= 10; } while (whole);
+    while (d) out[n++] = digits[--d];
+    out[n++] = '.';
+    out[n++] = (char)('0' + hundredths / 10 % 10);
+    out[n++] = (char)('0' + hundredths % 10);
+    out[n] = 0;
+}
+
+static void tune_report(void)
+{
+    char exposure[16], bloom[16];
+    tune_number(exposure, __atomic_load_n(&g_tune_exposure_quarters, __ATOMIC_RELAXED), 4);
+    tune_number(bloom, 10 + __atomic_load_n(&g_tune_bloom_tenths, __ATOMIC_RELAXED), 10);
+    port_write_error("port: tuning: exposure ");
+    port_write_error(exposure);
+    port_write_error(" stops, bloom x");
+    port_write_error(bloom + 1);
+    port_write_error(" (F5/F6 exposure, F7/F8 bloom, F4 reset)\n");
+}
+
+PORT_MS_ABI float port_input_tuning_exposure(void)
+{
+    return (float)__atomic_load_n(&g_tune_exposure_quarters, __ATOMIC_RELAXED) * 0.25f;
+}
+
+PORT_MS_ABI float port_input_tuning_bloom(void)
+{
+    return (float)(10 + __atomic_load_n(&g_tune_bloom_tenths, __ATOMIC_RELAXED)) * 0.1f;
+}
+
 PORT_MS_ABI void port_input_key(enum e_port_key key, int down)
 {
     if (key > k_port_key_none && key < k_port_key_count) {
@@ -301,6 +344,17 @@ PORT_MS_ABI void port_input_key(enum e_port_key key, int down)
                 toggle_hd();
             if (key == k_port_key_f10)
                 __atomic_store_n(&g_shader_pack_toggle, 1, __ATOMIC_RELEASE);
+            if (key >= k_port_key_f4 && key <= k_port_key_f8) {
+                if (key == k_port_key_f4) {
+                    __atomic_store_n(&g_tune_exposure_quarters, 0, __ATOMIC_RELAXED);
+                    __atomic_store_n(&g_tune_bloom_tenths, 0, __ATOMIC_RELAXED);
+                } else if (key == k_port_key_f5 || key == k_port_key_f6) {
+                    __atomic_add_fetch(&g_tune_exposure_quarters, key == k_port_key_f6 ? 1 : -1, __ATOMIC_RELAXED);
+                } else if (key == k_port_key_f8 || __atomic_load_n(&g_tune_bloom_tenths, __ATOMIC_RELAXED) > -10) {
+                    __atomic_add_fetch(&g_tune_bloom_tenths, key == k_port_key_f8 ? 1 : -1, __ATOMIC_RELAXED);
+                }
+                tune_report();
+            }
         }
         g_keys[key] = down != 0;
     }
