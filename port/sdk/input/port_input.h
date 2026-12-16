@@ -96,8 +96,12 @@ PORT_MS_ABI int port_input_take_shader_pack_toggle(void);
 PORT_MS_ABI void port_input_tuning_update(void);
 PORT_MS_ABI float port_input_tuning_exposure(void);
 PORT_MS_ABI float port_input_tuning_bloom(void);
-// ... and the contrast (F2/F3) and saturation (F11/F12) multipliers, for the final colour matrix
-PORT_MS_ABI float port_input_tuning_contrast(void);
+// ... and the multipliers of the level's lightmap (F2/F3), light probe lighting (Delete/Insert), fog thickness
+// (Page Down/Up), fog brightness ([ / ]) and the final colour matrix's saturation (F11/F12)
+PORT_MS_ABI float port_input_tuning_level_lighting(void);
+PORT_MS_ABI float port_input_tuning_object_lighting(void);
+PORT_MS_ABI float port_input_tuning_fog_thickness(void);
+PORT_MS_ABI float port_input_tuning_fog_brightness(void);
 PORT_MS_ABI float port_input_tuning_saturation(void);
 PORT_MS_ABI void port_input_mouse_button(enum e_port_mouse_button button, int down);
 // Wheel notches: positive up (away from the user), negative down. Each notch is a press of PORT_KBM_WHEEL_UP / DOWN

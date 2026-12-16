@@ -287,15 +287,19 @@ static void toggle_hd(void)
 }
 
 // Lighting tuning keys (temporary, asked for while matching Digsite's Mombasa Streets to a reference picture), each pair
-// down / up: F5 / F6 exposure, F7 / F8 bloom, F2 / F3 contrast, F11 / F12 saturation; F4 puts all back to the map's own.
-// A tap is one step (a quarter stop of exposure; the others x1.1 or /1.1); held past a third of a second the value keeps
-// moving (exposure 1.5 stops a second, bloom and saturation x2 a second, contrast x1.41 a second). None has a limit.
-// Each change is written to the log, for the map's settings.
-enum { k_tune_exposure, k_tune_bloom, k_tune_contrast, k_tune_saturation, k_tune_count };
-static const enum e_port_key g_tune_down_keys[k_tune_count] = { k_port_key_f5, k_port_key_f7, k_port_key_f2, k_port_key_f11 };
-static const enum e_port_key g_tune_up_keys[k_tune_count] = { k_port_key_f6, k_port_key_f8, k_port_key_f3, k_port_key_f12 };
-static const float g_tune_tap[k_tune_count] = { 0.25f, 0.13750352f, 0.13750352f, 0.13750352f }; // log2(1.1)
-static const float g_tune_rate[k_tune_count] = { 1.5f, 1.0f, 0.5f, 1.0f };                       // a second, held
+// down / up: F5 / F6 exposure, F7 / F8 bloom, F2 / F3 level lighting (the map's lightmap), Delete / Insert object
+// lighting (objects and instanced geometry, from light probes), Page Down / Page Up fog thickness, [ / ] fog brightness,
+// F11 / F12 saturation; F4 puts all back to the map's own. A tap is one step (a quarter stop of exposure; the others
+// x1.1 or /1.1); held past a third of a second the value keeps moving (exposure 1.5 stops a second, the others x2 a
+// second). None has a limit. Each change is written to the log, for the map's settings.
+enum { k_tune_exposure, k_tune_bloom, k_tune_level, k_tune_object, k_tune_fog_thickness, k_tune_fog_brightness,
+    k_tune_saturation, k_tune_count };
+static const enum e_port_key g_tune_down_keys[k_tune_count] = { k_port_key_f5, k_port_key_f7, k_port_key_f2,
+    k_port_key_delete, k_port_key_pagedown, k_port_key_lbracket, k_port_key_f11 };
+static const enum e_port_key g_tune_up_keys[k_tune_count] = { k_port_key_f6, k_port_key_f8, k_port_key_f3,
+    k_port_key_insert, k_port_key_pageup, k_port_key_rbracket, k_port_key_f12 };
+static const char *const g_tune_names[k_tune_count] = { "exposure ", " stops, bloom x", ", level lighting x",
+    ", object lighting x", ", fog thickness x", ", fog brightness x", ", saturation x" };
 static volatile int g_tune_steps[k_tune_count];  // taps not yet applied (window thread -> render thread)
 static volatile int g_tune_reset;
 static volatile unsigned long g_tune_pressed[k_tune_count]; // GetTickCount of the key's press
@@ -334,15 +338,14 @@ static float tune_pow2(float stops)
 
 static void tune_report(void)
 {
-    static const char *const names[k_tune_count] = { "exposure ", " stops, bloom x", ", contrast x", ", saturation x" };
     port_write_error("port: tuning: ");
     for (int value = 0; value < k_tune_count; value++) {
         char number[48];
         tune_number(number, value == k_tune_exposure ? g_tune_stops[value] : tune_pow2(g_tune_stops[value]));
-        port_write_error(names[value]);
+        port_write_error(g_tune_names[value]);
         port_write_error(value == k_tune_exposure ? number : number + 1);
     }
-    port_write_error(" (F5/F6 exposure, F7/F8 bloom, F2/F3 contrast, F11/F12 saturation, F4 reset)\n");
+    port_write_error(" (F4 resets)\n");
 }
 
 PORT_MS_ABI void port_input_tuning_update(void)
@@ -361,14 +364,15 @@ PORT_MS_ABI void port_input_tuning_update(void)
     for (int value = 0; value < k_tune_count; value++) {
         const int steps = __atomic_exchange_n(&g_tune_steps[value], 0, __ATOMIC_ACQ_REL);
         if (steps) {
-            g_tune_stops[value] += (float)steps * g_tune_tap[value];
+            g_tune_stops[value] += (float)steps * (value == k_tune_exposure ? 0.25f : 0.13750352f); // log2(1.1)
             g_tune_changed = 1;
         }
         const int down = g_keys[g_tune_down_keys[value]], up = g_keys[g_tune_up_keys[value]];
         holding |= down | up;
         if (down == up || now - __atomic_load_n(&g_tune_pressed[value], __ATOMIC_RELAXED) < 333u)
             continue;
-        g_tune_stops[value] += (up ? g_tune_rate[value] : -g_tune_rate[value]) * seconds;
+        const float rate = value == k_tune_exposure ? 1.5f : 1.0f; // stops a second
+        g_tune_stops[value] += (up ? rate : -rate) * seconds;
         g_tune_changed = 1;
     }
     if (g_tune_changed && (!holding || now - g_tune_last_report >= 250u)) {
@@ -388,11 +392,25 @@ PORT_MS_ABI float port_input_tuning_bloom(void)
     return tune_pow2(g_tune_stops[k_tune_bloom]);
 }
 
-PORT_MS_ABI float port_input_tuning_contrast(void)
+PORT_MS_ABI float port_input_tuning_level_lighting(void)
 {
-    return tune_pow2(g_tune_stops[k_tune_contrast]);
+    return tune_pow2(g_tune_stops[k_tune_level]);
 }
 
+PORT_MS_ABI float port_input_tuning_object_lighting(void)
+{
+    return tune_pow2(g_tune_stops[k_tune_object]);
+}
+
+PORT_MS_ABI float port_input_tuning_fog_thickness(void)
+{
+    return tune_pow2(g_tune_stops[k_tune_fog_thickness]);
+}
+
+PORT_MS_ABI float port_input_tuning_fog_brightness(void)
+{
+    return tune_pow2(g_tune_stops[k_tune_fog_brightness]);
+}
 PORT_MS_ABI float port_input_tuning_saturation(void)
 {
     return tune_pow2(g_tune_stops[k_tune_saturation]);

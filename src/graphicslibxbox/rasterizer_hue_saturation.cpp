@@ -142,19 +142,7 @@ extern "C" void rasterizer_set_hue_saturation_constants(
     float brightness_squared = brightness * brightness;
     float scale = brightness_squared * 10.0f + 1.0f;
 #if !defined(_XBOX) || defined(__clang__)
-    // PC: the lighting tuning keys. Saturation (F11/F12) scales the matrix's own; contrast (F2/F3) stretches the
-    // filtered colour about a middle grey of 0.18: k (c - 0.18) + 0.18.
-    saturation *= port_input_tuning_saturation();
-    const float contrast = port_input_tuning_contrast();
-    const float contrast_offset = (contrast - 1.0f) * (brightness_squared + 0.18f);
-    real_rgb_color contrast_filter_offset;
-    contrast_filter_offset.red = offset->red * contrast + contrast_offset;
-    contrast_filter_offset.green = offset->green * contrast + contrast_offset;
-    contrast_filter_offset.blue = offset->blue * contrast + contrast_offset;
-    offset = &contrast_filter_offset;
-    red *= contrast;
-    green *= contrast;
-    blue *= contrast;
+    saturation *= port_input_tuning_saturation(); // PC: the lighting tuning keys (F11/F12)
 #endif
     XMMATRIX filter_matrix;
     filter_matrix = XMMatrixIdentity();
