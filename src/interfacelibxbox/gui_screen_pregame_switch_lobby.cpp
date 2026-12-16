@@ -35,8 +35,8 @@
 #include "cseries/placement_new.h"
 #include "memory/static_arrays.h"
 
-// PC: retail ODST's Switch Lobby rows (Campaign, Firefight, Theater) and DIGSITE after them: the Digsite lobby
-// (gui_pregame_setup_manager.h). Its other columns are the Campaign row's.
+// PC: retail ODST's Switch Lobby rows (Campaign, Firefight, Theater) and, from a campaign lobby, DIGSITE after them:
+// the Digsite lobby (gui_pregame_setup_manager.h). Its other columns are the Campaign row's.
 class c_odst_switch_lobby_data : public c_gui_ordered_data
 {
 public:
@@ -58,7 +58,10 @@ public:
                 m_campaign_stock_handle = h;
             m_row_stock_handles[m_row_count++] = h;
         }
-        m_row_stock_handles[m_row_count++] = k_digsite_row;
+        // DIGSITE only when switching from a campaign lobby (asked for, 2026-12-16): Firefight and Theater go on to
+        // the campaign lobby first
+        if ((long)::network_life_cycle_squad_session_get_ui_game_mode() == _gui_game_mode_campaign)
+            m_row_stock_handles[m_row_count++] = k_digsite_row;
     }
 
     long get_current_item_count_internal() override { return m_row_count; }
