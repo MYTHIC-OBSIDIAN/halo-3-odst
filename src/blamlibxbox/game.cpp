@@ -1631,7 +1631,6 @@ static bool odst_progression_merge(unsigned long (&to)[32], const unsigned long 
     return changed;
 }
 
-extern "C" void port_write_error(const char *text); // the port's log
 static unsigned long g_odst_progression_saved[32]; // the kept values the local profiles have (game_tick)
 
 // players_initialize_for_new_map: a campaign on one machine gains the local profiles' kept values (not a System Link
@@ -1650,26 +1649,11 @@ void game_progression_profile_merge_into_game()
     static_assert(sizeof(game_globals->campaign_progression) == sizeof(unsigned long) * 32, "progression words");
     unsigned long words[32];
     memcpy(words, progression, sizeof(words));
-    long arg_index = NONE; // gp_arg_index: the audio logs unlocked (the PDA's Comm list shows this many)
-    for (long i = 0; i < 32; ++i)
-        if (integers[i]) { arg_index = i; break; }
-    char line[256];
     for (long controller = 0; controller < k_number_of_controllers; ++controller) {
         char path[64];
         s_odst_progression_profile file;
-        if (!odst_progression_profile_path(controller, path))
-            continue;
-        unsigned int size = 0;
-        const unsigned int error = port_storage_profile_read(path, &file, sizeof(file), &size);
-        const bool read = odst_progression_profile_read(path, file);
-        if (read)
+        if (odst_progression_profile_path(controller, path) && odst_progression_profile_read(path, file))
             odst_progression_merge(g_odst_progression_saved, file.words, bits, integers);
-        // PC: which profile file the audio logs came from, for a log that says why a Comm list is empty
-        _snprintf(line, sizeof(line), "port: audio logs: player %ld profile %s: %s, %lu unlocked\n", controller, path,
-            error == ERROR_SUCCESS ? (read ? "read" : "not a version 1 file (ignored)") :
-            (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) ? "none yet" : "unreadable",
-            read && arg_index != NONE ? file.words[arg_index] : 0ul);
-        port_write_error(line);
     }
     // One machine: a local game or a session of this machine alone (a solo campaign runs as the squad session's
     // server, not as a local simulation). With other machines (System Link co-op) every one starts from the host's
@@ -1681,11 +1665,6 @@ void game_progression_profile_merge_into_game()
     if (game_simulation_get() == _game_simulation_local || machine_count <= 1)
         odst_progression_merge(words, g_odst_progression_saved, bits, integers);
     memcpy(progression, words, sizeof(words));
-    if (arg_index != NONE) {
-        _snprintf(line, sizeof(line), "port: audio logs: this game starts with %lu unlocked (%ld machine%s)\n", words[arg_index],
-            machine_count, machine_count == 1 ? "" : "s");
-        port_write_error(line);
-    }
 }
 
 // game_tick: the kept values the game has gained since saved go to the local profiles.
