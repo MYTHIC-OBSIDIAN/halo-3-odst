@@ -1634,8 +1634,8 @@ static bool odst_progression_merge(unsigned long (&to)[32], const unsigned long 
 extern "C" void port_write_error(const char *text); // the port's log
 static unsigned long g_odst_progression_saved[32]; // the kept values the local profiles have (game_tick)
 
-// players_initialize_for_new_map: a local campaign's progression gains the local profiles' kept values (not a
-// System Link game's: its machines start from the host's progression, which their scripts must agree on).
+// players_initialize_for_new_map: a campaign on one machine gains the local profiles' kept values (not a System Link
+// co-op game's: its machines start from the host's progression, which their scripts must agree on).
 void game_progression_profile_merge_into_game()
 {
     memset(g_odst_progression_saved, 0, sizeof(g_odst_progression_saved));
@@ -1671,11 +1671,19 @@ void game_progression_profile_merge_into_game()
             read && arg_index != NONE ? file.words[arg_index] : 0ul);
         port_write_error(line);
     }
-    if (game_simulation_get() == _game_simulation_local)
+    // One machine: a local game or a session of this machine alone (a solo campaign runs as the squad session's
+    // server, not as a local simulation). With other machines (System Link co-op) every one starts from the host's
+    // progression, which their scripts must agree on.
+    unsigned long machines = (unsigned long)game_globals->options.machine_valid_mask;
+    long machine_count = 0;
+    for (; machines; machines &= machines - 1)
+        ++machine_count;
+    if (game_simulation_get() == _game_simulation_local || machine_count <= 1)
         odst_progression_merge(words, g_odst_progression_saved, bits, integers);
     memcpy(progression, words, sizeof(words));
     if (arg_index != NONE) {
-        _snprintf(line, sizeof(line), "port: audio logs: this game starts with %lu unlocked\n", words[arg_index]);
+        _snprintf(line, sizeof(line), "port: audio logs: this game starts with %lu unlocked (%ld machine%s)\n", words[arg_index],
+            machine_count, machine_count == 1 ? "" : "s");
         port_write_error(line);
     }
 }
