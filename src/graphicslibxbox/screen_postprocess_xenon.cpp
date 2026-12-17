@@ -1,12 +1,6 @@
 // graphicslibxbox/screen_postprocess_xenon.obj: from the records 0x182a38 0x184010 0x184298 0x184910 0x185600 0x185928 0x185b38 0x185d90 0x186058 0x186130 0x18f9d8 0x18fbb0 0x2a4750 0x2a4900 0x2a4a80 0x44a7f0 0x4560d8 0x4562c0 0x456368 0x456548 0x456670 0x456778
 // @flags /TP /O2 /Oc
 #define NOD3D
-#if !defined(_XBOX) || defined(__clang__)
-#include "../../port/sdk/input/port_input.h"
-#define SCREEN_POSTPROCESS_BLOOM_TUNING port_input_tuning_bloom() // PC: the lighting tuning keys (F7/F8)
-#else
-#define SCREEN_POSTPROCESS_BLOOM_TUNING 1.0f
-#endif
 #include "memory/datum_index.h"
 #include "render/camera_fx_globals_types.h"
 #include "rasterizer/rasterizer_viewport_state.h"
@@ -776,7 +770,7 @@ extern "C" void screen_postprocess_render_flare(const rasterizer_dx9_dynamic_geo
     c_rasterizer::g_HDR_alpha_blend = false;
     c_screen_postprocess::apply_binary_op_ex(5, (c_rasterizer::e_surface)0, (c_rasterizer::e_surface)14,
         (c_rasterizer::e_surface)21, c_rasterizer::_sampler_filter_mode_point, c_rasterizer::_sampler_address_clamp,
-        view->camera_fx->bloom_intensity * SCREEN_POSTPROCESS_BLOOM_TUNING, view->camera_fx->bloom_threshold, 1.0f, 1.0f, 0);
+        view->camera_fx->bloom_intensity, view->camera_fx->bloom_threshold, 1.0f, 1.0f, 0);
     c_rasterizer::resolve_surface((c_rasterizer::e_surface)21, 0, 0, 0, 0);
     float width_scale = (float)view->dimensions[2] * 0.25f;
     float height_scale = (float)view->dimensions[3] * 0.25f;
@@ -1112,7 +1106,7 @@ extern "C" void screen_postprocess_render_view(c_camera_fx_values *fx, const ren
         if (c_screen_postprocess::x_editable_settings.final_flags & 2)
         {
             c_screen_postprocess::apply_binary_op_ex(48, screen_postprocess_xenon_get_surface_accum(14), c_rasterizer::_surface_none,
-                extract, c_rasterizer::_sampler_filter_mode_point, c_rasterizer::_sampler_address_clamp, fx->bloom_intensity * SCREEN_POSTPROCESS_BLOOM_TUNING *exposure,
+                extract, c_rasterizer::_sampler_filter_mode_point, c_rasterizer::_sampler_address_clamp, fx->bloom_intensity *exposure,
                 fx->bloom_threshold, 1.0f, 1.0f, &bounds);
         }
         else
@@ -1124,7 +1118,7 @@ extern "C" void screen_postprocess_render_view(c_camera_fx_values *fx, const ren
         {
             c_rasterizer::resolve_surface(extract, 0, 0, 0, 0);
             c_screen_postprocess::apply_binary_op_ex(67, extract, screen_postprocess_xenon_get_surface_accum(13), extract,
-                c_rasterizer::_sampler_filter_mode_point, c_rasterizer::_sampler_address_clamp, fx->bloom_intensity * SCREEN_POSTPROCESS_BLOOM_TUNING *exposure,
+                c_rasterizer::_sampler_filter_mode_point, c_rasterizer::_sampler_address_clamp, fx->bloom_intensity *exposure,
                 fx->bloom_threshold, 1.0f, 1.0f, &bounds);
         }
         c_rasterizer::resolve_surface(extract, 0, 0, 0, 0);

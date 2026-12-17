@@ -10,9 +10,6 @@
 // @flags /TP /O2 /Oc
 // @address 0x8c4694 g_rasterizer_device
 // @address 0x81dab8 g_rasterizer_alpha_blend_mode
-#if !defined(_XBOX) || defined(__clang__)
-#include "../../port/sdk/input/port_input.h"
-#endif
 #include "rasterizer/rasterizer_device_state.h"
 #include "game/player_control_globals.h"
 #include "rasterizer/rasterizer_surface_globals.h"
@@ -945,17 +942,8 @@ void c_player_view::setup_camera_fx_parameters(float value, bool vision_mode_act
             vision_mode_settings = (const c_camera_fx_settings *)instances[DATUM_INDEX_TO_ABSOLUTE_INDEX(
                 vision_mode->camera_fx_overlay.index)].definition;
     }
-#if !defined(_XBOX) || defined(__clang__)
-    port_input_tuning_update(); // PC: the lighting tuning keys
-    const c_camera_fx_settings::s_real_exposure_parameter *exposure_parameter =
-#endif
     this->camera_settings->values.update((const c_camera_fx_settings *)this->camera_settings, vision_mode_settings, palette,
         scenario_settings, game_settings, value);
-#if !defined(_XBOX) || defined(__clang__)
-    // PC: the exposure tuning keys (F5/F6). Auto exposure would measure an offset added here and take it back out, so
-    // there the keys move its target instead (calculate_new_value); fixed exposure takes them here.
-    g_postprocess_exposure_offset = exposure_parameter && (exposure_parameter->flags & 4) ? 0.0f : port_input_tuning_exposure();
-#endif
     float range = render_player_view_compute_exposure_multiplier(&this->camera_settings->values);
     this->lights_view.exposure = camera_fx_globals->exposure_scale * range;
     this->exposure = render_player_view_compute_exposure(&this->camera_settings->values);

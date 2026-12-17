@@ -1,8 +1,5 @@
 // graphicslibxbox/rasterizer_hue_saturation.obj: from the records 0x1849e8 0x184e60
 // @flags /TP /O2 /Oc
-#if !defined(_XBOX) || defined(__clang__)
-#include "../../port/sdk/input/port_input.h"
-#endif
 #include <xtl.h>
 #include "cseries/crt_xdk.h"
 #include "math/real_math_types.h"
@@ -141,9 +138,6 @@ extern "C" void rasterizer_set_hue_saturation_constants(
     float blue = filter->blue * RASTERIZER_HUE_SATURATION_PIN(parameters->color_filter.blue, 0.0f, 1.0f);
     float brightness_squared = brightness * brightness;
     float scale = brightness_squared * 10.0f + 1.0f;
-#if !defined(_XBOX) || defined(__clang__)
-    saturation *= port_input_tuning_saturation(); // PC: the lighting tuning keys (F11/F12)
-#endif
     XMMATRIX filter_matrix;
     filter_matrix = XMMatrixIdentity();
     filter_matrix._11 = scale * red;

@@ -1,7 +1,4 @@
 // graphicslibxbox/render_method_submit.obj: from the records 0x16ff90 0x170020 0x1711d0 0x1712d0 0x1713f0 0x171508 0x1717a0 0x1718e0 0x171968 0x171f30 0x1722f0 0x172b88 0x172fa8 0x173228 0x1732d8 0x173350 0x173558 0x174830 0x174950 0x174a28 0x174ac0 0x174bf0 0x17a320 0x17a4d8 0x185ff0 0x44e008 0x457368 0x4574c0 0x4579c8 0x457ba0 0x458438 0x45a5f0 0x48d2e0 0x48d3c0
-#if !defined(_XBOX) || defined(__clang__)
-#include "../../port/sdk/input/port_input.h"
-#endif
 #include "rasterizer/rasterizer_main_globals.h"
 #include "rasterizer/rasterizer_device_states.h"
 #include "rasterizer/rasterizer_tiling_state_header.h"
@@ -1810,22 +1807,17 @@ extern "C" void render_method_submit_set_extern_sampler(D3DDevice *device, s_ras
                     {
                         enabled = 1;
                         float scale[4];
-#if !defined(_XBOX) || defined(__clang__)
-                        const float level_lighting = port_input_tuning_level_lighting(); // PC: the tuning keys (F2/F3)
-#else
-                        const float level_lighting = 1.0f;
-#endif
                         render_method_submit_vector(
-                            scale, lightmap->coefficients_map_scale[0].scale * level_lighting, lightmap->coefficients_map_scale[1].scale * level_lighting,
-                                lightmap->coefficients_map_scale[2].scale * level_lighting, 0.0f);
+                            scale, lightmap->coefficients_map_scale[0].scale, lightmap->coefficients_map_scale[1].scale,
+                                lightmap->coefficients_map_scale[2].scale, 0.0f);
                         c_rasterizer::get_device()->SetPixelShaderConstantF(210, scale, 1);
                         render_method_submit_vector(
-                            scale, lightmap->coefficients_map_scale[3].scale * level_lighting, lightmap->coefficients_map_scale[4].scale * level_lighting,
-                                lightmap->coefficients_map_scale[5].scale * level_lighting, 0.0f);
+                            scale, lightmap->coefficients_map_scale[3].scale, lightmap->coefficients_map_scale[4].scale,
+                                lightmap->coefficients_map_scale[5].scale, 0.0f);
                         c_rasterizer::get_device()->SetPixelShaderConstantF(211, scale, 1);
                         render_method_submit_vector(
-                            scale, lightmap->coefficients_map_scale[6].scale * level_lighting, lightmap->coefficients_map_scale[7].scale * level_lighting,
-                                lightmap->coefficients_map_scale[8].scale * level_lighting, 0.0f);
+                            scale, lightmap->coefficients_map_scale[6].scale, lightmap->coefficients_map_scale[7].scale,
+                                lightmap->coefficients_map_scale[8].scale, 0.0f);
                         c_rasterizer::get_device()->SetPixelShaderConstantF(212, scale, 1);
                     }
                     else
