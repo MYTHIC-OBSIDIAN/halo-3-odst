@@ -1,6 +1,9 @@
 // graphicslibxbox/camera_fx_settings.obj: from the records 0x16ae48 0x16b4b8 0x16b908 0x16ba68 0x16bc40 0x44d620 0x44d630 0x44d678 0x44d6d0 0x44d778 0x44d7d8 0x44d958 0x44dab8
 // @address 0x11df6e0 camera_fx_globals
 // @flags /TP /O2 /Oc
+#if !defined(_XBOX) || defined(__clang__)
+#include "../../port/sdk/input/port_input.h"
+#endif
 #include "render/camera_fx_globals_types.h"
 __declspec(thread) s_camera_fx_globals *camera_fx_globals;
 #include "cseries/cseries.h"
@@ -65,6 +68,25 @@ static __forceinline void camera_fx_settings_update_exposure_buffer(c_exposure &
 void c_camera_fx_settings::s_real_exposure_parameter::calculate_new_value(c_exposure &exposure, unsigned long flags,
     float target, float adjustment, float minimum, float maximum) const
 {
+#if !defined(_XBOX) || defined(__clang__)
+    if (flags & 4) {
+        // PC: the exposure tuning keys (F5/F6) move auto exposure's target, and its range with it, so they have no limit
+        // (a change moves the exposure at once rather than at the map's adaptation speed)
+        static float applied_tuning;
+        const float tuning = port_input_tuning_exposure();
+        if (tuning != applied_tuning) {
+            const float change = tuning - applied_tuning;
+            applied_tuning = tuning;
+            exposure.previous += change;
+            exposure.current += change;
+            for (int sample = 0; sample < 60; sample++)
+                exposure.samples[sample] += change;
+        }
+        adjustment += tuning;
+        minimum += tuning;
+        maximum += tuning;
+    }
+#endif
     if (flags & 4) {
         float adjusted = exposure.previous + adjustment;
         char *pixels = 0;
