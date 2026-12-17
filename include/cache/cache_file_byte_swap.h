@@ -60,6 +60,9 @@ extern "C" int port_resource_swap_page(const s_port_resource_zone_view *view, un
     unsigned int page_size, int from_big_endian, s_port_resource_swap_stats *stats);
 // Nonzero when the page's bytes are those of a page port_resource_swap_page converted to host order.
 extern "C" int port_resource_page_is_host_order(const void *page_data, unsigned int page_size);
+// Nonzero when a page in host order was converted with the resources this map places in it (or it places none).
+extern "C" int port_resource_page_host_order_matches_view(const s_port_resource_zone_view *view, unsigned int page_index,
+    const void *page_data, unsigned int page_size);
 // The renderer's records about memory the pager just rewrote (port/sdk/d3d/vulkan_device.h): the page holds Xenos-order
 // texels now, whatever the CPU or a Resolve left in that memory before.
 extern "C" void port_vk_memory_streamed(const void *base, unsigned int size);
@@ -91,6 +94,17 @@ static __forceinline void cache_file_resource_page_to_host(const s_cache_file_he
             page->m_datum_handler->get_page_size(page->m_handle), 1, 0);
     }
     port_vk_memory_streamed(page->m_page->buffer.m_address, page->m_datum_handler->get_page_size(page->m_handle));
+}
+
+// A page in host order that an earlier map's table converted: whether it was converted with this map's resources.
+static __forceinline bool cache_file_resource_page_host_order_matches_map(const s_cache_file_header *header,
+    const void *tag_buffer, c_tag_resource_page_datum *page)
+{
+    s_port_resource_zone_view view;
+    if (!port_resource_zone_view_init(header, tag_buffer, &view))
+        return true;
+    return port_resource_page_host_order_matches_view(&view, page->m_handle & 0xffff, page->m_page->buffer.m_address,
+        page->m_datum_handler->get_page_size(page->m_handle)) != 0;
 }
 
 // Compaction moved a ready page (lruv_move_tag_resource_page): its new memory holds the page's bytes now.

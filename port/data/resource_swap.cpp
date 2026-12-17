@@ -902,6 +902,40 @@ extern "C" int port_resource_swap_paged_data(const s_port_resource_zone_view *vi
     return result;
 }
 
+// A page's resources as a map's view places them: the sum (so the order of the index does not matter) of a hash of
+// each entry's place in the page. Maps sharing a page (one of shared.map's, or one a converted map copied) can each
+// know a different subset of its resources; the subset a page was converted with is the one it holds in host order.
+static uint64_t page_view_entry_hash(uint32_t offset, uint32_t which)
+{
+    uint64_t x = ((uint64_t)which << 32 | offset) + 0x9e3779b97f4a7c15ull;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
+    return x ^ (x >> 31);
+}
+
+static uint64_t page_view_fingerprint(const s_port_resource_zone_view *view, uint32_t page_index, int *out_found)
+{
+    *out_found = 0;
+    const s_page_index *index = page_index_for_view(view);
+    if (!index) return 0;
+    uint32_t lo = 0, hi = index->count;
+    while (lo < hi) {
+        const uint32_t mid = (lo + hi) >> 1;
+        if (index->entries[mid].page < page_index) lo = mid + 1;
+        else hi = mid;
+    }
+    uint64_t fingerprint = 0;
+    for (uint32_t i = lo; i < index->count && index->entries[i].page == page_index; i++) {
+        const uint32_t which = index->entries[i].which;
+        const uint8_t *segment = resource_segment(view, zone_resource(view, index->entries[i].resource));
+        fingerprint += page_view_entry_hash(load_u32(segment + 4u + which * 4u), which);
+        *out_found = 1;
+    }
+    return fingerprint;
+}
+
+static void host_order_record(const void *page_data, uint32_t page_size, uint64_t view_fingerprint);
+
 extern "C" int PORT_MS_ABI port_resource_swap_page(const s_port_resource_zone_view *view, uint32_t page_index, void *page_data,
                                        uint32_t page_size, int from_be, s_port_resource_swap_stats *stats)
 {
@@ -916,6 +950,7 @@ extern "C" int PORT_MS_ABI port_resource_swap_page(const s_port_resource_zone_vi
         else hi = mid;
     }
     if (lo == index->count || index->entries[lo].page != page_index) return 1;
+    uint64_t view_fingerprint = 0;
     uint8_t *visited = (uint8_t *)calloc(((size_t)page_size + 8u) >> 3, 1);
     if (!visited) return 0;
     int ok = 1;
@@ -929,6 +964,7 @@ extern "C" int PORT_MS_ABI port_resource_swap_page(const s_port_resource_zone_vi
              i++) {
             const uint32_t which = index->entries[i].which;
             const int32_t offset = (int32_t)load_u32(segment + 4u + which * 4u);
+            view_fingerprint += page_view_entry_hash((uint32_t)offset, which);
             if (offset < 0 || (uint32_t)offset > page_size) {
                 record_error(stats, resource, k_port_resource_swap_error_bounds, (uint32_t)offset);
                 ok = 0;
@@ -942,7 +978,7 @@ extern "C" int PORT_MS_ABI port_resource_swap_page(const s_port_resource_zone_vi
     }
     free(visited);
     // what a later map's page table takes over need not be converted again (port_resource_page_is_host_order)
-    if (from_be) port_resource_page_mark_host_order(page_data, page_size);
+    if (from_be) host_order_record(page_data, page_size, view_fingerprint);
     return ok;
 }
 
@@ -1007,10 +1043,32 @@ bool host_order_insert(uint64_t *slots, uint32_t capacity, uint64_t hash)
 
 } // namespace
 
-extern "C" void port_resource_page_mark_host_order(const void *page_data, uint32_t page_size)
+// The key that says which view a page in host order was converted with (nonzero, as the set's empty slot is 0).
+static uint64_t host_order_view_key(uint64_t content_hash, uint64_t view_fingerprint)
+{
+    uint64_t key = content_hash ^ (view_fingerprint * 0xd6e8feb86659fd93ull + 0x632be59bd9b4e019ull);
+    key ^= key >> 32;
+    return key != 0 ? key : 2u;
+}
+
+static void host_order_insert_key(uint64_t hash);
+
+static void host_order_record(const void *page_data, uint32_t page_size, uint64_t view_fingerprint)
 {
     if (!page_data || page_size == 0) return;
     const uint64_t hash = page_content_hash(page_data, page_size);
+    host_order_insert_key(hash);
+    host_order_insert_key(host_order_view_key(hash, view_fingerprint));
+}
+
+extern "C" void port_resource_page_mark_host_order(const void *page_data, uint32_t page_size)
+{
+    if (!page_data || page_size == 0) return;
+    host_order_insert_key(page_content_hash(page_data, page_size));
+}
+
+static void host_order_insert_key(uint64_t hash)
+{
     host_order_lock();
     s_host_order_pages &set = g_host_order_pages;
     if ((set.count + 1u) * 2u > set.capacity) {
@@ -1027,10 +1085,27 @@ extern "C" void port_resource_page_mark_host_order(const void *page_data, uint32
     host_order_unlock();
 }
 
+static int host_order_contains(uint64_t hash);
+
 extern "C" int PORT_MS_ABI port_resource_page_is_host_order(const void *page_data, uint32_t page_size)
 {
     if (!page_data || page_size == 0) return 0;
-    const uint64_t hash = page_content_hash(page_data, page_size);
+    return host_order_contains(page_content_hash(page_data, page_size));
+}
+
+extern "C" int PORT_MS_ABI port_resource_page_host_order_matches_view(const s_port_resource_zone_view *view,
+                                                                      uint32_t page_index, const void *page_data,
+                                                                      uint32_t page_size)
+{
+    if (!page_data || page_size == 0) return 1;
+    int found = 0;
+    const uint64_t fingerprint = page_view_fingerprint(view, page_index, &found);
+    if (!found) return 1; // the view converts nothing on this page: its order does not matter to this map
+    return host_order_contains(host_order_view_key(page_content_hash(page_data, page_size), fingerprint));
+}
+
+static int host_order_contains(uint64_t hash)
+{
     host_order_lock();
     const s_host_order_pages &set = g_host_order_pages;
     int found = 0;

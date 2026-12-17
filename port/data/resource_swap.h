@@ -131,6 +131,15 @@ int PORT_MS_ABI port_resource_paged_data_is_host_order(void);
  */
 void port_resource_page_mark_host_order(const void *page_data, uint32_t page_size);
 int PORT_MS_ABI port_resource_page_is_host_order(const void *page_data, uint32_t page_size);
+/*
+ * Whether a page in host order (port_resource_page_is_host_order) was converted with the resources this view places
+ * in it, or the view places none there. Maps that share a page can each know a different subset of its resources
+ * (converted maps keep only the shared.map tags they use); a page converted with another subset holds this map's
+ * other resources still in disc order, and has to be read again.
+ */
+int PORT_MS_ABI port_resource_page_host_order_matches_view(const struct s_port_resource_zone_view *view,
+                                                           uint32_t page_index, const void *page_data,
+                                                           uint32_t page_size);
 
 #ifdef __cplusplus
 }

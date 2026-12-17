@@ -3209,28 +3209,39 @@ static __forceinline long tag_resource_cache_paging_lruv_new_block(
 // share pages) or one the loader read straight into the window (as on disc). This puts it in disc order, the order
 // tag_resource_page_table_set_page_ready converts from. A page the port converted is known by its bytes; any other is
 // told by its hash, which covers the bytes as on disc. The hash alone is not enough: the 8 MB first page of 005_intro
-// matches it in both orders. Returns whether the page must still be verified: only a page matching its hash in
+// matches it in both orders. A page the port converted with another map's resources cannot be put back: maps that
+// share a page can each know a different subset of its resources (a converted map keeps only the shared.map tags it
+// uses), and this map's other resources on it are still in disc order. That page is read again, as one that fails
+// verification is. Otherwise returns whether the page must still be verified: only a page matching its hash in
 // neither order, which then fails verification and is read again.
-static bool tag_resource_page_relocated_to_disc_order(c_tag_resource_page_datum *page)
+enum e_tag_resource_page_relocation
+{
+    _tag_resource_page_relocation_ready,
+    _tag_resource_page_relocation_verify,
+    _tag_resource_page_relocation_read_again
+};
+static e_tag_resource_page_relocation tag_resource_page_relocated_to_disc_order(c_tag_resource_page_datum *page)
 {
     const s_cache_file_header *header = &g_cache_file_globals.header;
     const void *tag_buffer = g_cache_file_globals.tag_cache_base_address;
     unsigned long size = page->m_datum_handler->get_page_size(page->m_handle);
     if (port_resource_page_is_host_order(page->m_page->buffer.m_address, size))
     {
+        if (!cache_file_resource_page_host_order_matches_map(header, tag_buffer, page))
+            return _tag_resource_page_relocation_read_again;
         cache_file_resource_page_to_big_endian(header, tag_buffer, page);
-        return false;
+        return _tag_resource_page_relocation_ready;
     }
     s_tag_resource_page_hash_pair expected;
     if (!page->m_datum_handler->get_page_hash(page->m_handle, &expected))
-        return false; // no hash to tell by: as on disc, the order every read has
+        return _tag_resource_page_relocation_ready; // no hash to tell by: as on disc, the order every read has
     if (tag_resource_cache_paging_verify_hash(page->m_page->buffer, size, expected))
-        return false;
+        return _tag_resource_page_relocation_ready;
     cache_file_resource_page_to_big_endian(header, tag_buffer, page);
     if (tag_resource_cache_paging_verify_hash(page->m_page->buffer, size, expected))
-        return false;
+        return _tag_resource_page_relocation_ready;
     cache_file_resource_page_to_host(header, tag_buffer, page); // neither order: back as it was
-    return true;
+    return _tag_resource_page_relocation_verify;
 }
 #endif
 
@@ -3278,7 +3289,15 @@ extern "C" void tag_resource_page_table_new_page(c_tag_resource_page_table *tabl
             tag_resource_cache_paging_lruv_block(table->m_lruv_cache.m_cache, handle)->flags |= 2;
         table->set_page_state(handle, 2);
 #if !defined(_XBOX) || defined(__clang__)
-        verify = tag_resource_page_relocated_to_disc_order(&page);
+        e_tag_resource_page_relocation relocation = tag_resource_page_relocated_to_disc_order(&page);
+        if (relocation == _tag_resource_page_relocation_read_again)
+        {
+            // as tag_resource_page_table_set_page_ready leaves a page that fails verification: read again
+            table->set_page_state(handle, 1);
+            page.set_flag(2, true);
+            return;
+        }
+        verify = relocation == _tag_resource_page_relocation_verify;
 #endif
         tag_resource_page_table_set_page_ready(table, handle, verify, listener);
     }
