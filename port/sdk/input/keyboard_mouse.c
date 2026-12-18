@@ -299,8 +299,6 @@ PORT_MS_ABI void port_input_key(enum e_port_key key, int down)
             __atomic_store_n(&g_key_presses[key], 1, __ATOMIC_RELEASE);
             if (key == k_port_key_f9)
                 toggle_hd();
-            if (key == k_port_key_f10)
-                __atomic_store_n(&g_shader_pack_toggle, 1, __ATOMIC_RELEASE);
         }
         g_keys[key] = down != 0;
     }

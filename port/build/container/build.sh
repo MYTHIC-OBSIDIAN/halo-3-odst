@@ -88,7 +88,6 @@ fi
   -e TZ=UTC \
   -e LC_ALL=C.UTF-8 \
   -e SOURCE_DATE_EPOCH="$source_date_epoch" \
-  -e PERF_SHADER_PACK="${PERF_SHADER_PACK:-}" \
   -v "$repo:/src:Z" \
   -w /src \
   "$image" bash -euo pipefail -c '
@@ -159,28 +158,10 @@ fi
     }
 
     stage_pipeline_keys() {
-      local dest=$1 file perf_pack=""
+      local dest=$1 file
       for file in /src/port/data/pipeline_keys.bin /src/port/data/*pipeline_keys.v2.*.bin; do
         [[ ! -f $file ]] || install -m644 "$file" "$dest/"
       done
-      for file in \
-        "$PERF_SHADER_PACK" \
-        /src/tmp/work/performance-shaders/odst_shaders_performance.pack \
-        /src/tmp/work/ubershaders/odst_shaders_performance.pack \
-        /src/local/odst/shaders/odst_shaders_performance.pack; do
-        if [[ -n $file && -s $file ]]; then
-          perf_pack=$file
-          break
-        fi
-      done
-      if [[ -n $perf_pack ]]; then
-        install -m644 "$perf_pack" "$dest/odst_shaders_performance.pack"
-      elif [[ -d /src/port/shaders/cleanroom ]]; then
-        echo "ERROR: Missing Performance shader pack (set PERF_SHADER_PACK or build tmp/work/ubershaders/odst_shaders_performance.pack)" >&2
-        exit 1
-      else
-        echo "==> Note: no Performance shader pack provided; packaging Xenos (Xbox) shader pipeline only."
-      fi
     }
 
     stage_fonts() {

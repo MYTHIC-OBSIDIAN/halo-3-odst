@@ -48,8 +48,6 @@ static port_setting_descriptor k_screen_rows[] = {
       { "512", "1024", "2048" }, { "Original (512)", "High (1024)", "Ultra (2048)" } },
     { PORT_SETTING_SPLITSCREEN_QUALITY, "Split-Screen Quality", "Keeps full single-player graphics detail in split-screen instead of console reductions.",
       { "0", "1" }, { "Original", "Full" } },
-    { PORT_SETTING_SHADER_PACK, "Shader Pack", "Switch live between Original and Performance shaders (also F10).",
-      { "0", "1" }, { "Original", "Performance" } },
     { PORT_SETTING_SPLITSCREEN_SYMMETRIC_HUD, "Split-Screen HUD Margins", "Symmetric gives each player equal margins. Retail TV uses the outer edges of the display.",
       { "0", "1" }, { "Retail TV", "Symmetric" } },
     // ODST's Settings has no retail Voice Communication pane: the Microphone is here, above campaign co-op

@@ -1039,8 +1039,7 @@ static int find_pack_file(const char *variable, const char *const *names, unsign
 // executable, in the portable game folder or in the data folder.
 static void find_shader_pack(const char *exe_directory, const char *data_directory)
 {
-    static const char *const k_names[] = { "odst_shaders_xenos.pack", "odst_shaders_all.pack", "odst_shaders.pack",
-                                           "odst_shaders_performance.pack" };
+    static const char *const k_names[] = { "odst_shaders_xenos.pack", "odst_shaders_all.pack", "odst_shaders.pack" };
     // The renderer handles shaders/ in the effective data directory. Keep the Vulkan path automatic here
     // so it can try odst_shaders.abi6.pack before falling back to the managed ABI 5 pack.
     const char *data_override = port_config_host_getenv("ODST_DATA");

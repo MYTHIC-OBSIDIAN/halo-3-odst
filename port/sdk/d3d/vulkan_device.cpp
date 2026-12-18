@@ -9038,7 +9038,7 @@ extern "C" void *port_find_companion(const char *path, int original,
     const char *base = path ? path : "";
     for (const char *c = base; *c; ++c)
         if (*c == '/' || *c == '\\') base = c + 1;
-    const char *names[] = {original ? "odst_shaders_performance.pack" : "odst_shaders_xenos.pack",
+    const char *names[] = {original ? nullptr : "odst_shaders_xenos.pack", // no Performance pack: the Original shaders have no companion
                            original ? nullptr : "odst_shaders.pack",
                            original ? nullptr : "odst_shaders.abi6.pack"};
     char exe[PORT_STORAGE_PATH] = {}, candidate[PORT_STORAGE_PATH], relative[80];
