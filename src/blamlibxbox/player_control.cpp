@@ -1990,6 +1990,60 @@ static void player_control_latch_taps(long input_user_index, control *action, fl
 }
 #endif
 
+#if !defined(_XBOX) || defined(__clang__)
+// A button that answers a training prompt (unit_confirm_message and its cancel and Y forms) does nothing else: A does not
+// also jump. players_sample_action_tests takes the press in the next tick and latches the button until it is let go, but
+// that tick's action is built here first, so leave out what the button would otherwise do.
+static void player_control_reserve_confirmation(long player_index, long controller_index, s_player_control_user_state *user,
+    s_player_control_input *input)
+{
+    const unsigned short slot = (unsigned short)player_index;
+    if (!players_globals || slot >= NUMBEROF(players_globals->action_tests) || !VALID_INDEX(controller_index, k_number_of_controllers) ||
+        game_globals->options.game_mode != 1 || game_globals->options.game_playback)
+        return;
+    const unsigned long confirm = players_globals->action_tests[slot].confirm;
+    if (!confirm)
+        return;
+
+    const s_game_input_state &state = input_abstraction_globals.input_states[controller_index];
+    unsigned long shared = 0;
+    if (confirm & (1u << _odst_test_accept))
+        shared |= input_abstraction_shared_actions(controller_index, state.abstract_buttons[_input_action_unknown18], _input_action_unknown18);
+    if (confirm & (1u << _odst_test_cancel))
+        shared |= input_abstraction_shared_actions(controller_index, state.abstract_buttons[_input_action_unknown19], _input_action_unknown19);
+    if (confirm & (1u << _odst_test_y))
+        shared |= input_abstraction_shared_actions(controller_index, _gamepad_button_y, NONE);
+
+    // The flags player_control_get_controller_input sets for each action.
+    static const struct { e_input_action action; unsigned long action_flags, control_flags; unsigned short button_flags; } effects[] = {
+        { _input_action_jump, 1u << 1, 0, 0 },
+        { _input_action_reload_left, 1u << 4, 0, 0 },
+        { _input_action_use, 1u << 5, 0, 0 },
+        { _input_action_unknown15, 1u << 7, 0, 0 },
+        { _input_action_unknown16, 1u << 8, 0, 0 },
+        { _input_action_unknown17, (1u << 2) | (1u << 22) | (1u << 27), 0, 0 },
+        { _input_action_pick_up_left, 1u << 28, 0, 0 },
+        { _input_action_melee, 1u << 31, 0, 0 },
+        { _input_action_zoom, 0, (1u << 2) | (1u << 3), 0 },
+        { _input_action_action, 0, 0, 0x3 },
+        { _input_action_reload_right, 0, 0, 0x30 },
+        { _input_action_switch_weapon, 0, 0, 0x300 },
+    };
+    for (long i = 0; i < NUMBEROF(effects); ++i) {
+        if (!(shared & (1u << effects[i].action)))
+            continue;
+        input->action_flags &= ~effects[i].action_flags;
+        input->control_flags &= ~effects[i].control_flags;
+        input->button_flags &= ~effects[i].button_flags;
+    }
+    // These two act when the button is let go, which the latch looks like.
+    if (shared & (1u << _input_action_switch_weapon))
+        user->switch_weapon_consumed = true;
+    if (shared & (1u << _input_action_switch_grenade))
+        user->switch_grenade_held = false;
+}
+#endif
+
 // @address 0x2147b0 player_control_update_player
 extern "C" void player_control_update_player(
     long player_index, long input_user_index, long controller_index, float world_seconds_elapsed, float game_seconds_elapsed)
@@ -2001,6 +2055,9 @@ extern "C" void player_control_update_player(
 
     player_control_get_controller_input(
         input_user_index, (e_controller_index)controller_index, world_seconds_elapsed, game_seconds_elapsed, &input_states, &input);
+#if !defined(_XBOX) || defined(__clang__)
+    player_control_reserve_confirmation(player_index, controller_index, user, &input);
+#endif
     s_player_control_input_scale &scale = player_control_input_scales()[datum_index_to_absolute_index(player_index)];
     if (player_control_is_input_inhibited(input_user_index, (e_controller_index)controller_index, input_states, &input))
     {

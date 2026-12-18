@@ -217,6 +217,9 @@
 #include "game/game_engine_survival.h"
 #include "game/game_progression.h"
 #include "game/odst_arg_device.h"
+#if defined(HALO3_64BIT)
+#include "input/input_abstraction_keyboard.h"
+#endif
 #include "game/odst_tls_globals.h"
 #include "interface/user_interface_pda.h"
 #include "hs/hs.h"
@@ -2558,11 +2561,6 @@ static __forceinline void players_training_device_touched(long device_index, lon
         ((s_player_training_entry_data *)player_training_globals)[input_user_index].device_touched_ticks = game_time_globals->ticks_per_second;
 }
 
-static bool players_arg_device_is_available(const s_odst_arg_device &device)
-{
-    return !(device.device_flags & 2) && (device.power_group_index == NONE || device.power > 0.0f);
-}
-
 // ODST 0x822d9fe8
 void device_arg_touched(long device_index, long unit_index, bool held)
 {
@@ -2589,7 +2587,7 @@ static bool players_handle_arg_device_interaction(long player_index, const s_pla
 
     const long device_index = interaction->object_index;
     s_odst_arg_device *device = (s_odst_arg_device *)object_try_and_get_unsafe_and_verify_type(device_index, _object_mask_arg_device);
-    if (!device || !players_arg_device_is_available(*device))
+    if (!device || !device_arg_is_available(*device))
         return false;
 
     const long unit_index = player_get(player_index)->unit_index;
@@ -2917,7 +2915,7 @@ extern "C" bool player_consider_device(long player_index, long device_index, s_p
     real_point3d camera_position;
     unit_get_camera_position(player->unit_index, &camera_position);
     if (fast_vector_intersects_sphere(&camera_position, &unit->unit.aiming_vector, &device->bounding_center, device->bounding_radius)
-        && (device->object_type == _object_type_arg_device ? players_arg_device_is_available(*(const s_odst_arg_device *)device) :
+        && (device->object_type == _object_type_arg_device ? device_arg_is_available(*(const s_odst_arg_device *)device) :
             device_allow_interaction(device_index, &camera_position, &unit->unit.aiming_vector))
         && (device->owner_team_index == NONE || player->configuration.host.team_index == device->owner_team_index))
     {
@@ -5246,11 +5244,19 @@ static unsigned long players_sample_action_tests(s_player_action_test_state &tes
     unsigned long confirmed = tests.confirm & sample;
     if (confirmed & (1u << _odst_test_accept)) {
         tests.consumed_keyboard |= keyboard & (1u << _input_action_unknown18);
+#if defined(HALO3_64BIT)
+        if (keyboard & (1u << _input_action_unknown18))
+            input_abstraction_latch_keyboard(_input_action_unknown18);
+#endif
         if (input.abstract_buttons[_input_action_unknown18] < NUMBEROF(input.buttons))
             input.get_button(_input_action_unknown18).latch();
     }
     if (confirmed & (1u << _odst_test_cancel)) {
         tests.consumed_keyboard |= keyboard & (1u << _input_action_unknown19);
+#if defined(HALO3_64BIT)
+        if (keyboard & (1u << _input_action_unknown19))
+            input_abstraction_latch_keyboard(_input_action_unknown19);
+#endif
         if (input.abstract_buttons[_input_action_unknown19] < NUMBEROF(input.buttons))
             input.get_button(_input_action_unknown19).latch();
     }

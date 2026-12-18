@@ -249,6 +249,49 @@ unsigned char input_abstraction_action_down_input_frames(long controller_index, 
     return pad > keys ? pad : keys;
 }
 
+// The actions on the key that presses accept (Jump) or cancel (Melee): port/sdk/input/kbm_bindings.c, k_meaning.
+static unsigned long input_abstraction_keyboard_key_actions(long keyboard_action)
+{
+    switch (keyboard_action)
+    {
+    case _input_action_unknown18: // accept
+        return (1ul << _input_action_unknown18) | (1ul << _input_action_jump) | (1ul << _input_action_skip_cinematic) |
+            (1ul << _input_action_unknown24);
+    case _input_action_unknown19: // cancel
+        return (1ul << _input_action_unknown19) | (1ul << _input_action_use) | (1ul << _input_action_melee);
+    }
+    return 0;
+}
+
+unsigned long input_abstraction_shared_actions(long controller_index, long pad_button, long keyboard_action)
+{
+    const s_game_input_state &input = input_abstraction_globals.input_states[controller_index];
+    unsigned long result = 0;
+    if (VALID_INDEX(pad_button, NUMBEROF(input.buttons)))
+    {
+        const c_abstract_button &button = input.buttons[pad_button];
+        if (button.m_down_frames && !button.latched())
+            for (long action_index = 0; action_index < k_input_action_count; action_index++)
+                if (input.abstract_buttons[action_index] == pad_button)
+                    result |= 1ul << action_index;
+    }
+    if (controller_index == 0 && keyboard_action != NONE)
+    {
+        const c_abstract_button &key = g_input_abstraction_keyboard_buttons[keyboard_action];
+        if (key.m_down_frames && !key.latched())
+            result |= input_abstraction_keyboard_key_actions(keyboard_action);
+    }
+    return result;
+}
+
+void input_abstraction_latch_keyboard(long keyboard_action)
+{
+    const unsigned long actions = input_abstraction_keyboard_key_actions(keyboard_action);
+    for (long action_index = 0; action_index < k_input_action_count; action_index++)
+        if (((actions >> action_index) & 1) && g_input_abstraction_keyboard_buttons[action_index].m_down_frames)
+            g_input_abstraction_keyboard_buttons[action_index].latch();
+}
+
 void input_abstraction_trace_actions(long controller_index)
 {
     if (controller_index != 0 || !port_input_keyboard_trace())

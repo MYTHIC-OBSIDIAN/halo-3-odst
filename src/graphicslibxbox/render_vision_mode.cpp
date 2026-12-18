@@ -15,6 +15,7 @@
 #include "cache/cache_file_globals.h"
 #include "game/game_globals.h"
 #include "game/game_allegiance.h"
+#include "game/odst_arg_device.h"
 #include "game/player_mapping_globals.h"
 #include "game/player_mapping_types.h"
 #include "interface/user_interface_pda.h"
@@ -242,6 +243,9 @@ long vision_mode_object_class(long object_index, const real_point3d *camera_posi
             result = _vision_mode_class_weapon;
     }
     if (type == _object_type_weapon && !weapon_can_be_fired(object_index))
+        result = -1;
+    // An audio log is outlined only once it can be used, not while it is still locked.
+    if (type == _object_type_arg_device && !device_arg_is_available(*(const device_datum *)object))
         result = -1;
     return result;
 }

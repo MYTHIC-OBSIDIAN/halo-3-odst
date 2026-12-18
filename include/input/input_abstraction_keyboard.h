@@ -110,6 +110,11 @@ private:
 // The input frames (input_abstraction_button_down_input_frames) the action has been down: the larger of the
 // controller's button's and the keyboard's.
 unsigned char input_abstraction_action_down_input_frames(long controller_index, long action);
+// The game actions (a bit per e_input_action) that the held controller button `pad_button`, and the held key that presses
+// `keyboard_action` (accept or cancel; NONE for neither), also perform. 0 while they are up or latched.
+unsigned long input_abstraction_shared_actions(long controller_index, long pad_button, long keyboard_action);
+// Latch every action of the key that presses `keyboard_action` until it is let go, as latching the controller's button does.
+void input_abstraction_latch_keyboard(long keyboard_action);
 // HALO3_KBM_TRACE=1: controller `controller_index`'s game actions as each device presses them, when they change.
 void input_abstraction_trace_actions(long controller_index);
 
