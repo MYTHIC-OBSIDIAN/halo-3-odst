@@ -115,6 +115,7 @@ unsigned char input_abstraction_action_down_input_frames(long controller_index, 
 unsigned long input_abstraction_shared_actions(long controller_index, long pad_button, long keyboard_action);
 // Latch every action of the key that presses `keyboard_action` until it is let go, as latching the controller's button does.
 void input_abstraction_latch_keyboard(long keyboard_action);
+void input_abstraction_latch_held_buttons(long controller_index);
 // HALO3_KBM_TRACE=1: controller `controller_index`'s game actions as each device presses them, when they change.
 void input_abstraction_trace_actions(long controller_index);
 

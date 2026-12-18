@@ -284,6 +284,22 @@ unsigned long input_abstraction_shared_actions(long controller_index, long pad_b
     return result;
 }
 
+// A screen closed by a press (the PDA by B, which is also melee): every button and key still held is ignored until
+// let go, so the press that closed the screen is not also an action in the game.
+void input_abstraction_latch_held_buttons(long controller_index)
+{
+    if ((unsigned long)controller_index >= NUMBEROF(input_abstraction_globals.input_states))
+        return;
+    s_game_input_state &state = input_abstraction_globals.input_states[controller_index];
+    for (long i = 0; i < NUMBEROF(state.buttons); ++i)
+        if (state.buttons[i].m_down_frames)
+            state.buttons[i].latch();
+    if (controller_index == 0)
+        for (long action_index = 0; action_index < k_input_action_count; action_index++)
+            if (g_input_abstraction_keyboard_buttons[action_index].m_down_frames)
+                g_input_abstraction_keyboard_buttons[action_index].latch();
+}
+
 void input_abstraction_latch_keyboard(long keyboard_action)
 {
     const unsigned long actions = input_abstraction_keyboard_key_actions(keyboard_action);

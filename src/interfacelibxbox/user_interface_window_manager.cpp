@@ -11,6 +11,7 @@
 #include "input/input.h"
 #include "input/input_abstraction.h"
 #include "input/input_abstraction_types.h"
+#include "input/input_abstraction_keyboard.h"
 #include "input/input_xenon.h"
 #include "interface/model_widget_definition.h"
 #include "math/function_definitions.h"
@@ -3588,8 +3589,11 @@ static bool pda_handle_event(const s_event_record &event, c_gui_screen_widget *s
         }
         return false;
     case 1:
-        if (mask & 2)
+        if (mask & 2) {
             user_interface_pda_close(window);
+            // B also melees: the press that closed the map waits to be let go before the game sees it
+            input_abstraction_latch_held_buttons(event.controller);
+        }
         return true;
     case 2:
         if (panel == 0 && p->waypoint_set && (mask & 4) &&
