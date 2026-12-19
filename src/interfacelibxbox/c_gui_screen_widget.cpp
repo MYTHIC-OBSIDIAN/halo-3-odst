@@ -840,11 +840,11 @@ bool c_gui_screen_widget::get_string_by_string_id(long string_id, c_static_wchar
         return true;
     }
     if (string_id == k_port_string_id_survival_variant_romeo_description) {
-        string->print(L"Romeo after NMPD HQ, his chest armor torn open. Still the best shot in the squad.");
+        string->print(L"Wake up, buttercup.");
         return true;
     }
     if (string_id == k_port_string_id_survival_variant_buck_description) {
-        string->print(L"Buck after the Data Hive, still wearing what is left of the Drones.");
+        string->print(L"188 centimeters of smouldering handsomeness.");
         return true;
     }
 #endif
