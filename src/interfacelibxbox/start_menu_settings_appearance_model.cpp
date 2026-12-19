@@ -210,6 +210,9 @@ c_player_profile_interface *get_appearance_profile(c_gui_screen_widget *screen)
 }
 }
 
+static void apply_focused_appearance_selection(c_gui_screen_widget *screen, s_player_appearance &appearance,
+    bool preview_locked_selection);
+
 class c_model_customization_selections_datasource : public c_gui_ordered_data
 {
 public:
@@ -317,12 +320,14 @@ bool c_settings_appearance_model_sidebar_items_datasource::get_string_id_value(
         return false;
     s_player_appearance appearance = {};
     get_profile_appearance(m_profile, appearance);
+#if defined(HALO3_64BIT)
+    // PC: the rows show the character being chosen (Helmet and Variant read the same whichever character was confirmed)
+    if (m_screen)
+        apply_focused_appearance_selection(m_screen, appearance, false);
+#endif
     return data->get_string_id_value(data->get_selection_handle(appearance),
         value_name == _string_id_value ? _string_id_name : _string_id_description, value);
 }
-
-static void apply_focused_appearance_selection(c_gui_screen_widget *screen, s_player_appearance &appearance,
-    bool preview_locked_selection);
 
 #if defined(HALO3_64BIT)
 bool c_settings_appearance_model_sidebar_items_datasource::variant_shown()
