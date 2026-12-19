@@ -828,7 +828,7 @@ bool c_gui_screen_widget::get_string_by_string_id(long string_id, c_static_wchar
         return true;
     }
     if (string_id == k_port_string_id_survival_variant_no_description) {
-        string->print(L"The standard look.");
+        string->print(L"Standard issue.");
         return true;
     }
     if (string_id == k_port_string_id_survival_variant_yes) {

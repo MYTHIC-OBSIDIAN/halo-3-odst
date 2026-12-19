@@ -1,5 +1,7 @@
 // interfacelibxbox/c_gui_widget.obj: from the records 0x1981e8 0x482a48 0x482ad8 0x483540 0x485ee8 0x485fb0 0x489570 0x489610 0x4896b0 0x489738 0x489840 0x4898b8 0x4898c0 0x489948 0x489a40 0x489af0 0x489b58 0x489ba8 0x489bf8 0x489f08 0x48a150 0x48a288 0x48a3b0 0x48a410 0x48a510 0x48a580 0x48a608 0x48a6d8 0x48a820 0x48ac58 0x48acd0 0x48ade8 0x48ae38 0x48aeb8 0x48af38 0x48af88 0x48afd8 0x48b028 0x48b098 0x48b228 0x48b298 0x48b310 0x48b390 0x48b420 0x48b540 0x48b648 0x48b6d0 0x48b738 0x48b7a0 0x48b808 0x48b870 0x48b8d8 0x48b9f8 0x48baf0 0x48bb58 0x48bbc0 0x48bc60 0x48bce8 0x48bd90 0x48bdc8 0x48bdf8 0x48be98 0x48bf08 0x48bfa0 0x48c0c8 0x48c120 0x48c178 0x48c1e8 0x48c258 0x48c2c8 0x48c890 0x48c970 0x48cb08 0x48cc38 0x48ce38 0x48cf68 0x48d128 0x48d4c0 0x48d528 0x48d538 0x48d6c0 0x48d7b8 0x48d940 0x48da38 0x48dbe8 0x48dbf0 0x48dd88 0x48de58 0x48df28 0x48e050 0x48e0a8 0x48e160 0x4ae6d8 0x4e32e0 0x4e4c10 0x4e7d38 0x4e87a0 0x57f558
 // @flags /TP /O2 /Oc
+#include "interface/interface_constants_inline.h"
+#include "interface/interface_constants.h"
 #include "interface/gui_widget_tree.h"
 #include "interface/gui_list_widget_queries.h"
 #include "interface/user_interface_clock.h"
@@ -1841,6 +1843,21 @@ extern "C" void gui_widget_get_anchor_offset(c_gui_widget *widget, unsigned long
     case 9: offset->x = 0.0f; offset->y = height; break;
     default: offset->x = 0.0f; offset->y = 0.0f; break;
     }
+#if defined(HALO3_64BIT)
+    // PC: in authored units, as a keyframe's own origin is: scale_about_local_point and rotate_about_local_point scale
+    // the origin to the display, and the current bounds are at the display's size already. The 360 drew its menus at
+    // their authored size, where the two are one; at 4K a corner anchor ended up three times as far off and a scaling
+    // widget swung about it (the spinner arrows' press jumped down and right).
+    const real_vector2d target_scale = interface_get_authoring_to_target_dimensions_scaling();
+    const real_vector2d conversion = interface_get_authoring_aspect_conversion_scaling(
+        (e_authored_ui_aspect_ratio)interface_get_closest_authored_ui_aspect_ratio());
+    const float scale_x = target_scale.i * conversion.i;
+    const float scale_y = target_scale.j * conversion.j;
+    if (scale_x > 0.0f)
+        offset->x /= scale_x;
+    if (scale_y > 0.0f)
+        offset->y /= scale_y;
+#endif
 }
 
 static __forceinline float gui_keyframe_transition_progress(long transition_type, const c_function_definition *custom_function,
