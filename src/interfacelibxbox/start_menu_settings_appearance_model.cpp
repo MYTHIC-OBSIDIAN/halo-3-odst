@@ -109,6 +109,14 @@ long appearance_selection_region(long area)
     return area == _string_id_body ? k_appearance_body_region : k_appearance_helmet_region;
 }
 
+// The area a choices list shows: its datasource's (the Variant's list is Helmet's definition with the Variant's
+// datasource, start_menu_settings_appearance_model.cpp), else its name
+long appearance_list_area(c_gui_list_widget *list)
+{
+    const long datasource = list->get_datasource_name();
+    return datasource != 0 && datasource != NONE && is_appearance_selection_area(datasource) ? datasource : list->m_name;
+}
+
 long forced_helmet(const s_player_appearance &appearance)
 {
     if (appearance.model_choice == spartan)
@@ -226,6 +234,14 @@ private:
 #if defined(HALO3_64BIT)
             if (model != spartan && m_name == appearance_variant_area())
                 continue; // the Variant is the ODSTs' (Romeo's and Buck's) only
+            // PC: Helmet lists the current character's On and Off only (the 360's lists every group's, so stepping
+            // onto Dare's switched the character)
+            if (m_name == _start_menu_string_helmet && m_profile) {
+                s_player_appearance appearance = {};
+                get_profile_appearance(m_profile, appearance);
+                if (model != appearance.model_choice)
+                    continue;
+            }
 #endif
             const auto *character = get_multiplayer_customized_model_character((e_player_model_choice)model);
             if (!character)
@@ -305,18 +321,18 @@ bool c_settings_appearance_model_sidebar_items_datasource::get_string_id_value(
         value_name == _string_id_value ? _string_id_name : _string_id_description, value);
 }
 
-#if defined(HALO3_64BIT)
-long c_settings_appearance_model_sidebar_items_datasource::variant_handle()
-{
-    return 0x7ffe; // no handle of the tag's rows
-}
+static void apply_focused_appearance_selection(c_gui_screen_widget *screen, s_player_appearance &appearance,
+    bool preview_locked_selection);
 
+#if defined(HALO3_64BIT)
 bool c_settings_appearance_model_sidebar_items_datasource::variant_shown()
 {
     if (!m_profile || appearance_variant_area() == 0)
         return false;
     s_player_appearance appearance = {};
     get_profile_appearance(m_profile, appearance);
+    if (m_screen) // the character being chosen, not only the one confirmed
+        apply_focused_appearance_selection(m_screen, appearance, false);
     if (appearance.model_choice != spartan)
         return false;
     const long unlockable = model_customization_variant_unlockable(appearance.model_permutations[spartan][k_appearance_body_region]);
@@ -462,7 +478,7 @@ static void apply_focused_appearance_selection(c_gui_screen_widget *screen, s_pl
 {
     c_gui_widget *focused = screen->get_focused_widget();
     c_gui_list_widget *list = focused ? gui_widget_get_parent_list_widget(focused) : NULL;
-    if (list && list->is_submenu() && is_appearance_selection_area(list->m_name))
+    if (list && list->is_submenu() && is_appearance_selection_area(appearance_list_area(list)))
     {
         c_gui_data *data = list->get_data();
         long handle = list->get_focused_element_handle();
@@ -478,7 +494,7 @@ static void apply_focused_appearance_selection(c_gui_screen_widget *screen, s_pl
                 (unsigned long)model < k_appearance_character_group_count)
             {
                 appearance.model_choice = (signed char)model;
-                const long region = appearance_selection_region(list->m_name);
+                const long region = appearance_selection_region(appearance_list_area(list));
                 appearance.model_permutations[model][region] = (unsigned char)value;
             }
         }
@@ -603,6 +619,22 @@ void c_start_menu_settings_appearance_model::reload_assets()
     g_port_list_extra_rows = 0;
     g_port_list_extra_rows_name = -1;
 }
+
+// PC: the Variant row opens Helmet's choices list (the screen's own left shoulder list is Halo 3's, laid out for
+// another screen) with the Variant's No and Yes
+bool c_start_menu_settings_appearance_model::handle_list_item_chosen(const c_controller_input_message *message,
+    long list_name, c_gui_list_item_widget *list_item_widget, c_gui_data *datasource)
+{
+    if (list_item_widget && list_item_widget->get_element_handle() ==
+        c_settings_appearance_model_sidebar_items_datasource::variant_handle())
+    {
+        if (list_item_widget->get_enabled() && appearance_variant_area() != 0)
+            gui_widget_get_parent_list_widget(list_item_widget)->invoke_submenu(_start_menu_string_helmet,
+                appearance_variant_area(), false);
+        return true;
+    }
+    return c_start_menu_pane_screen_widget::handle_list_item_chosen(message, list_name, list_item_widget, datasource);
+}
 #endif
 
 // ODST 0x82573e08.
@@ -613,7 +645,7 @@ bool c_start_menu_settings_appearance_model::handle_controller_input_message(con
         c_gui_widget *focused = get_focused_widget();
         c_gui_list_widget *list = focused && focused->get_type() == _gui_list_item_widget ?
             gui_widget_get_parent_list_widget(focused) : NULL;
-        if (list && list->is_submenu() && is_appearance_selection_area(list->m_name))
+        if (list && list->is_submenu() && is_appearance_selection_area(appearance_list_area(list)))
         {
             c_gui_data *data = list->get_data();
             const e_controller_index controller = message->get_controller();
@@ -658,10 +690,10 @@ bool c_start_menu_settings_appearance_model::handle_controller_input_message(con
 // ODST 0x82574058.
 void c_start_menu_settings_appearance_model::submenu_invoked(c_gui_list_widget *list)
 {
-    if (!list || !is_appearance_selection_area(list->m_name))
+    if (!list || !is_appearance_selection_area(appearance_list_area(list)))
         return;
     c_player_profile_interface *profile = get_appearance_profile(this);
-    auto *data = static_cast<c_model_customization_selections_datasource *>(find_data(list->m_name, NULL));
+    auto *data = static_cast<c_model_customization_selections_datasource *>(find_data(appearance_list_area(list), NULL));
     if (profile && data)
     {
         s_player_appearance appearance = {};

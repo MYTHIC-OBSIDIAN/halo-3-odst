@@ -23,6 +23,8 @@ public:
     virtual void submenu_invoked(c_gui_list_widget *list_widget);
 #if !defined(_XBOX) || defined(__clang__)
     virtual void reload_assets(); // PC: the sidebar gets a row for Firefight's Variant
+    virtual bool handle_list_item_chosen(const c_controller_input_message *message, long list_name,
+        c_gui_list_item_widget *list_item_widget, c_gui_data *datasource); // PC: ... and opens its choices
 #endif
 
 protected:
@@ -62,7 +64,7 @@ public:
     virtual bool get_integer_value(long element_handle, long value_name, long *value);
     virtual bool get_text_value(long element_handle, long value_name, c_static_wchar_string<1024> *value);
     virtual bool get_element(long element_handle, void *element, long element_size);
-    long variant_handle();
+    static long variant_handle() { return 0x7ffe; } // no handle of the tag's rows
     bool variant_shown();
 #endif
     c_player_profile_interface *m_profile;
