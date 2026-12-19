@@ -18,6 +18,83 @@
 #include "game/game_state_accessors.h"
 #include "interface/user_interface_utilities.h"
 
+#if defined(HALO3_64BIT)
+#include "interface/player_profile_types.h"
+extern "C" unsigned int port_string_id_translate(unsigned int odst_string_id);
+extern "C" unsigned int port_string_id_from_name(const char *name);
+
+// PC: Firefight's two body choices that Halo: MCC added, the injured Romeo and the bug-splattered Buck (the
+// campaign's romeo_damaged and sergeant_splatter variants), made from parts the original's Firefight variant
+// (odst_mp) already has: Romeo's choice with the broken chest, Buck's with the splatter on the armor and helmet
+// (model_customization_get_overrides_for_placement leaves the helmet's off when the helmet is). They follow the
+// six retail choices as choices 6 and 7: the body region's block is pointed at a copy with them appended, so the
+// character list, the profile's checks, spawning and the HUD all see eight. Injured Romeo unlocks with NMPD HQ,
+// as Romeo does; the bug-splattered Buck with Data Hive.
+namespace {
+enum { k_body_region = 3, k_retail_bodies = 6, k_extra_bodies = 2, k_max_overrides = 8 };
+struct s_extra_body {
+    long base;                  // the retail choice it extends: 3 Romeo, 4 Buck
+    const char *parts[2][2];    // region, permutation
+    long name, description;
+    unsigned int achievement;   // ODST string set 6: 0x60004 NMPD HQ, 0x60006 Data Hive
+};
+const s_extra_body k_extra_bodies_definition[k_extra_bodies] = {
+    { 3, { { "chest", "broken" }, { NULL, NULL } },
+      k_port_string_id_survival_injured_romeo, k_port_string_id_survival_injured_romeo_description, 0x60004 },
+    { 4, { { "splatter", "on" }, { "splatterhead", "on" } },
+      k_port_string_id_survival_splattered_buck, k_port_string_id_survival_splattered_buck_description, 0x60006 },
+};
+s_multiplayer_customized_model_permutation g_survival_bodies[k_retail_bodies + k_extra_bodies];
+s_object_region_permutation g_survival_body_overrides[k_extra_bodies][k_max_overrides];
+
+void model_customization_add_extra_bodies(s_multiplayer_customized_model_character *character)
+{
+    if (character->regions.count() <= k_body_region)
+        return;
+    s_multiplayer_customized_model_region &region = character->regions[k_body_region];
+    if ((void *)region.permutations.address == (void *)g_survival_bodies || region.permutations.count() != k_retail_bodies)
+        return; // done for this map's tag, or not the retail list
+    s_multiplayer_customized_model_permutation bodies[k_retail_bodies + k_extra_bodies];
+    s_object_region_permutation overrides[k_extra_bodies][k_max_overrides];
+    long override_counts[k_extra_bodies];
+    for (long i = 0; i < k_retail_bodies; ++i)
+        bodies[i] = region.permutations[i];
+    for (long e = 0; e < k_extra_bodies; ++e) {
+        const s_extra_body &extra = k_extra_bodies_definition[e];
+        const s_multiplayer_customized_model_permutation &base = bodies[extra.base];
+        long count = 0;
+        for (long i = 0; i < base.overrides.count() && count < k_max_overrides; ++i)
+            overrides[e][count++] = base.overrides[i];
+        for (long i = 0; i < 2 && extra.parts[i][0]; ++i) {
+            const long region_name = (long)port_string_id_from_name(extra.parts[i][0]);
+            const long permutation_name = (long)port_string_id_from_name(extra.parts[i][1]);
+            if (!region_name || !permutation_name || count >= k_max_overrides)
+                return; // this map's strings lack a part: leave the retail list
+            overrides[e][count].region_name = region_name;
+            overrides[e][count].permutation_name = permutation_name;
+            ++count;
+        }
+        override_counts[e] = count;
+        s_multiplayer_customized_model_permutation &body = bodies[k_retail_bodies + e];
+        body = base;
+        body.name = extra.name;
+        body.description = extra.description;
+        body.flags = 1; // locked until its achievement, as the retail characters
+        body.unlockable = (long)port_string_id_translate(extra.achievement);
+    }
+    memcpy(g_survival_body_overrides, overrides, sizeof(overrides));
+    for (long e = 0; e < k_extra_bodies; ++e) {
+        s_multiplayer_customized_model_permutation &body = bodies[k_retail_bodies + e];
+        body.overrides.s_tag_block::count = override_counts[e];
+        body.overrides.address = (void *)g_survival_body_overrides[e];
+    }
+    memcpy(g_survival_bodies, bodies, sizeof(bodies));
+    region.permutations.address = (void *)g_survival_bodies;
+    region.permutations.s_tag_block::count = k_retail_bodies + k_extra_bodies;
+}
+}
+#endif
+
 s_multiplayer_customized_model_character *get_multiplayer_customized_model_character(e_player_model_choice player_model_choice)
 {
     if (!global_game_globals || global_game_globals->survival_globals.index == NONE)
@@ -33,8 +110,13 @@ s_multiplayer_customized_model_character *get_multiplayer_customized_model_chara
     {
         s_multiplayer_customized_model_character *character =
             TAG_BLOCK_GET_ELEMENT(&characters, i, s_multiplayer_customized_model_character);
-        if (character->name == character_name)
+        if (character->name == character_name) {
+#if defined(HALO3_64BIT)
+            if (player_model_choice == spartan)
+                model_customization_add_extra_bodies(character);
+#endif
             return character;
+        }
     }
     return NULL;
 }
@@ -66,5 +148,19 @@ void model_customization_get_overrides_for_placement(struct s_player_appearance 
                 }
             }
         }
+#if defined(HALO3_64BIT)
+        // PC: the bug-splattered Buck without his helmet has no helmet splatter (as sergeant_splatter_nohelmet)
+        const long helmet_off = (long)port_string_id_from_name("off");
+        const long splatterhead = (long)port_string_id_from_name("splatterhead");
+        bool no_helmet = false;
+        for (long i = 0; i < _sym_p1->region_permutation_count; ++i)
+            if (_sym_p1->region_permutations[i].region_name == (long)port_string_id_from_name("helmet") &&
+                _sym_p1->region_permutations[i].permutation_name == helmet_off)
+                no_helmet = true;
+        if (no_helmet && splatterhead)
+            for (long i = 0; i < _sym_p1->region_permutation_count; ++i)
+                if (_sym_p1->region_permutations[i].region_name == splatterhead)
+                    _sym_p1->region_permutations[i].permutation_name = helmet_off;
+#endif
     }
 }

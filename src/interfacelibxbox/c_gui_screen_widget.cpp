@@ -814,6 +814,22 @@ bool c_gui_screen_widget::get_string_by_string_id(long string_id, c_static_wchar
         string->print(L"Take your party to explore pre-release content restored by the Digsite team.");
         return true;
     }
+    if (string_id == k_port_string_id_survival_injured_romeo) { // PC: Firefight's two added characters
+        string->print(L"INJURED ROMEO");
+        return true;
+    }
+    if (string_id == k_port_string_id_survival_injured_romeo_description) {
+        string->print(L"Romeo after NMPD HQ, his chest armor torn open. Still the best shot in the squad.");
+        return true;
+    }
+    if (string_id == k_port_string_id_survival_splattered_buck) {
+        string->print(L"BUG-SPLATTERED BUCK");
+        return true;
+    }
+    if (string_id == k_port_string_id_survival_splattered_buck_description) {
+        string->print(L"Buck after the Data Hive, still wearing what is left of the Drones.");
+        return true;
+    }
 #endif
     bool result = false;
     if (string_id != 0 && string_id != -1 && m_core_definition.string_list_index != -1)
