@@ -4344,6 +4344,7 @@ static __forceinline bool players_object_is_multiplayer_cinematic_object(long ob
     object_datum *object = object_get(object_index);
     return TEST_BIT(object->flags_d6, 1);
 }
+extern "C" void odst_grant_player_achievement(long player_index, long achievement); // game_results.cpp
 // @address 0x1dcd40 player_handle_nearby_item
 extern "C" void player_handle_nearby_item(long player_index, long object_index)
 {
@@ -4392,6 +4393,8 @@ extern "C" void player_handle_nearby_item(long player_index, long object_index)
         }
     }
     if (unit_can_consume_health_pack(*unit, item->object.definition_index)) {
+        // ODST 0x82326840: Heal Up (achievement 44) for a player on this machine who uses a health pack
+        odst_grant_player_achievement(player_index, 44);
         equipment_activate(object_index, player->unit_index, 0);
         object_destroy_internal(object_index, NONE, NONE, false, false);
         return;
