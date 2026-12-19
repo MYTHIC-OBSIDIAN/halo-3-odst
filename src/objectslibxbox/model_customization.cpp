@@ -27,11 +27,12 @@ extern "C" unsigned int port_string_id_from_name(const char *name);
 // campaign's romeo_damaged and sergeant_splatter variants), made from parts the original's Firefight variant
 // (odst_mp) already has: Romeo's choice with the broken chest, Buck's with the splatter on the armor and helmet
 // (model_customization_get_overrides_for_placement leaves the helmet's off when the helmet is). They follow the
-// six retail choices as choices 6 and 7: the body region's block is pointed at a copy with them appended, so the
-// character list, the profile's checks, spawning and the HUD all see eight. Injured Romeo unlocks with NMPD HQ,
+// six retail choices as choices 6 and 7. The tags are read-only, so the character is answered with a copy of its
+// own whose body region holds the eight; the character list, the profile's checks, spawning and the HUD all read
+// it through get_multiplayer_customized_model_character. Injured Romeo unlocks with NMPD HQ,
 // as Romeo does; the bug-splattered Buck with Data Hive.
 namespace {
-enum { k_body_region = 3, k_retail_bodies = 6, k_extra_bodies = 2, k_max_overrides = 8 };
+enum { k_body_region = 3, k_retail_bodies = 6, k_extra_bodies = 2, k_max_overrides = 8, k_max_regions = 8 };
 struct s_extra_body {
     long base;                  // the retail choice it extends: 3 Romeo, 4 Buck
     const char *parts[2][2];    // region, permutation
@@ -46,14 +47,20 @@ const s_extra_body k_extra_bodies_definition[k_extra_bodies] = {
 };
 s_multiplayer_customized_model_permutation g_survival_bodies[k_retail_bodies + k_extra_bodies];
 s_object_region_permutation g_survival_body_overrides[k_extra_bodies][k_max_overrides];
+s_multiplayer_customized_model_region g_survival_regions[k_max_regions];
+s_multiplayer_customized_model_character g_survival_character;
+const void *g_survival_source = NULL;        // the tag's character and body list the copy was made from
+const void *g_survival_source_bodies = NULL;
 
-void model_customization_add_extra_bodies(s_multiplayer_customized_model_character *character)
+s_multiplayer_customized_model_character *model_customization_add_extra_bodies(s_multiplayer_customized_model_character *character)
 {
-    if (character->regions.count() <= k_body_region)
-        return;
-    s_multiplayer_customized_model_region &region = character->regions[k_body_region];
-    if ((void *)region.permutations.address == (void *)g_survival_bodies || region.permutations.count() != k_retail_bodies)
-        return; // done for this map's tag, or not the retail list
+    if (character->regions.count() <= k_body_region || character->regions.count() > k_max_regions)
+        return character;
+    const s_multiplayer_customized_model_region &region = character->regions[k_body_region];
+    if (region.permutations.count() != k_retail_bodies)
+        return character; // not the retail list
+    if (g_survival_source == character && g_survival_source_bodies == (const void *)region.permutations.address)
+        return &g_survival_character; // made for this map's tag
     s_multiplayer_customized_model_permutation bodies[k_retail_bodies + k_extra_bodies];
     s_object_region_permutation overrides[k_extra_bodies][k_max_overrides];
     long override_counts[k_extra_bodies];
@@ -69,7 +76,7 @@ void model_customization_add_extra_bodies(s_multiplayer_customized_model_charact
             const long region_name = (long)port_string_id_from_name(extra.parts[i][0]);
             const long permutation_name = (long)port_string_id_from_name(extra.parts[i][1]);
             if (!region_name || !permutation_name || count >= k_max_overrides)
-                return; // this map's strings lack a part: leave the retail list
+                return character; // this map's strings lack a part: the retail list
             overrides[e][count].region_name = region_name;
             overrides[e][count].permutation_name = permutation_name;
             ++count;
@@ -89,8 +96,15 @@ void model_customization_add_extra_bodies(s_multiplayer_customized_model_charact
         body.overrides.address = (void *)g_survival_body_overrides[e];
     }
     memcpy(g_survival_bodies, bodies, sizeof(bodies));
-    region.permutations.address = (void *)g_survival_bodies;
-    region.permutations.s_tag_block::count = k_retail_bodies + k_extra_bodies;
+    for (long i = 0; i < character->regions.count(); ++i)
+        g_survival_regions[i] = character->regions[i];
+    g_survival_regions[k_body_region].permutations.address = (void *)g_survival_bodies;
+    g_survival_regions[k_body_region].permutations.s_tag_block::count = k_retail_bodies + k_extra_bodies;
+    g_survival_character = *character;
+    g_survival_character.regions.address = (void *)g_survival_regions;
+    g_survival_source = character;
+    g_survival_source_bodies = (const void *)region.permutations.address;
+    return &g_survival_character;
 }
 }
 #endif
@@ -113,7 +127,7 @@ s_multiplayer_customized_model_character *get_multiplayer_customized_model_chara
         if (character->name == character_name) {
 #if defined(HALO3_64BIT)
             if (player_model_choice == spartan)
-                model_customization_add_extra_bodies(character);
+                return model_customization_add_extra_bodies(character);
 #endif
             return character;
         }
