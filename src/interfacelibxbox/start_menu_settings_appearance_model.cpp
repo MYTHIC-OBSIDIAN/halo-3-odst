@@ -224,6 +224,16 @@ public:
     virtual bool get_integer_value(long element_handle, long value_name, long *value);
     virtual bool get_string_id_value(long element_handle, long value_name, long *value);
     long get_selection_handle(const s_player_appearance &appearance) const;
+#if defined(HALO3_64BIT)
+    // PC: the name or description of the appearance's choice, with Helmet's list for the appearance's character
+    bool get_selection_string_id_value(const s_player_appearance &appearance, long value_name, long *value)
+    {
+        m_model_override = appearance.model_choice;
+        const bool result = get_string_id_value(get_selection_handle(appearance), value_name, value);
+        m_model_override = NONE;
+        return result;
+    }
+#endif
 
 protected:
     virtual long get_current_item_count_internal();
@@ -242,7 +252,7 @@ private:
             if (m_name == _start_menu_string_helmet && m_profile) {
                 s_player_appearance appearance = {};
                 get_profile_appearance(m_profile, appearance);
-                if (model != appearance.model_choice)
+                if (model != (m_model_override != NONE ? m_model_override : appearance.model_choice))
                     continue;
             }
 #endif
@@ -276,6 +286,9 @@ private:
 
     c_player_profile_interface *m_profile;
     long m_name;
+#if defined(HALO3_64BIT)
+    mutable long m_model_override = NONE; // PC: the character group Helmet lists for, while a row's value is read
+#endif
 };
 
 static __forceinline void add_column_name(long *column_names, long *column_count, long column_name)
@@ -325,8 +338,14 @@ bool c_settings_appearance_model_sidebar_items_datasource::get_string_id_value(
     if (m_screen)
         apply_focused_appearance_selection(m_screen, appearance, false);
 #endif
+#if defined(HALO3_64BIT)
+    // PC: as the character being chosen (Dare's Helmet showed nothing while an ODST was the confirmed character)
+    return data->get_selection_string_id_value(appearance,
+        value_name == _string_id_value ? _string_id_name : _string_id_description, value);
+#else
     return data->get_string_id_value(data->get_selection_handle(appearance),
         value_name == _string_id_value ? _string_id_name : _string_id_description, value);
+#endif
 }
 
 #if defined(HALO3_64BIT)
