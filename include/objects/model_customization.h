@@ -12,4 +12,10 @@ s_multiplayer_customized_model_character *get_multiplayer_customized_model_chara
 
 void model_customization_get_overrides_for_placement(struct s_player_appearance const * _sym_p0, struct object_placement_data * _sym_p1);
 
+#if defined(HALO3_64BIT)
+// PC: Firefight's Variant (the left shoulder region's choice 1) for Romeo and Buck: the unlockable it needs for this
+// body, NONE where the body has none
+long model_customization_variant_unlockable(long body);
+#endif
+
 #endif // OBJECTS_MODEL_CUSTOMIZATION_H

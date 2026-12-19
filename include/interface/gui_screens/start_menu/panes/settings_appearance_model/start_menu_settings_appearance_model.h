@@ -21,6 +21,9 @@ public:
     virtual void update_render_state(unsigned long current_milliseconds);
     virtual bool handle_controller_input_message(const c_controller_input_message *message);
     virtual void submenu_invoked(c_gui_list_widget *list_widget);
+#if !defined(_XBOX) || defined(__clang__)
+    virtual void reload_assets(); // PC: the sidebar gets a row for Firefight's Variant
+#endif
 
 protected:
     virtual bool controller_event_should_go_to_parent(const c_controller_input_message *) { return false; }
@@ -51,6 +54,17 @@ public:
     }
     virtual void get_column_names(long *const column_names, long *column_count);
     virtual bool get_string_id_value(long element_handle, long value_name, long *value);
+#if defined(HALO3_64BIT)
+    // PC: Firefight's Variant row after the retail rows, while the character is Romeo or Buck with theirs unlocked
+    virtual long get_current_item_count();
+    virtual long get_next_element_handle(long element_handle);
+    virtual long get_previous_element_handle(long element_handle);
+    virtual bool get_integer_value(long element_handle, long value_name, long *value);
+    virtual bool get_text_value(long element_handle, long value_name, c_static_wchar_string<1024> *value);
+    virtual bool get_element(long element_handle, void *element, long element_size);
+    long variant_handle();
+    bool variant_shown();
+#endif
     c_player_profile_interface *m_profile;
     c_gui_screen_widget *m_screen;
 };

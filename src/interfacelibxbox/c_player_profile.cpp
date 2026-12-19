@@ -490,6 +490,14 @@ char c_player_profile_interface::get_model_customization_selection(e_player_mode
                 result = customization.model_customization_selections[model][part];
         }
     }
+#if defined(HALO3_64BIT)
+    // PC: Firefight's Variant (the left shoulder's choice 1) counts only for Romeo or Buck once theirs is unlocked
+    if (model == spartan && part == 1 && result == 1) {
+        const long unlockable = model_customization_variant_unlockable(get_model_customization_selection(model, 3));
+        if (unlockable == NONE || !get_hidden_unlockable_unlocked(unlockable))
+            result = 0;
+    }
+#endif
     return result;
 }
 

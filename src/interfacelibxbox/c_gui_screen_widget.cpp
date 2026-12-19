@@ -784,6 +784,9 @@ static void port_ui_id_string(long screen, long string_id, const wchar_t *text)
 }
 #endif
 
+#if !defined(_XBOX) || defined(__clang__)
+extern "C" unsigned int port_string_id_from_name(const char *name);
+#endif
 // PC: on the main menu (screen main_menu, 0x10080), leave_game (0x106) reads QUIT: it closes the game
 // (gui_screen_main_menu.cpp), as in the Halo 3 port.
 bool c_gui_screen_widget::get_string_by_string_id(long string_id, c_static_wchar_string<1024> *string)
@@ -814,19 +817,33 @@ bool c_gui_screen_widget::get_string_by_string_id(long string_id, c_static_wchar
         string->print(L"Take your party to explore pre-release content restored by the Digsite team.");
         return true;
     }
-    if (string_id == k_port_string_id_survival_injured_romeo) { // PC: Firefight's two added characters
-        string->print(L"INJURED ROMEO");
+    // PC: Firefight's Variant row for Romeo and Buck (start_menu_settings_appearance_model.cpp): its label (the left
+    // shoulder region it uses, which has no other text in ODST) and its choices
+    if (string_id != 0 && string_id == (long)port_string_id_from_name("leftshoulder")) {
+        string->print(L"VARIANT");
         return true;
     }
-    if (string_id == k_port_string_id_survival_injured_romeo_description) {
+    if (string_id == k_port_string_id_survival_variant_no) {
+        string->print(L"NO");
+        return true;
+    }
+    if (string_id == k_port_string_id_survival_variant_no_description) {
+        string->print(L"The standard look.");
+        return true;
+    }
+    if (string_id == k_port_string_id_survival_variant_yes) {
+        string->print(L"YES");
+        return true;
+    }
+    if (string_id == k_port_string_id_survival_variant_yes_description) {
+        string->print(L"The battle-worn look.");
+        return true;
+    }
+    if (string_id == k_port_string_id_survival_variant_romeo_description) {
         string->print(L"Romeo after NMPD HQ, his chest armor torn open. Still the best shot in the squad.");
         return true;
     }
-    if (string_id == k_port_string_id_survival_splattered_buck) {
-        string->print(L"BUG-SPLATTERED BUCK");
-        return true;
-    }
-    if (string_id == k_port_string_id_survival_splattered_buck_description) {
+    if (string_id == k_port_string_id_survival_variant_buck_description) {
         string->print(L"Buck after the Data Hive, still wearing what is left of the Drones.");
         return true;
     }

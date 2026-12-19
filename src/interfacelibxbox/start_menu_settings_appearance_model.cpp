@@ -31,6 +31,7 @@
 #include "interface/user_interface_utilities.h"
 #include "objects/model_customization_types.h"
 #include "objects/model_customization.h"
+#include "interface/player_profile_types.h"
 #include "interface/gui_data.h"
 #include "interface/gui_widget.h"
 #include "interface/controller_types.h"
@@ -73,6 +74,7 @@ enum
 {
     k_appearance_character_group_count = 2,
     k_appearance_helmet_region = 0,
+    k_appearance_variant_region = 1, // PC: the left shoulder, Firefight's Variant (model_customization.cpp)
     k_appearance_body_region = 3,
     k_appearance_rookie_body = 0,
     k_appearance_johnson_body = 5,
@@ -80,9 +82,31 @@ enum
     k_appearance_helmet_off = 1
 };
 
+#if defined(HALO3_64BIT)
+extern "C" unsigned int port_string_id_from_name(const char *name);
+// PC: the Variant row's area: the left shoulder region's name, which its submenu list in the screen's tag carries
+long appearance_variant_area()
+{
+    return (long)port_string_id_from_name("leftshoulder");
+}
+#endif
+
 bool is_appearance_selection_area(long name)
 {
+#if defined(HALO3_64BIT)
+    if (name != 0 && name != NONE && name == appearance_variant_area())
+        return true;
+#endif
     return name == _string_id_body || name == _start_menu_string_helmet;
+}
+
+long appearance_selection_region(long area)
+{
+#if defined(HALO3_64BIT)
+    if (area == appearance_variant_area())
+        return k_appearance_variant_region;
+#endif
+    return area == _string_id_body ? k_appearance_body_region : k_appearance_helmet_region;
 }
 
 long forced_helmet(const s_player_appearance &appearance)
@@ -199,6 +223,10 @@ private:
         long handle = 0;
         for (long model = 0; model < k_appearance_character_group_count; ++model)
         {
+#if defined(HALO3_64BIT)
+            if (model != spartan && m_name == appearance_variant_area())
+                continue; // the Variant is the ODSTs' (Romeo's and Buck's) only
+#endif
             const auto *character = get_multiplayer_customized_model_character((e_player_model_choice)model);
             if (!character)
                 continue;
@@ -249,13 +277,25 @@ void c_settings_appearance_model_sidebar_items_datasource::get_column_names(
 bool c_settings_appearance_model_sidebar_items_datasource::get_string_id_value(
     long element_handle, long value_name, long *value)
 {
-    if (element_handle == NONE || (value_name != _string_id_value && value_name != _string_id_description))
-        return get_base_datasource()->get_string_id_value(element_handle, value_name, value);
-
     long area;
-    if (!get_base_datasource()->get_string_id_value(element_handle, _string_id_name, &area) ||
-        !is_appearance_selection_area(area))
-        return false;
+#if defined(HALO3_64BIT)
+    if (element_handle != NONE && element_handle == variant_handle()) {
+        if (!variant_shown())
+            return false;
+        area = appearance_variant_area();
+        if (value_name != _string_id_value && value_name != _string_id_description) {
+            *value = area; // its name (the label: VARIANT) and spinner
+            return true;
+        }
+    } else
+#endif
+    {
+        if (element_handle == NONE || (value_name != _string_id_value && value_name != _string_id_description))
+            return get_base_datasource()->get_string_id_value(element_handle, value_name, value);
+        if (!get_base_datasource()->get_string_id_value(element_handle, _string_id_name, &area) ||
+            !is_appearance_selection_area(area))
+            return false;
+    }
     auto *data = static_cast<c_model_customization_selections_datasource *>(m_screen->find_data(area, NULL));
     if (!data)
         return false;
@@ -264,6 +304,64 @@ bool c_settings_appearance_model_sidebar_items_datasource::get_string_id_value(
     return data->get_string_id_value(data->get_selection_handle(appearance),
         value_name == _string_id_value ? _string_id_name : _string_id_description, value);
 }
+
+#if defined(HALO3_64BIT)
+long c_settings_appearance_model_sidebar_items_datasource::variant_handle()
+{
+    return 0x7ffe; // no handle of the tag's rows
+}
+
+bool c_settings_appearance_model_sidebar_items_datasource::variant_shown()
+{
+    if (!m_profile || appearance_variant_area() == 0)
+        return false;
+    s_player_appearance appearance = {};
+    get_profile_appearance(m_profile, appearance);
+    if (appearance.model_choice != spartan)
+        return false;
+    const long unlockable = model_customization_variant_unlockable(appearance.model_permutations[spartan][k_appearance_body_region]);
+    return unlockable != NONE && m_profile->get_hidden_unlockable_unlocked(unlockable);
+}
+
+long c_settings_appearance_model_sidebar_items_datasource::get_current_item_count()
+{
+    return c_gui_data_proxy::get_current_item_count() + (variant_shown() ? 1 : 0);
+}
+
+long c_settings_appearance_model_sidebar_items_datasource::get_next_element_handle(long element_handle)
+{
+    if (element_handle == variant_handle())
+        return NONE;
+    const long next = c_gui_data_proxy::get_next_element_handle(element_handle);
+    return next == NONE && element_handle != NONE && variant_shown() ? variant_handle() : next;
+}
+
+long c_settings_appearance_model_sidebar_items_datasource::get_previous_element_handle(long element_handle)
+{
+    if (element_handle != variant_handle())
+        return c_gui_data_proxy::get_previous_element_handle(element_handle);
+    long last = c_gui_data_proxy::get_first_element_handle();
+    for (long next = last; next != NONE; next = c_gui_data_proxy::get_next_element_handle(next))
+        last = next;
+    return last;
+}
+
+bool c_settings_appearance_model_sidebar_items_datasource::get_integer_value(long element_handle, long value_name, long *value)
+{
+    return element_handle != variant_handle() && c_gui_data_proxy::get_integer_value(element_handle, value_name, value);
+}
+
+bool c_settings_appearance_model_sidebar_items_datasource::get_text_value(long element_handle, long value_name,
+    c_static_wchar_string<1024> *value)
+{
+    return element_handle != variant_handle() && c_gui_data_proxy::get_text_value(element_handle, value_name, value);
+}
+
+bool c_settings_appearance_model_sidebar_items_datasource::get_element(long element_handle, void *element, long element_size)
+{
+    return element_handle != variant_handle() && c_gui_data_proxy::get_element(element_handle, element, element_size);
+}
+#endif
 
 // ODST 0x82572db0.
 long c_model_customization_selections_datasource::get_current_item_count_internal()
@@ -305,7 +403,7 @@ bool c_model_customization_selections_datasource::get_string_id_value(
         value_name != _start_menu_string_model))
         return false;
     bool found = false;
-    visit_selections([&](long handle, long model, long, long, const s_multiplayer_customized_model_permutation &permutation, bool unlocked) {
+    visit_selections([&](long handle, long model, long region, long index, const s_multiplayer_customized_model_permutation &permutation, bool unlocked) {
         if (handle != element_handle)
             return false;
         if (value_name == _start_menu_string_model)
@@ -314,6 +412,18 @@ bool c_model_customization_selections_datasource::get_string_id_value(
             *value = unlocked ? permutation.name : _string_id_locked;
         else
             *value = unlocked ? permutation.description : _string_id_locked_description;
+#if defined(HALO3_64BIT)
+        // PC: the Variant's Yes describes the character's own look
+        if (value_name == _string_id_description && model == spartan && region == k_appearance_variant_region && index == 1 && m_profile) {
+            s_player_appearance appearance = {};
+            get_profile_appearance(m_profile, appearance);
+            const long body = appearance.model_permutations[spartan][k_appearance_body_region];
+            if (body == 3)
+                *value = k_port_string_id_survival_variant_romeo_description;
+            else if (body == 4)
+                *value = k_port_string_id_survival_variant_buck_description;
+        }
+#endif
         return found = true;
     });
     return found;
@@ -368,7 +478,7 @@ static void apply_focused_appearance_selection(c_gui_screen_widget *screen, s_pl
                 (unsigned long)model < k_appearance_character_group_count)
             {
                 appearance.model_choice = (signed char)model;
-                const long region = list->m_name == _string_id_body ? k_appearance_body_region : k_appearance_helmet_region;
+                const long region = appearance_selection_region(list->m_name);
                 appearance.model_permutations[model][region] = (unsigned char)value;
             }
         }
@@ -476,7 +586,24 @@ void c_start_menu_settings_appearance_model::initialize_datasource()
     const e_controller_index controller = get_any_responding_controller();
     add_model_customization_selections_datasource(_string_id_body, controller);
     add_model_customization_selections_datasource(_start_menu_string_helmet, controller);
+#if defined(HALO3_64BIT)
+    if (appearance_variant_area() != 0)
+        add_model_customization_selections_datasource(appearance_variant_area(), controller);
+#endif
 }
+
+#if !defined(_XBOX) || defined(__clang__)
+extern long g_port_list_extra_rows, g_port_list_extra_rows_name; // src/interfacelibxbox/c_gui_widget.cpp
+// PC: one sidebar row beyond the definition's two, for the Variant (shown only while the sidebar data has it)
+void c_start_menu_settings_appearance_model::reload_assets()
+{
+    g_port_list_extra_rows = 1;
+    g_port_list_extra_rows_name = _start_menu_string_start_menu_items;
+    c_gui_screen_widget::reload_assets();
+    g_port_list_extra_rows = 0;
+    g_port_list_extra_rows_name = -1;
+}
+#endif
 
 // ODST 0x82573e08.
 bool c_start_menu_settings_appearance_model::handle_controller_input_message(const c_controller_input_message *message)
@@ -508,6 +635,10 @@ bool c_start_menu_settings_appearance_model::handle_controller_input_message(con
                             appearance.model_permutations[model][k_appearance_body_region], true);
                         profile->set_model_customization_selection((e_player_model_choice)model, k_appearance_helmet_region,
                             appearance.model_permutations[model][k_appearance_helmet_region], true);
+#if defined(HALO3_64BIT)
+                        profile->set_model_customization_selection((e_player_model_choice)model, k_appearance_variant_region,
+                            appearance.model_permutations[model][k_appearance_variant_region], true);
+#endif
                     }
                     update_model_widget();
                     focused->handle_widget_back_out();

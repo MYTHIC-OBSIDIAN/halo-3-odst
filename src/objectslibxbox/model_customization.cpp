@@ -23,89 +23,61 @@
 extern "C" unsigned int port_string_id_translate(unsigned int odst_string_id);
 extern "C" unsigned int port_string_id_from_name(const char *name);
 
-// PC: Firefight's two body choices that Halo: MCC added, the injured Romeo and the bug-splattered Buck (the
-// campaign's romeo_damaged and sergeant_splatter variants), made from parts the original's Firefight variant
-// (odst_mp) already has: Romeo's choice with the broken chest, Buck's with the splatter on the armor and helmet
-// (model_customization_get_overrides_for_placement leaves the helmet's off when the helmet is). They follow the
-// six retail choices as choices 6 and 7. The tags are read-only, so the character is answered with a copy of its
-// own whose body region holds the eight; the character list, the profile's checks, spawning and the HUD all read
-// it through get_multiplayer_customized_model_character. Injured Romeo unlocks with NMPD HQ,
-// as Romeo does; the bug-splattered Buck with Data Hive.
+// PC: Firefight's Variant choice for Romeo and Buck, the looks Halo: MCC added: the injured Romeo and the
+// bug-splattered Buck (the campaign's romeo_damaged and sergeant_splatter variants), made from parts the original's
+// Firefight variant (odst_mp) already has: the broken chest for Romeo, the splatter on the armor and helmet for Buck.
+// It takes the left shoulder region, which has one choice in ODST and no row on its appearance screen but is saved
+// in the profile and sent over System Link like the others: 0 no, 1 yes. The tags are read-only, so the character
+// is answered with a copy whose left shoulder region holds the two choices. Romeo's unlocks with NMPD HQ, Buck's
+// with Data Hive (model_customization_variant_unlockable); other characters have none.
 namespace {
-enum { k_body_region = 3, k_retail_bodies = 6, k_extra_bodies = 2, k_max_overrides = 8, k_max_regions = 8 };
-struct s_extra_body {
-    long base;                  // the retail choice it extends: 3 Romeo, 4 Buck
-    const char *parts[2][2];    // region, permutation
-    long name, description;
-    unsigned int achievement;   // ODST string set 6: 0x60004 NMPD HQ, 0x60006 Data Hive
-};
-const s_extra_body k_extra_bodies_definition[k_extra_bodies] = {
-    { 3, { { "chest", "broken" }, { NULL, NULL } },
-      k_port_string_id_survival_injured_romeo, k_port_string_id_survival_injured_romeo_description, 0x60004 },
-    { 4, { { "splatter", "on" }, { "splatterhead", "on" } },
-      k_port_string_id_survival_splattered_buck, k_port_string_id_survival_splattered_buck_description, 0x60006 },
-};
-s_multiplayer_customized_model_permutation g_survival_bodies[k_retail_bodies + k_extra_bodies];
-s_object_region_permutation g_survival_body_overrides[k_extra_bodies][k_max_overrides];
-s_multiplayer_customized_model_region g_survival_regions[k_max_regions];
-s_multiplayer_customized_model_character g_survival_character;
-const void *g_survival_source = NULL;        // the tag's character and body list the copy was made from
-const void *g_survival_source_bodies = NULL;
+enum { k_variant_region = 1, k_body_region = 3, k_romeo_body = 3, k_buck_body = 4, k_max_regions = 8 };
+s_multiplayer_customized_model_permutation g_variant_choices[2];
+s_multiplayer_customized_model_region g_variant_regions[k_max_regions];
+s_multiplayer_customized_model_character g_variant_character;
+const void *g_variant_source = NULL;          // the tag's character and regions the copy was made from
+const void *g_variant_source_regions = NULL;
 
-s_multiplayer_customized_model_character *model_customization_add_extra_bodies(s_multiplayer_customized_model_character *character)
+s_multiplayer_customized_model_character *model_customization_add_variant(s_multiplayer_customized_model_character *character)
 {
-    if (character->regions.count() <= k_body_region || character->regions.count() > k_max_regions)
+    const long count = character->regions.count();
+    if (count <= k_body_region || count > k_max_regions)
         return character;
-    const s_multiplayer_customized_model_region &region = character->regions[k_body_region];
-    if (region.permutations.count() != k_retail_bodies)
-        return character; // not the retail list
-    if (g_survival_source == character && g_survival_source_bodies == (const void *)region.permutations.address)
-        return &g_survival_character; // made for this map's tag
-    s_multiplayer_customized_model_permutation bodies[k_retail_bodies + k_extra_bodies];
-    s_object_region_permutation overrides[k_extra_bodies][k_max_overrides];
-    long override_counts[k_extra_bodies];
-    for (long i = 0; i < k_retail_bodies; ++i)
-        bodies[i] = region.permutations[i];
-    for (long e = 0; e < k_extra_bodies; ++e) {
-        const s_extra_body &extra = k_extra_bodies_definition[e];
-        const s_multiplayer_customized_model_permutation &base = bodies[extra.base];
-        long count = 0;
-        for (long i = 0; i < base.overrides.count() && count < k_max_overrides; ++i)
-            overrides[e][count++] = base.overrides[i];
-        for (long i = 0; i < 2 && extra.parts[i][0]; ++i) {
-            const long region_name = (long)port_string_id_from_name(extra.parts[i][0]);
-            const long permutation_name = (long)port_string_id_from_name(extra.parts[i][1]);
-            if (!region_name || !permutation_name || count >= k_max_overrides)
-                return character; // this map's strings lack a part: the retail list
-            overrides[e][count].region_name = region_name;
-            overrides[e][count].permutation_name = permutation_name;
-            ++count;
-        }
-        override_counts[e] = count;
-        s_multiplayer_customized_model_permutation &body = bodies[k_retail_bodies + e];
-        body = base;
-        body.name = extra.name;
-        body.description = extra.description;
-        body.flags = 1; // locked until its achievement, as the retail characters
-        body.unlockable = (long)port_string_id_translate(extra.achievement);
-    }
-    memcpy(g_survival_body_overrides, overrides, sizeof(overrides));
-    for (long e = 0; e < k_extra_bodies; ++e) {
-        s_multiplayer_customized_model_permutation &body = bodies[k_retail_bodies + e];
-        body.overrides.s_tag_block::count = override_counts[e];
-        body.overrides.address = (void *)g_survival_body_overrides[e];
-    }
-    memcpy(g_survival_bodies, bodies, sizeof(bodies));
-    for (long i = 0; i < character->regions.count(); ++i)
-        g_survival_regions[i] = character->regions[i];
-    g_survival_regions[k_body_region].permutations.address = (void *)g_survival_bodies;
-    g_survival_regions[k_body_region].permutations.s_tag_block::count = k_retail_bodies + k_extra_bodies;
-    g_survival_character = *character;
-    g_survival_character.regions.address = (void *)g_survival_regions;
-    g_survival_source = character;
-    g_survival_source_bodies = (const void *)region.permutations.address;
-    return &g_survival_character;
+    if (g_variant_source == character && g_variant_source_regions == (const void *)character->regions.address)
+        return &g_variant_character; // made for this map's tag
+    const s_multiplayer_customized_model_region &shoulder = character->regions[k_variant_region];
+    if (shoulder.permutations.count() != 1 || shoulder.permutations[0].overrides.count() != 0)
+        return character; // not the retail region
+    s_multiplayer_customized_model_permutation choices[2];
+    choices[0] = shoulder.permutations[0];
+    choices[0].name = k_port_string_id_survival_variant_no;
+    choices[0].description = k_port_string_id_survival_variant_no_description;
+    choices[0].flags = 0;
+    choices[0].unlockable = 0;
+    choices[1] = choices[0];
+    choices[1].name = k_port_string_id_survival_variant_yes;
+    choices[1].description = k_port_string_id_survival_variant_yes_description;
+    memcpy(g_variant_choices, choices, sizeof(choices));
+    for (long i = 0; i < count; ++i)
+        g_variant_regions[i] = character->regions[i];
+    g_variant_regions[k_variant_region].permutations.address = (void *)g_variant_choices;
+    g_variant_regions[k_variant_region].permutations.s_tag_block::count = 2;
+    g_variant_character = *character;
+    g_variant_character.regions.address = (void *)g_variant_regions;
+    g_variant_source = character;
+    g_variant_source_regions = (const void *)character->regions.address;
+    return &g_variant_character;
 }
+}
+
+// The achievement (a hidden unlockable) a body's variant needs: Romeo's NMPD HQ, Buck's Data Hive; NONE: no variant.
+long model_customization_variant_unlockable(long body)
+{
+    if (body == k_romeo_body)
+        return (long)port_string_id_translate(0x60004); // _achievement_beat_sc140
+    if (body == k_buck_body)
+        return (long)port_string_id_translate(0x60006); // _achievement_beat_l200
+    return NONE;
 }
 #endif
 
@@ -127,7 +99,7 @@ s_multiplayer_customized_model_character *get_multiplayer_customized_model_chara
         if (character->name == character_name) {
 #if defined(HALO3_64BIT)
             if (player_model_choice == spartan)
-                return model_customization_add_extra_bodies(character);
+                return model_customization_add_variant(character);
 #endif
             return character;
         }
@@ -163,18 +135,36 @@ void model_customization_get_overrides_for_placement(struct s_player_appearance 
             }
         }
 #if defined(HALO3_64BIT)
-        // PC: the bug-splattered Buck without his helmet has no helmet splatter (as sergeant_splatter_nohelmet)
-        const long helmet_off = (long)port_string_id_from_name("off");
-        const long splatterhead = (long)port_string_id_from_name("splatterhead");
-        bool no_helmet = false;
-        for (long i = 0; i < _sym_p1->region_permutation_count; ++i)
-            if (_sym_p1->region_permutations[i].region_name == (long)port_string_id_from_name("helmet") &&
-                _sym_p1->region_permutations[i].permutation_name == helmet_off)
-                no_helmet = true;
-        if (no_helmet && splatterhead)
+        // PC: the Variant (the left shoulder's choice 1): Romeo's broken chest, Buck's splatter, the helmet's only with
+        // the helmet on (as sergeant_splatter_nohelmet). The profile allows it only where it is unlocked.
+        if (_sym_p0->player_model_choice == spartan && choices[k_variant_region] == 1) {
+            const long body = choices[k_body_region];
+            bool helmet_off = false;
+            const long helmet = (long)port_string_id_from_name("helmet");
+            const long off = (long)port_string_id_from_name("off");
             for (long i = 0; i < _sym_p1->region_permutation_count; ++i)
-                if (_sym_p1->region_permutations[i].region_name == splatterhead)
-                    _sym_p1->region_permutations[i].permutation_name = helmet_off;
+                if (_sym_p1->region_permutations[i].region_name == helmet && _sym_p1->region_permutations[i].permutation_name == off)
+                    helmet_off = true;
+            const char *parts[2][2] = { { NULL, NULL }, { NULL, NULL } };
+            if (body == k_romeo_body) {
+                parts[0][0] = "chest"; parts[0][1] = "broken";
+            } else if (body == k_buck_body) {
+                parts[0][0] = "splatter"; parts[0][1] = "on";
+                if (!helmet_off) {
+                    parts[1][0] = "splatterhead"; parts[1][1] = "on";
+                }
+            }
+            for (long i = 0; i < 2 && parts[i][0]; ++i) {
+                const long region_name = (long)port_string_id_from_name(parts[i][0]);
+                const long permutation_name = (long)port_string_id_from_name(parts[i][1]);
+                if (region_name && permutation_name &&
+                    _sym_p1->region_permutation_count < (long)NUMBEROF(_sym_p1->region_permutations)) {
+                    _sym_p1->region_permutations[_sym_p1->region_permutation_count].region_name = region_name;
+                    _sym_p1->region_permutations[_sym_p1->region_permutation_count].permutation_name = permutation_name;
+                    ++_sym_p1->region_permutation_count;
+                }
+            }
+        }
 #endif
     }
 }

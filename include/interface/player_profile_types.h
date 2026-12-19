@@ -23,11 +23,14 @@ enum e_button_presets {
 // PC: the Switch Lobby's DIGSITE row (gui_screen_pregame_switch_lobby.cpp): its name and description
 #define k_port_string_id_lobby_digsite 0x7f000003
 #define k_port_string_id_lobby_digsite_description 0x7f000004
-// PC: Firefight's injured Romeo and bug-splattered Buck (model_customization.cpp): their names and descriptions
-#define k_port_string_id_survival_injured_romeo 0x7f000005
-#define k_port_string_id_survival_injured_romeo_description 0x7f000006
-#define k_port_string_id_survival_splattered_buck 0x7f000007
-#define k_port_string_id_survival_splattered_buck_description 0x7f000008
+// PC: Firefight's Variant row (model_customization.cpp, start_menu_settings_appearance_model.cpp): its choices'
+// names and descriptions, Yes's by character
+#define k_port_string_id_survival_variant_no 0x7f000005
+#define k_port_string_id_survival_variant_no_description 0x7f000006
+#define k_port_string_id_survival_variant_yes 0x7f000007
+#define k_port_string_id_survival_variant_yes_description 0x7f000008
+#define k_port_string_id_survival_variant_romeo_description 0x7f000009
+#define k_port_string_id_survival_variant_buck_description 0x7f00000a
 #endif
 enum e_joystick_presets { joystick_preset_default = 0, joystick_preset_count = 4 };
 
