@@ -3,11 +3,16 @@
 #define PORT_AUDIO_HOST_H
 
 // A sink takes interleaved float frames of `channels` channels. write blocks until the device has room (that is the
-// pacing) and returns 0 if the device failed. exact: a file, which takes only rendered frames (no padding).
+// pacing) and returns 0 if the device failed.
+enum port_audio_feed {
+    port_audio_padded,   // a real-time sink that expects a full chunk each time
+    port_audio_buffered, // the device queues ahead and can request several chunks at once
+    port_audio_file      // unpaced, flush all rendered frames on close
+};
 typedef struct port_audio_sink {
     const char *name;
     unsigned channels;
-    int exact;
+    enum port_audio_feed feed;
     int (*write)(const float *frames, unsigned count);
     void (*close)(void);
 } port_audio_sink;

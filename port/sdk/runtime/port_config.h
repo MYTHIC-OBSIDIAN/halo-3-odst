@@ -143,6 +143,7 @@ PORT_MS_ABI int port_config_splitscreen_full_quality(void); // 0 original consol
 PORT_MS_ABI int port_config_splitscreen_symmetric_hud(void); // 0 retail TV overscan, 1 symmetric per viewport
 PORT_MS_ABI int port_config_coop_4p(void);     // 1 on, 0 off
 PORT_MS_ABI int port_config_visual_deterministic(void); // ODST_VISUAL_DETERMINISTIC=1: freeze wall-clock HUD/radar/particle RNG for visual tests
+PORT_MS_ABI int port_config_fast_sim(void);             // ODST_FAST_SIM=1: headless 10x accelerated simulation test mode
 // [audio] microphone: "off", "default", or a host capture device ID (live). Returns its length.
 PORT_MS_ABI unsigned int port_config_mic_device(char *out, unsigned int capacity);
 // [input]: the keyboard and mouse (port/sdk/input/port_input.h). Any thread.

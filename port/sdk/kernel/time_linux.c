@@ -6,7 +6,12 @@
 #include <time.h>
 
 #define PORT_TIME_BASE_HZ 50000000ull
+#ifdef __ANDROID__
+// On Android ARM64, yield is a NOP and spinning 150 us/frame wastes CPU & thermal budget.
+#define PORT_SPIN_TICKS 0ull
+#else
 #define PORT_SPIN_TICKS (PORT_TIME_BASE_HZ * 150ull / 1000000ull)
+#endif
 
 static unsigned long long port_time_base(void)
 {
@@ -105,7 +110,9 @@ void PORT_MS_ABI port_sleep_until_counter(long long counter)
     static __thread int slack_set;
     if (now < deadline && deadline - now > PORT_SPIN_TICKS) {
         if (!slack_set) {
+#ifndef __ANDROID__
             prctl(PR_SET_TIMERSLACK, 1000ul, 0ul, 0ul, 0ul);
+#endif
             slack_set = 1;
         }
         const unsigned long long wake = deadline - PORT_SPIN_TICKS;
@@ -116,8 +123,10 @@ void PORT_MS_ABI port_sleep_until_counter(long long counter)
         }
         now = port_time_base();
     }
+#ifndef __ANDROID__
     while (now < deadline) {
         port_cpu_relax();
         now = port_time_base();
     }
+#endif
 }

@@ -87,8 +87,12 @@ extra_defines=$(get DEFINES)
 extra_includes=$(get INCLUDES)
 extra_flags=$(get FLAGS)
 extra_defs=
+has_dev=0
 if [ "$is_release" = 1 ]; then
   extra_defs="-DODST_RELEASE_BUILD=1"
+elif grep -q '^HALO3_DEV_MODE:BOOL=ON$' "$build/CMakeCache.txt" 2>/dev/null && [ -d "$repo/port/dev" ] && [ -d "$repo/third_party/imgui" ]; then
+  has_dev=1
+  extra_defs="-DHALO3_DEV_MODE=1 -DHALO3_TITLE_ODST=1"
 fi
 deps_stale() {
   local obj=$1 dep=$2 f
@@ -166,7 +170,11 @@ compile_extra_one() {
 pids=()
 : > "$out/extra.txt"
 : > "$out/extra-raw.txt"
-for src in "$psrc"/extra/*.cpp; do
+ms_extra_srcs=("$psrc"/extra/*.cpp)
+if [ "$has_dev" = 1 ]; then
+  ms_extra_srcs+=("$repo"/port/dev/game/*.cpp)
+fi
+for src in "${ms_extra_srcs[@]}"; do
   [ -e "$src" ] || continue
   if [ "$has_dev_extra" = 0 ]; then
     case $(basename "$src") in
@@ -224,6 +232,39 @@ if [ "$has_ipc" = 1 ]; then
   echo "$obj" >> "$out/extra-raw.txt"
 fi
 
+# Dev-only Host-ABI ImGui studio overlay and odstdev server (excluded from Release builds).
+if [ "$has_dev" = 1 ]; then
+  dev_host=$probe/dev-host
+  mkdir -p "$dev_host"
+  dev_pids=()
+  for src in "$repo"/port/dev/ui/*.cpp "$repo"/third_party/imgui/*.cpp; do
+    [ -e "$src" ] || continue
+    dname=$(basename "$src")
+    dobj=$dev_host/$dname.o
+    if [ ! "$dobj" -nt "$psrc/probe64.sh" ] || [ ! "$dobj" -nt "$src" ] || deps_stale "$dobj" "$dobj.d"; then
+      (
+        echo "probe64: compile dev-host $dname"
+        clang++ --target=x86_64-linux-gnu -std=c++17 -O2 -g -fPIC -mstackrealign \
+          -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+          -DHALO3_DEV_MODE=1 -DHALO3_TITLE_ODST=1 -DHALO3_64BIT=1 -DIMGUI_DISABLE_TIME_FUNCTIONS \
+          -include "$repo/port/sdk/runtime/port_abi.h" \
+          -I"$repo/third_party/imgui" \
+          -MMD -MF "$dobj.d" -c "$src" -o "$dobj"
+      ) &
+      dev_pids+=($!)
+      if [ "${#dev_pids[@]}" -ge "$jobs" ]; then
+        wait "${dev_pids[0]}"
+        dev_pids=("${dev_pids[@]:1}")
+      fi
+    fi
+    echo "$dobj" >> "$out/extra.txt"
+    echo "$dobj" >> "$out/extra-raw.txt"
+  done
+  for pid in "${dev_pids[@]}"; do
+    wait "$pid"
+  done
+fi
+
 printf '{\n  global: _IO_stdin_used;\n  local: *;\n};\n' > "$out/hide.ver"
 stdcxx=()
 if [ -f "$(clang++ --target=x86_64-linux-gnu -print-file-name=libstdc++.a)" ]; then
@@ -238,11 +279,11 @@ if [ "$has_bitcode" = 1 ]; then
   else
     cp "$build/stage1/objects.txt" "$out/raw-objects.txt"
   fi
-  { grep -v 'ipc/server\.o$' "$out/extra-raw.txt" || true
+  { grep -vE '(ipc/server\.o|/dev-host/[^/]+\.o)$' "$out/extra-raw.txt" || true
     grep -E "($build/CMakeFiles/(halo3_game|halo3_sdk)\\.dir/|$probe/obj(-O0)?/)" "$out/raw-objects.txt" || true
   } > "$out/ms-objects.txt"
   { grep -vE "($build/CMakeFiles/(halo3_game|halo3_sdk)\\.dir/|$probe/obj(-O0)?/)" "$out/raw-objects.txt" || true
-    grep 'ipc/server\.o$' "$out/extra-raw.txt" || true
+    grep -E '(ipc/server\.o|/dev-host/[^/]+\.o)$' "$out/extra-raw.txt" || true
   } > "$out/host-objects.txt"
   "$repo/port/build/lto-ms-elf.sh" \
     --ms-list "$out/ms-objects.txt" \
@@ -260,14 +301,14 @@ if [ "$has_bitcode" = 1 ]; then
   mkdir -p "$build/stage1/lto-cache-host"
   lto_link_flags=(-Wl,--thinlto-jobs="$jobs",--thinlto-cache-dir="$build/stage1/lto-cache-host",--lto-O"$opt_level",--undefined=port_stub_called)
   { cat "$out/ms-elf.txt"
-    grep 'ipc/server\.o$' "$out/host-objects.txt" || true
+    grep -E '(ipc/server\.o|/dev-host/[^/]+\.o)$' "$out/host-objects.txt" || true
   } > "$out/elf-check.txt"
   xargs -a "$out/elf-check.txt" llvm-objdump -r > "$out/relocs.txt"
   xargs -a "$objects" llvm-nm --defined-only --extern-only --format=just-symbols 2>/dev/null | sort -u > "$out/defined.txt"
   {
     awk 'FNR == NR { if ($0 !~ /^#/ && NF) deny[$1] = 1; next } NF >= 3 && ($3 in deny) { print $3 }' \
       "$repo/port/sdk/runtime/host-deny-linux.txt" "$out/relocs.txt"
-    grep -v 'ipc/server\.o$' "$out/host-objects.txt" \
+    grep -vE '(ipc/server\.o|/dev-host/[^/]+\.o)$' "$out/host-objects.txt" \
       | xargs llvm-nm --undefined-only --format=just-symbols 2>/dev/null \
       | awk 'FNR == NR { if ($0 !~ /^#/ && NF) deny[$1] = 1; next } ($1 in deny) { print $1 }' \
           "$repo/port/sdk/runtime/host-deny-linux.txt" -

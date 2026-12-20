@@ -52,7 +52,8 @@ struct s_jump_seam_jump_index {
 };
 struct s_jump_seam {
   short seam_index;
-  short pad2;
+  unsigned char flags;
+  unsigned char pad3;
   float length;
   union { s_tag_block jumps; struct { long jump_index_count; TAG_POINTER(s_jump_seam_jump_index) jump_indices; TAG_POINTER(void) jump_indices_definition; }; };
 };
@@ -475,16 +476,22 @@ unsigned char ai_hint_get_jump_destination_rail(short bsp, hint_jump_data *jump,
     long flags = jump->data[2];
     if (flags & 4)
     {
+        // ODST 0x820dc068: skip disabled/flagged jump seams.
+        const s_jump_seam *seam_entry = (const s_jump_seam *)tag_block_get_element_with_size(
+            &data->seams, (unsigned short)jump->data[1], sizeof(s_jump_seam));
+        if (seam_entry->flags != 0)
+            return false;
         short destination_bsp = -1;
         long seam = pathfinding_find_jump_seam((pathfinding_data *)data, jump, point, &destination_bsp);
         if (destination_bsp != -1)
         {
             pathfinding_data *destination_data = pathfinding_data_get(destination_bsp);
             hint_jump_data *destination = &((pathfinding_hint *)destination_data->hints.address)[seam].jump;
+            // ODST 0x820dc0dc: destination sector is low 16 bits of data[3]; ref frame is signed byte at bits 16..23.
             if (sector)
-                sector->set(destination_bsp, (unsigned short)(destination->data[2] >> 16));
+                sector->set(destination_bsp, (unsigned short)destination->data[3]);
             if (hint)
-                *hint = (short)destination->data[3];
+                *hint = (signed char)(destination->data[3] >> 16);
             if (start)
                 *start = *TAG_BLOCK_GET_ELEMENT(&destination_data->vertices, (unsigned short)destination->data[0], real_point3d);
             if (end)
@@ -499,10 +506,11 @@ unsigned char ai_hint_get_jump_destination_rail(short bsp, hint_jump_data *jump,
     }
     else
     {
+        // ODST 0x820dc200: destination sector is low 16 bits of data[3]; ref frame is signed byte at bits 24..31.
         if (sector)
-            sector->set(bsp, jump->sector_index);
+            sector->set(bsp, (unsigned short)jump->data[3]);
         if (hint)
-            *hint = (short)(jump->data[3] >> 16);
+            *hint = (signed char)(jump->data[3] >> 24);
         if (start)
             *start = *TAG_BLOCK_GET_ELEMENT(&data->vertices, (unsigned short)jump->data[1], real_point3d);
         if (end)

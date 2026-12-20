@@ -4,6 +4,10 @@
 #include "../input/port_input.h"
 #include "port_config.h"
 #include "port_runtime.h"
+#ifdef HALO3_DEV_MODE
+#include "../../dev/dev_bridge.h"
+__declspec(dllimport) const char *__stdcall GetCommandLineA(void);
+#endif
 
 int port_desktop_prewarm(void);
 
@@ -42,6 +46,10 @@ void port_write_error(const char *text)
     _write(2, text, port_length(text));
 }
 
+void port_log_backtrace(void)
+{
+}
+
 // Every way out of the process but a return from main: no controller is left vibrating.
 void port_exit(int code)
 {
@@ -70,6 +78,9 @@ void __cdecl port_entry(void)
     }
     port_install_crash_handler();
     port_protect_poisoned_data();
+#ifdef HALO3_DEV_MODE
+    port_dev_init_from_cmdline(GetCommandLineA());
+#endif
     port_config_init();
     int trace = getenv("PORT_TRACE_INIT") != 0;
     for (port_c_init *init = &port_xi_a + 1; init < &port_xi_z; init++) {

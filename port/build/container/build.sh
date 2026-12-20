@@ -17,7 +17,9 @@
 #   shell        Open an interactive shell inside the pinned build image
 #
 # Environment:
-#   ODST_VERSION             Version string stamped into packages (default: git describe --tags --always)
+#   ODST_VERSION             Version string stamped into packages (default: exact vX.Y.Z git tag, else PORT_RELEASE_VERSION in port_release_notes.h)
+#   ODST_ALLOW_DEV_VERSION   Set to 1 to allow non-semver versions in package targets (never use for GitHub releases)
+#   ODST_ALLOW_VERSION_MISMATCH  Set to 1 to allow ODST_VERSION to differ from PORT_RELEASE_VERSION in port_release_notes.h
 #   FLATPAK_RUNTIME_VERSION  Freedesktop Platform branch for Flatpak (default: 25.08)
 #   BUILD_TYPE               CMake build type (default: RelWithDebInfo for dev targets, Release for packages)
 #   JOBS                     Parallel build jobs (default: 8)
@@ -57,6 +59,9 @@ jobs=${JOBS:-8}
 clean=${CLEAN:-0}
 out_dir=${OUT_DIR:-build-pc/dist}
 fp_rt=${FLATPAK_RUNTIME_VERSION:-25.08}
+port_release_version=$(sed -n 's/^[[:space:]]*#define[[:space:]]\+PORT_RELEASE_VERSION[[:space:]]\+"\(v[0-9][^"]*\)".*/\1/p' "$repo/port/sdk/include/port_release_notes.h" 2>/dev/null | head -n1 || true)
+# the fork's packages carry the commit they were built from (git describe), as before: upstream's semver rule serves
+# its GitHub auto-updaters, which the fork's builds don't use
 version=${ODST_VERSION:-$(git -C "$repo" describe --tags --always --dirty 2>/dev/null || echo dev)}
 source_date_epoch=${SOURCE_DATE_EPOCH:-$(git -C "$repo" log -1 --format=%ct 2>/dev/null || echo 1700000000)}
 
@@ -159,7 +164,7 @@ fi
 
     stage_pipeline_keys() {
       local dest=$1 file
-      for file in /src/port/data/pipeline_keys.bin /src/port/data/*pipeline_keys.v2.*.bin; do
+      for file in /src/port/data/pipeline_keys.bin /src/port/packaging/android/assets/*pipeline_keys.v2.*.bin; do
         [[ ! -f $file ]] || install -m644 "$file" "$dest/"
       done
     }
@@ -413,6 +418,10 @@ fi
 
       local ver_out
       ver_out=$("$out_img" --appimage-extract-and-run --version)
+      if [[ $ver_out != *" $version "* && $ver_out != *" $version" ]]; then
+        echo "VERIFY FAIL: AppImage --version [$ver_out] does not match expected [$version]" >&2
+        exit 1
+      fi
       echo "    [ok] AppImage --version: $ver_out"
       (cd "$dist" && sha256sum Halo3ODST-x86_64.AppImage > Halo3ODST-x86_64.AppImage.sha256)
       echo "==> Built $out_img ($(du -h "$out_img" | cut -f1))"
@@ -422,6 +431,12 @@ fi
       local archive="Halo3ODST-${version//[^[:alnum:]._-]/_}-Linux-x86_64.tar.gz"
       tar --sort=name --owner=0 --group=0 --numeric-owner -C "$appdir" -cf - . | gzip -n > "$dist/$archive"
       tar -xzOf "$dist/$archive" ./recomplauncher.json | cmp - /src/recomplauncher.json
+      local tar_ver
+      tar_ver=$(tar -xzOf "$dist/$archive" ./usr/share/halo3-odst/VERSION | tr -d "\r\n")
+      if [[ $tar_ver != "$version" ]]; then
+        echo "VERIFY FAIL: $archive VERSION=$tar_ver != expected $version" >&2
+        exit 1
+      fi
       touch -d "@$SOURCE_DATE_EPOCH" "$dist/$archive"
       (cd "$dist" && sha256sum "$archive" > "$archive.sha256")
       echo "==> Built $dist/$archive ($(du -h "$dist/$archive" | cut -f1))"
@@ -621,7 +636,13 @@ EOF
       cp "$tmp_zip" "$out_zip"
       touch -d "@$SOURCE_DATE_EPOCH" "$out_zip"
       unzip -tq "$out_zip"
-      echo "    [ok] Halo3ODST-Windows-Portable.zip integrity verified"
+      local zip_ver
+      zip_ver=$(unzip -p "$out_zip" Halo3ODST-Windows-Portable/VERSION | tr -d "\r\n")
+      if [[ $zip_ver != "$version" ]]; then
+        echo "VERIFY FAIL: Halo3ODST-Windows-Portable.zip VERSION=$zip_ver != expected $version" >&2
+        exit 1
+      fi
+      echo "    [ok] Halo3ODST-Windows-Portable.zip integrity & VERSION ($zip_ver) verified"
       (cd "$dist" && sha256sum Halo3ODST-Windows-Portable.zip > Halo3ODST-Windows-Portable.zip.sha256)
       echo "==> Built $out_zip ($(du -h "$out_zip" | cut -f1))"
       cat "$dist/Halo3ODST-Windows-Portable.zip.sha256"

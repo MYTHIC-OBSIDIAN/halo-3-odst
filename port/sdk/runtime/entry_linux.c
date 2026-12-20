@@ -5,6 +5,9 @@
 #include "../input/port_input.h"
 #include "port_config.h"
 #include "port_runtime.h"
+#ifdef HALO3_DEV_MODE
+#include "../../dev/dev_bridge.h"
+#endif
 
 #include <stdlib.h>
 #include <unistd.h>
@@ -24,6 +27,10 @@ void PORT_MS_ABI port_write_error(const char *text)
         text += written;
         length -= (unsigned int)written;
     }
+}
+
+void PORT_MS_ABI port_log_backtrace(void)
+{
 }
 
 // Every way out of the process but a return from main: no controller is left vibrating.
@@ -49,12 +56,20 @@ __attribute__((constructor(101))) static void port_early_initialize(void)
     }
     port_install_crash_handler();
     port_protect_poisoned_data();
+#ifdef HALO3_DEV_MODE
+    port_dev_init_from_cmdline(0);
+#endif
     port_config_init();
 }
 
 int __wrap_main(int argc, char **argv, char **envp)
 {
-    (void)argc; (void)argv; (void)envp;
+    (void)envp;
+#ifdef HALO3_DEV_MODE
+    port_dev_init_from_args(argc, argv);
+#else
+    (void)argc; (void)argv;
+#endif
     port_write_error("port: entering main()\n");
     const int code = __real_main();
     port_exit_flush();

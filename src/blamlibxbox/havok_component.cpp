@@ -2511,8 +2511,14 @@ void c_havok_component::postprocess_physics_model_havok_component(s_physics_mode
     for (long rigid_body_index = 0; rigid_body_index < get_rigid_body_count(); rigid_body_index++) {
         if (get_physics_model_rigid_body_index_count(rigid_body_index) > 0) {
             long physics_model_rigid_body_index = get_physics_model_rigid_body_index(rigid_body_index, 0);
-            if (physics_model_rigid_body_index == NONE)
-                continue;
+            if (physics_model_rigid_body_index == NONE) {
+                // ODST 0x823beb00: combined biped+physics_model components (Engineers/Vergil) store the
+                // dynamic character capsule with physics_model_rigid_body_index == -1; it controls
+                // object position and velocity instead of the keyframed physics-model bodies.
+                m_object_postion_controlling_rigid_body_index = (signed char)rigid_body_index;
+                m_object_postion_controlling_node_index = -1;
+                break;
+            }
             s_physics_model_rigid_body *physics_model_rigid_body = tag_block_get_element<s_physics_model_rigid_body>(
                 &instance->physics_model->rigid_bodies, physics_model_rigid_body_index);
             if (physics_model_rigid_body->node == -1) {

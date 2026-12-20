@@ -12,10 +12,13 @@
 #include <android/log.h>
 #include <android/window.h>
 #include <android_native_app_glue.h>
+#include <dlfcn.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/system_properties.h>
 #include <unistd.h>
+#include <unwind.h>
 
 int PORT_MS_ABI main(void);
 
@@ -148,6 +151,38 @@ void PORT_MS_ABI port_write_error(const char *text)
     __android_log_write(ANDROID_LOG_INFO, "Halo3ODST", text);
 }
 
+struct bt_state {
+    uintptr_t frames[24];
+    int count;
+};
+
+static _Unwind_Reason_Code bt_step(struct _Unwind_Context *ctx, void *arg)
+{
+    struct bt_state *s = (struct bt_state *)arg;
+    uintptr_t pc = _Unwind_GetIP(ctx);
+    if (pc && s->count < 24) s->frames[s->count++] = pc;
+    return s->count < 24 ? _URC_NO_REASON : _URC_END_OF_STACK;
+}
+
+void PORT_MS_ABI port_log_backtrace(void)
+{
+    struct bt_state s = { { 0 }, 0 };
+    _Unwind_Backtrace(bt_step, &s);
+    for (int i = 0; i < s.count; ++i) {
+        Dl_info info;
+        char line[256];
+        if (dladdr((void *)s.frames[i], &info) && info.dli_fbase) {
+            unsigned long off = (unsigned long)(s.frames[i] - (uintptr_t)info.dli_fbase);
+            snprintf(line, sizeof(line), "port: bt #%02d: %s+0x%lx (%s)\n",
+                     i, info.dli_fname ? info.dli_fname : "?", off,
+                     info.dli_sname ? info.dli_sname : "?");
+        } else {
+            snprintf(line, sizeof(line), "port: bt #%02d: 0x%lx\n", i, (unsigned long)s.frames[i]);
+        }
+        __android_log_write(ANDROID_LOG_INFO, "Halo3ODST", line);
+    }
+}
+
 void PORT_MS_ABI port_exit(int code)
 {
     if (code == 0) port_android_window_end();
@@ -171,6 +206,9 @@ static void *run_game(void *unused)
     import_debug_property("debug.odst.gpu_pass_trace", "ODST_GPU_PASS_TRACE");
     import_debug_property("debug.odst.no_bc", "ODST_VULKAN_NO_BC");
     import_debug_property("debug.odst.live_log", "ODST_LIVE_LOG");
+    import_debug_property("debug.odst.debug_output", "PORT_DEBUG_OUTPUT");
+    import_debug_property("debug.odst.bink_trace", "ODST_BINK_TRACE");
+    import_debug_property("debug.odst.skip_intro", "ODST_SKIP_INTRO");
     port_config_init();
     port_write_error("port: entering Android game main\n");
     const int result = main();
@@ -243,6 +281,37 @@ static void app_command(struct android_app *app, int32_t command)
 }
 
 static uint64_t g_physical_mode;
+static pthread_mutex_t g_activity_lock = PTHREAD_MUTEX_INITIALIZER;
+static ANativeActivity *g_native_activity;
+
+void port_android_update_display_fps(unsigned long fps_cap)
+{
+    pthread_mutex_lock(&g_activity_lock);
+    ANativeActivity *activity = g_native_activity;
+    if (!activity || !activity->vm || !activity->clazz) {
+        pthread_mutex_unlock(&g_activity_lock);
+        return;
+    }
+    JNIEnv *env = NULL;
+    jint status = (*activity->vm)->GetEnv(activity->vm, (void **)&env, JNI_VERSION_1_6);
+    if (status == JNI_EDETACHED) {
+        if ((*activity->vm)->AttachCurrentThread(activity->vm, &env, NULL) != JNI_OK) {
+            pthread_mutex_unlock(&g_activity_lock);
+            return;
+        }
+    } else if (status != JNI_OK) {
+        pthread_mutex_unlock(&g_activity_lock);
+        return;
+    }
+    jclass cls = (*env)->GetObjectClass(env, activity->clazz);
+    jmethodID method = cls ? (*env)->GetMethodID(env, cls, "updateTargetFpsCap", "(I)V") : NULL;
+    if (method)
+        (*env)->CallVoidMethod(env, activity->clazz, method, (jint)fps_cap);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (cls) (*env)->DeleteLocalRef(env, cls);
+    if (status == JNI_EDETACHED) (*activity->vm)->DetachCurrentThread(activity->vm);
+    pthread_mutex_unlock(&g_activity_lock);
+}
 
 static void read_display_mode(ANativeActivity *activity)
 {
@@ -277,6 +346,9 @@ void android_main(struct android_app *app)
     g_files_directory = app->activity->internalDataPath;
     g_content_directory = app->activity->externalDataPath;
     g_assets = app->activity->assetManager;
+    pthread_mutex_lock(&g_activity_lock);
+    g_native_activity = app->activity;
+    pthread_mutex_unlock(&g_activity_lock);
     live_android_init(app->activity);
     app->onAppCmd = app_command;
     app->onInputEvent = input_event;
@@ -288,6 +360,9 @@ void android_main(struct android_app *app)
         if (result == ALOOPER_POLL_ERROR)
             break;
     }
+    pthread_mutex_lock(&g_activity_lock);
+    g_native_activity = NULL;
+    pthread_mutex_unlock(&g_activity_lock);
     if (!app->destroyRequested) port_android_window_end();
     if (g_started) {
         // The frame pump flushes game state and shuts the device down on quit.

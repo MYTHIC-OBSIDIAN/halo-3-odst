@@ -1,0 +1,4 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/slate_bg" />
+    <foreground><inset android:drawable="@drawable/odst_mark" android:inset="18%" /></foreground>
+</adaptive-icon>

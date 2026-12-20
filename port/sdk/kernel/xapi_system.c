@@ -2,8 +2,19 @@
 // host's: the default XMemAlloc allocator, NT status errors, title modules, the dashboard, the screen saver, PIX
 // counters, and the cache-line copy routines. Some reach the port under the game's own names for them (noted).
 #include "../runtime/port_cpu.h"
+#include "../runtime/port_thread_policy.h"
 #include "../runtime/port_runtime.h"
 #include "../audio/port_audio.h"
+
+#if PORT_HAS_FAST_THREAD_TOKEN
+// Direct-mapped TPIDR_EL0 -> engine thread_index table so get_current_thread_index() avoids
+// Android API 28's __emutls_get_address() -> pthread_getspecific() on every texture bind/draw.
+struct port_fast_thread_index_slot {
+    unsigned long long tp;
+    int index;
+};
+struct port_fast_thread_index_slot g_port_fast_thread_index[64];
+#endif
 
 typedef unsigned int port_dword;
 typedef __SIZE_TYPE__ port_size_t;
@@ -297,7 +308,7 @@ static void *mirror_copy_worker(void *arg)
     for (;;) {
         uint32_t gen = __atomic_load_n(&g_mirror_copy.gen, __ATOMIC_ACQUIRE);
         if (gen == seen) {
-            for (int spin = 0; spin < 256 && gen == seen; ++spin) {
+            for (int spin = 0; spin < PORT_MIRROR_COPY_WORKER_SPINS && gen == seen; ++spin) {
                 port_cpu_relax();
                 gen = __atomic_load_n(&g_mirror_copy.gen, __ATOMIC_ACQUIRE);
             }
@@ -333,7 +344,7 @@ static void mirror_copy_init(void)
             port_cpu_relax();
         return;
     }
-    int threads = 4;
+    int threads = PORT_MIRROR_COPY_DEFAULT_THREADS;
     const char *env = getenv("ODST_MIRROR_COPY_THREADS");
     if (env && env[0]) {
         int v = atoi(env);
@@ -384,7 +395,7 @@ static void restricted_memory_copy_parallel(void *destination, const void *sourc
 
     // Helpers usually finish alongside the caller. Park if a helper was descheduled during its copy.
     for (int spin = 0; __atomic_load_n(&g_mirror_copy.remaining, __ATOMIC_ACQUIRE) != 0; ++spin) {
-        if (spin < 64) {
+        if (spin < PORT_MIRROR_COPY_CALLER_SPINS) {
             port_cpu_relax();
             continue;
         }

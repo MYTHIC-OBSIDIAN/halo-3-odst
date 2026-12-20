@@ -36,7 +36,7 @@ struct Driver {
 
 // Use a 1.0 instance on older Android loaders so their physical devices can still
 // be named. Only call the 1.1+ query functions after both version checks pass.
-Driver probe_driver(unsigned abi)
+Driver probe_driver()
 {
     uint32_t loader = VK_API_VERSION_1_0;
     auto enumerate_version = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
@@ -68,18 +68,49 @@ Driver probe_driver(unsigned abi)
             VkPhysicalDeviceProperties p;
             vkGetPhysicalDeviceProperties(device, &p);
             const char *missing = nullptr;
-            bool pack_requirement = false;
-            if (p.apiVersion < VK_API_VERSION_1_3 || loader < VK_API_VERSION_1_3) {
-                missing = "Vulkan 1.3 with dynamic rendering";
+            if (p.apiVersion < VK_API_VERSION_1_1 || loader < VK_API_VERSION_1_1) {
+                missing = "Vulkan 1.1";
             } else {
-                s_device_features f;
-                chain_features(&f);
-                vkGetPhysicalDeviceFeatures2(device, &f.features);
-                VkPhysicalDeviceDescriptorIndexingProperties indexing = {};
-                indexing.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES;
-                VkPhysicalDeviceProperties2 props = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &indexing};
-                vkGetPhysicalDeviceProperties2(device, &props);
+                uint32_t effective_api = loader < p.apiVersion ? loader : p.apiVersion;
+                if (effective_api > VK_API_VERSION_1_3) effective_api = VK_API_VERSION_1_3;
                 uint32_t n = 0;
+                vkEnumerateDeviceExtensionProperties(device, nullptr, &n, nullptr);
+                std::vector<VkExtensionProperties> extensions(n);
+                auto has_ext = [&](const char *name) {
+                    for (const auto &e : extensions)
+                        if (!strcmp(e.extensionName, name)) return true;
+                    return false;
+                };
+                if (n) vkEnumerateDeviceExtensionProperties(device, nullptr, &n, extensions.data());
+                const bool swapchain = has_ext(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+                const bool has_scalar = effective_api >= VK_API_VERSION_1_2 ||
+                                        has_ext(VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME);
+                const bool has_dyn_render = effective_api >= VK_API_VERSION_1_3 ||
+                                            has_ext(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+                const bool has_sync2 = effective_api >= VK_API_VERSION_1_3 ||
+                                       has_ext(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
+                const bool has_demote = effective_api >= VK_API_VERSION_1_3 ||
+                                        has_ext(VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME);
+                const bool has_eds1 = effective_api >= VK_API_VERSION_1_3 ||
+                                      has_ext(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);
+                const bool has_eds2 = effective_api >= VK_API_VERSION_1_3 ||
+                                      has_ext(VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME);
+                const bool has_bda = effective_api >= VK_API_VERSION_1_2 ||
+                                     has_ext(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
+
+                s_device_features f;
+                chain_features_for_version(&f, effective_api, has_scalar, has_dyn_render, has_sync2, has_demote,
+                                           has_eds1, has_eds2, has_bda);
+                vkGetPhysicalDeviceFeatures2(device, &f.features);
+                normalize_features(&f, effective_api);
+
+                VkPhysicalDeviceDescriptorIndexingProperties indexing = {};
+                if (effective_api >= VK_API_VERSION_1_2) {
+                    indexing.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES;
+                    VkPhysicalDeviceProperties2 props = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &indexing};
+                    vkGetPhysicalDeviceProperties2(device, &props);
+                }
+                n = 0;
                 vkGetPhysicalDeviceQueueFamilyProperties(device, &n, nullptr);
                 std::vector<VkQueueFamilyProperties> queues(n);
                 vkGetPhysicalDeviceQueueFamilyProperties(device, &n, queues.data());
@@ -89,26 +120,16 @@ Driver probe_driver(unsigned abi)
                 if (!missing) missing = vulkan_profile::format_requirement(device, vkGetPhysicalDeviceFormatProperties);
                 if (!missing && !surface) missing = "screen presentation (VK_KHR_surface)";
                 if (!missing && !android_surface) missing = "Android screen presentation (VK_KHR_android_surface)";
-                n = 0;
-                vkEnumerateDeviceExtensionProperties(device, nullptr, &n, nullptr);
-                std::vector<VkExtensionProperties> extensions(n);
-                bool swapchain = false;
-                if (n && vkEnumerateDeviceExtensionProperties(device, nullptr, &n, extensions.data()) == VK_SUCCESS)
-                    for (const auto &e : extensions) swapchain |= !strcmp(e.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
                 if (!missing && !swapchain) missing = "screen presentation (VK_KHR_swapchain)";
-                if (!missing) {
-                    missing = vulkan_profile::requirement(f, p.limits, indexing, abi);
-                    pack_requirement = missing && abi != vulkan_profile::performance &&
-                        !vulkan_profile::requirement(f, p.limits, indexing, vulkan_profile::performance);
-                }
+                if (!missing)
+                    missing = vulkan_profile::requirement(f, p.limits, indexing, vulkan_profile::performance, effective_api);
             }
             if (missing) {
                 if (!result.identity) {
                     char detail[640];
-                    snprintf(detail, sizeof(detail), "Your GPU (%s, Vulkan %u.%u) lacks %s. %s",
-                             p.deviceName, VK_VERSION_MAJOR(p.apiVersion), VK_VERSION_MINOR(p.apiVersion), missing,
-                             pack_requirement ? "Choose Performance shaders in launcher Settings and try again."
-                                              : "Check for an Android system update, or use another device.");
+                    snprintf(detail, sizeof(detail),
+                             "Your GPU (%s, Vulkan %u.%u) lacks %s. Check for an Android system update, or use another device.",
+                             p.deviceName, VK_VERSION_MAJOR(p.apiVersion), VK_VERSION_MINOR(p.apiVersion), missing);
                     result.error = detail;
                 }
                 continue;
@@ -143,26 +164,26 @@ extern "C" JNIEXPORT jlong JNICALL Java_io_github_summers_1aaron_halo3odst_Pipel
     FILE *f = fopen(pack.c_str(), "rb");
     const size_t size = f ? fread(&header, 1, sizeof(header), f) : 0;
     if (f) fclose(f);
-    if (size < sizeof(header) || header.source.magic != SHADER_PACK_MAGIC ||
-        (header.source.version != SHADER_PACK_VERSION && header.source.version != SHADER_PACK_VERSION_XENOS)) {
+    if (size < sizeof(header.source) || header.source.magic != SHADER_PACK_MAGIC) {
         env->ThrowNew(env->FindClass("java/io/IOException"), "Cannot read the selected shader pack.");
         return 0;
     }
-    const bool source = header.source.version == SHADER_PACK_VERSION;
-    const uint32_t abi = source ? 0 : header.original.abi_version;
-    // Each pack ABI has its own profile. Cache only successful probes; errors are retryable.
-    static Driver drivers[3];
-    Driver &driver = drivers[source ? 0 : abi == XE_ABI_VERSION_BINDLESS ? 2 : 1];
-    if (!driver.identity) driver = probe_driver(source ? vulkan_profile::performance : abi);
+    if (header.source.version != SHADER_PACK_VERSION) {
+        env->ThrowNew(env->FindClass("io/github/summers_aaron/halo3odst/PipelinePrewarm$IncompatibleGpu"),
+                      "Android supports Performance shaders only.");
+        return 0;
+    }
+    static Driver driver;
+    if (!driver.identity) driver = probe_driver();
     if (!driver.identity) {
         env->ThrowNew(env->FindClass("io/github/summers_aaron/halo3odst/PipelinePrewarm$IncompatibleGpu"),
                       driver.error.c_str());
         return 0;
     }
-    const uint32_t crc = source ? header.source.table_crc32 : header.original.table_crc32;
+    const uint32_t crc = header.source.table_crc32;
     char seed[64], cache[64];
-    pipeline_seed_filename(seed, abi, crc);
-    vulkan_cache_filename(cache, abi, crc);
+    pipeline_seed_filename(seed, 0, crc);
+    vulkan_cache_filename(cache, 0, crc);
     // The APK identity covers both its seed and renderer code. Updater/importer publish external files by rename.
     uint64_t stamp = file_identity(file_identity(driver.identity, apk), pack);
     stamp = file_identity(stamp, pack.substr(0, pack.rfind('/') + 1) + seed);

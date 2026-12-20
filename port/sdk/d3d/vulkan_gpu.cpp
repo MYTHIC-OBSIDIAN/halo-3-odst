@@ -735,6 +735,8 @@ void op_pipeline_replace(s_gpu_backend *gpu, s_gpu_pipeline *pipeline, gpu_pipel
 void op_graphics_state_static_key(const s_gpu_backend *gpu, const s_gpu_graphics_state *state, s_gpu_graphics_state *out)
 {
     *out = *state;
+    if (!vk(gpu)->extended_dynamic_state)
+        return;
     const size_t first = offsetof(s_gpu_graphics_state, cull_mode), end = offsetof(s_gpu_graphics_state, sample_count);
     memset((uint8_t *)out + first, 0, end - first);
     memset(out->blend_constants, 0, sizeof(out->blend_constants));
@@ -1036,6 +1038,8 @@ gpu_result op_surface_create(s_gpu_backend *gpu, uint32_t window_system, void *d
         return gpu_result_of(vulkan_surface_create_xcb(vk(gpu), display, (uint32_t)window));
     case k_gpu_window_system_wayland:
         return gpu_result_of(vulkan_surface_create_wayland(vk(gpu), display, (void *)window));
+    case k_gpu_window_system_android:
+        return gpu_result_of(vulkan_surface_create_android(vk(gpu), (void *)window));
     case k_gpu_window_system_headless:
         return gpu_result_of(vulkan_surface_create_headless(vk(gpu)));
     default:
@@ -1196,6 +1200,50 @@ extern "C" uint32_t vulkan_gpu_gather_depth(s_gpu_backend *gpu, s_gpu_image *sou
 }
 #endif
 
+#ifdef HALO3_DEV_MODE
+extern "C" void vulkan_cmd_dev_postfx(s_vulkan_backend *backend, s_vulkan_render_target *target,
+                                      int prepare_glass, float tilt_shift_strength,
+                                      const uint8_t *outline_mask, uint32_t outline_w, uint32_t outline_h,
+                                      uint32_t outline_rgba);
+extern "C" void vulkan_cmd_draw_overlay(s_vulkan_backend *backend, s_vulkan_render_target *target,
+                                        const uint8_t *atlas_rgba, uint32_t atlas_w, uint32_t atlas_h,
+                                        uint32_t atlas_generation,
+                                        const uint8_t *thumb_rgba, uint32_t thumb_w, uint32_t thumb_h,
+                                        uint32_t thumb_generation,
+                                        const s_gpu_overlay_vertex *verts, uint32_t vertex_count,
+                                        const uint16_t *indices, uint32_t index_count,
+                                        const s_gpu_overlay_cmd *cmds, uint32_t cmd_count);
+
+extern "C" void vulkan_gpu_dev_postfx(s_gpu_backend *gpu, s_gpu_render_target *target,
+                                      int prepare_glass, float tilt_shift_strength,
+                                      const uint8_t *outline_mask, uint32_t outline_w, uint32_t outline_h,
+                                      uint32_t outline_rgba)
+{
+    s_vulkan_backend *backend = vulkan_gpu_native_backend(gpu);
+    if (backend == 0 || target == 0)
+        return;
+    vulkan_cmd_dev_postfx(backend, vk_target(target), prepare_glass, tilt_shift_strength,
+                          outline_mask, outline_w, outline_h, outline_rgba);
+}
+
+extern "C" void vulkan_gpu_draw_overlay(s_gpu_backend *gpu, s_gpu_render_target *target,
+                                        const uint8_t *atlas_rgba, uint32_t atlas_w, uint32_t atlas_h,
+                                        uint32_t atlas_generation,
+                                        const uint8_t *thumb_rgba, uint32_t thumb_w, uint32_t thumb_h,
+                                        uint32_t thumb_generation,
+                                        const s_gpu_overlay_vertex *verts, uint32_t vertex_count,
+                                        const uint16_t *indices, uint32_t index_count,
+                                        const s_gpu_overlay_cmd *cmds, uint32_t cmd_count)
+{
+    s_vulkan_backend *backend = vulkan_gpu_native_backend(gpu);
+    if (backend == 0 || target == 0)
+        return;
+    vulkan_cmd_draw_overlay(backend, vk_target(target), atlas_rgba, atlas_w, atlas_h, atlas_generation,
+                            thumb_rgba, thumb_w, thumb_h, thumb_generation,
+                            verts, vertex_count, indices, index_count, cmds, cmd_count);
+}
+#endif
+
 uint32_t vulkan_format_from_gpu(uint32_t format)
 {
     return format < k_gpu_format_count ? (uint32_t)k_vk_formats[format] : (uint32_t)VK_FORMAT_UNDEFINED;
@@ -1220,6 +1268,7 @@ extern "C" gpu_result vulkan_gpu_backend_create(const s_gpu_backend_create_info 
                            : info->window_system == k_gpu_window_system_xlib     ? (uint32_t)k_vulkan_window_system_xlib
                            : info->window_system == k_gpu_window_system_xcb      ? (uint32_t)k_vulkan_window_system_xcb
                            : info->window_system == k_gpu_window_system_wayland  ? (uint32_t)k_vulkan_window_system_wayland
+                           : info->window_system == k_gpu_window_system_android  ? (uint32_t)k_vulkan_window_system_android
                            : info->window_system == k_gpu_window_system_headless ? (uint32_t)k_vulkan_window_system_headless
                                                                                   : (uint32_t)k_vulkan_window_system_none;
     create.validation = info->validation;
@@ -1265,6 +1314,7 @@ extern "C" gpu_result vulkan_gpu_backend_create(const s_gpu_backend_create_info 
     }
     caps.pwl_float16 = self->vk->pwl_float16;
     caps.vertex_snorm10_unpack = !device.vertex_a2b10g10r10_snorm;
+    caps.extended_dynamic_state = device.extended_dynamic_state;
     caps.depth_stencil_format = gpu_format_from_vulkan(device.depth_format);
     caps.pipeline_cache_loaded = self->vk->pipeline_cache_loaded;
     caps.validation = device.validation;

@@ -19,6 +19,7 @@ PINNED_FILE="$DATA_DIR/pinned_version.txt"
 
 DO_UPDATE="auto"
 TARGET_VERSION="${ODST_TARGET_VERSION:-}"
+INCLUDE_PRERELEASES="${ODST_INCLUDE_PRERELEASES:-0}"
 ACTION="run"
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -30,6 +31,10 @@ while [[ $# -gt 0 ]]; do
       ACTION="switch"
       TARGET_VERSION="${2:-}"
       shift 2 || break
+      ;;
+    --prerelease)
+      INCLUDE_PRERELEASES="1"
+      shift
       ;;
     --version|-h|--help|--install|--uninstall|--prepare|--play)
       exec "$BIN/halo3-odst-launcher" "${ORIG_ARGS[@]}"
@@ -84,7 +89,7 @@ for rel in releases:
         continue
     names = {a.get("name", "") for a in rel.get("assets", [])}
     if "Halo3ODST-x86_64.AppImage" in names and "Halo3ODST-x86_64.AppImage.sha256" in names:
-        print(tag)
+        print(f"{tag}\tpre" if rel.get("prerelease") else tag)
 ' <<< "$json" 2>/dev/null
 }
 
@@ -99,13 +104,9 @@ check_and_apply_update() {
     [[ "${ODST_WINDOW:-1}" == "0" && "$mode" != "force" ]] && return 0
   fi
   [[ -n "${FLATPAK_ID:-}" || -e /.flatpak-info ]] && return 0
-  local version_pattern='v?([0-9]+)\.([0-9]+)\.([0-9]+)(\.([0-9]+))?(-([0-9]+)-g[0-9a-fA-F]+)?(-dirty)?'
-  if [[ -z "$explicit_target" ]]; then
-    [[ "$LOCAL_VERSION" =~ ^$version_pattern$ ]] || return 0
-  fi
   command -v curl python3 sha256sum flock >/dev/null 2>&1 || return 0
 
-  # Read pinned version when not given an explicit target.
+  # Read pinned version/channel when not given an explicit target.
   local pinned=""
   if [[ -z "$explicit_target" && -f "$PINNED_FILE" ]]; then
     pinned="$(tr -d '\r\n ' < "$PINNED_FILE" 2>/dev/null || true)"
@@ -113,9 +114,16 @@ check_and_apply_update() {
   fi
   local desired="$explicit_target"
   [[ -z "$desired" ]] && desired="$pinned"
-  [[ "${desired,,}" == "latest" || "${desired,,}" == "auto" ]] && desired=""
+  local include_pre="$INCLUDE_PRERELEASES"
+  if [[ "${desired,,}" == "prerelease" || "${desired,,}" == "pre" ]]; then
+    include_pre="1"
+    desired=""
+  elif [[ "${desired,,}" == "latest" || "${desired,,}" == "auto" ]]; then
+    include_pre="0"
+    desired=""
+  fi
 
-  # If pinned to the version already running, skip auto-update.
+  # If pinned to the exact version already running, skip auto-update.
   if [[ -n "$desired" && -z "$explicit_target" ]]; then
     local norm_local="${LOCAL_VERSION#v}"
     local norm_desired="${desired#v}"
@@ -148,32 +156,57 @@ check_and_apply_update() {
   json="$(curl "${UPD_CURL_OPTS[@]}" --max-time 5 --max-filesize 2097152 \
     -H "Accept: application/vnd.github+json" -- "$api_url" 2>/dev/null)" || return 1
 
-  # Compare the numeric tag and commit distance unless switching to an explicit target.
+  # Compare the numeric tag, pre-release suffix, and commit distance unless switching explicitly.
   local allow_any="0"
-  [[ -n "$desired" ]] && allow_any="1"
+  [[ -n "$desired" || -n "$explicit_target" ]] && allow_any="1"
   parsed="$(python3 -c '
 import json
 import re
 import sys
 
+def parse_pre(pre):
+    if not pre:
+        return ()
+    tokens = []
+    for part in re.split(r"[.-]+", pre):
+        for seg in re.findall(r"[0-9]+|[A-Za-z]+", part):
+            if seg.isdigit():
+                tokens.append((0, int(seg)))
+            else:
+                tokens.append((1, seg.lower()))
+    return tuple(tokens)
+
 def version(text):
-    match = re.fullmatch(sys.argv[3], text)
+    s = text.strip()
+    if s.endswith("-dirty"):
+        s = s[:-6]
+    dist = 0
+    m_git = re.search(r"-([0-9]+)-g[0-9a-fA-F]+$", s)
+    if m_git:
+        dist = int(m_git.group(1))
+        s = s[:m_git.start()]
+    match = re.fullmatch(r"v?([0-9]+)\.([0-9]+)\.([0-9]+)(?:\.([0-9]+))?(?:-([0-9A-Za-z][0-9A-Za-z.-]*))?", s)
     if match:
-        major, minor, patch, _, hotfix, _, distance, _ = match.groups()
-        return int(major), int(minor), int(patch), int(hotfix or 0), int(distance or 0)
+        major, minor, patch, hotfix, pre = match.groups()
+        is_stable = 0 if pre else 1
+        return (int(major), int(minor), int(patch), int(hotfix or 0), is_stable, parse_pre(pre), dist)
 
 data = json.load(sys.stdin)
 candidates = data if isinstance(data, list) else [data]
 url_key = sys.argv[2]
-allow_any = sys.argv[4] == "1"
+allow_any = sys.argv[3] == "1"
+include_pre = sys.argv[4] == "1"
 
 release = None
 assets = None
 for cand in candidates:
     if not isinstance(cand, dict):
         continue
-    if isinstance(data, list) and (cand.get("draft") or cand.get("prerelease")):
-        continue
+    if isinstance(data, list):
+        if cand.get("draft"):
+            continue
+        if cand.get("prerelease") and not include_pre:
+            continue
     cand_assets = {asset["name"]: asset for asset in cand.get("assets", [])}
     if "Halo3ODST-x86_64.AppImage" in cand_assets and "Halo3ODST-x86_64.AppImage.sha256" in cand_assets:
         release = cand
@@ -198,7 +231,7 @@ for url in urls:
     if url_key == "url" and not url.startswith("https://api.github.com/"):
         sys.exit(1)
 print(tag, *urls, sep="\n")
-' "$LOCAL_VERSION" "$UPD_ASSET_KEY" "$version_pattern" "$allow_any" <<< "$json" 2>/dev/null)" || return 0
+' "$LOCAL_VERSION" "$UPD_ASSET_KEY" "$allow_any" "$include_pre" <<< "$json" 2>/dev/null)" || return 0
   local release=()
   mapfile -t release <<< "$parsed"
 

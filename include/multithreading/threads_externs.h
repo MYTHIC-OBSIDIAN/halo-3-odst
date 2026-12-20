@@ -41,9 +41,27 @@ extern "C" {
 void rasterizer_device_prepare_thread_release(D3DDevice *device);
 }
 
+#if defined(__ANDROID__) && defined(__aarch64__)
+#ifndef PORT_FAST_THREAD_INDEX_SLOT_DEFINED
+#define PORT_FAST_THREAD_INDEX_SLOT_DEFINED
+struct port_fast_thread_index_slot {
+    unsigned long long tp;
+    int index;
+};
+extern "C" port_fast_thread_index_slot g_port_fast_thread_index[64];
+#endif
+#endif
+
 static __forceinline void set_current_thread_index(long thread_index)
 {
     g_registered_thread_index = thread_index;
+#if defined(__ANDROID__) && defined(__aarch64__)
+    unsigned long long tp;
+    __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tp));
+    port_fast_thread_index_slot &slot = g_port_fast_thread_index[(tp >> 6) & 63u];
+    __atomic_store_n(&slot.index, (int)thread_index, __ATOMIC_RELAXED);
+    __atomic_store_n(&slot.tp, tp, __ATOMIC_RELEASE);
+#endif
 }
 
 #endif // MULTITHREADING_THREADS_EXTERNS_H

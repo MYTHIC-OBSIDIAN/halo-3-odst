@@ -5,6 +5,13 @@
 #include "string_id_map.h"
 #include "geometry_swap.h"
 
+#if defined(__clang__) && defined(__aarch64__) && (defined(__linux__) || defined(__ANDROID__))
+#include <sys/auxv.h>
+#ifndef HWCAP_CRC32
+#define HWCAP_CRC32 (1UL << 7)
+#endif
+#endif
+
 #ifndef PORT_DATA_HAVE_LIBC_HEADERS
 extern "C" void qsort(void *, size_t, size_t, int (*)(const void *, const void *));
 #endif
@@ -1005,11 +1012,86 @@ struct s_host_order_pages {
 };
 s_host_order_pages g_host_order_pages = { NULL, 0, 0, 0 };
 
+inline uint64_t fmix64(uint64_t x)
+{
+    x ^= x >> 33;
+    x *= 0xff51afd7ed558ccdull;
+    x ^= x >> 33;
+    x *= 0xc4ceb9fe1a85ec53ull;
+    x ^= x >> 33;
+    return x;
+}
+
+#if defined(__clang__) && defined(__aarch64__) && (defined(__linux__) || defined(__ANDROID__))
+static bool arm64_has_crc32()
+{
+    static int supported = 0;
+    int v = __atomic_load_n(&supported, __ATOMIC_RELAXED);
+    if (!v) {
+        v = (getauxval(AT_HWCAP) & HWCAP_CRC32) ? 1 : -1;
+        __atomic_store_n(&supported, v, __ATOMIC_RELAXED);
+    }
+    return v > 0;
+}
+
+__attribute__((target("crc")))
+static uint64_t page_content_hash_arm64_crc32(const uint8_t *p, uint32_t size)
+{
+    uint32_t c0 = 0x9e3779b9u ^ size;
+    uint32_t c1 = 0x85ebca6bu ^ (size * 2654435761u);
+    uint32_t c2 = 0xc2b2ae35u ^ (size * 2246822519u);
+    uint32_t c3 = 0x27d4eb2fu ^ (size * 3266489917u);
+    uint32_t i = 0;
+    for (; i + 32u <= size; i += 32u) {
+        uint64_t w0, w1, w2, w3;
+        memcpy(&w0, p + i + 0u, 8);
+        memcpy(&w1, p + i + 8u, 8);
+        memcpy(&w2, p + i + 16u, 8);
+        memcpy(&w3, p + i + 24u, 8);
+        c0 = __builtin_arm_crc32cd(c0, w0);
+        c1 = __builtin_arm_crc32cd(c1, w1);
+        c2 = __builtin_arm_crc32cd(c2, w2);
+        c3 = __builtin_arm_crc32cd(c3, w3);
+    }
+    for (; i + 8u <= size; i += 8u) {
+        uint64_t w;
+        memcpy(&w, p + i, 8);
+        c0 = __builtin_arm_crc32cd(c0, w);
+    }
+    for (; i < size; i++)
+        c1 = __builtin_arm_crc32cb(c1, p[i]);
+    const uint64_t lo = (uint64_t)(c0 ^ (c2 * 0x9e3779b1u)) | ((uint64_t)(c1 ^ (c3 * 0x85ebca77u)) << 32);
+    const uint64_t hi = (uint64_t)(c2 ^ (c1 * 0xc2b2ae3du)) | ((uint64_t)(c3 ^ (c0 * 0x27d4eb2fu)) << 32);
+    const uint64_t hash = fmix64(lo ^ fmix64(hi ^ ((uint64_t)size << 17)));
+    return hash != 0 ? hash : 1u;
+}
+#endif
+
 uint64_t page_content_hash(const void *data, uint32_t size)
 {
     const uint8_t *p = (const uint8_t *)data;
-    uint64_t hash = 0x9e3779b97f4a7c15ull ^ size;
+#if defined(__clang__) && defined(__aarch64__) && (defined(__linux__) || defined(__ANDROID__))
+    if (arm64_has_crc32())
+        return page_content_hash_arm64_crc32(p, size);
+#endif
+    uint64_t h0 = 0x9e3779b97f4a7c15ull ^ size;
+    uint64_t h1 = 0xbf58476d1ce4e5b9ull ^ ((uint64_t)size << 13);
+    uint64_t h2 = 0x94d049bb133111ebull ^ ((uint64_t)size << 29);
+    uint64_t h3 = 0xff51afd7ed558ccdull ^ ((uint64_t)size << 43);
     uint32_t i = 0;
+    for (; i + 32u <= size; i += 32u) {
+        uint64_t w0, w1, w2, w3;
+        memcpy(&w0, p + i + 0u, 8);
+        memcpy(&w1, p + i + 8u, 8);
+        memcpy(&w2, p + i + 16u, 8);
+        memcpy(&w3, p + i + 24u, 8);
+        h0 = (h0 ^ w0) * 0xff51afd7ed558ccdull;
+        h1 = (h1 ^ w1) * 0xc4ceb9fe1a85ec53ull;
+        h2 = (h2 ^ w2) * 0x9e3779b97f4a7c15ull;
+        h3 = (h3 ^ w3) * 0xbf58476d1ce4e5b9ull;
+    }
+    uint64_t hash = fmix64(h0) ^ fmix64(h1 ^ 0x9e3779b97f4a7c15ull) ^
+                    fmix64(h2 ^ 0xc4ceb9fe1a85ec53ull) ^ fmix64(h3 ^ 0xff51afd7ed558ccdull);
     for (; i + 8u <= size; i += 8u) {
         uint64_t word;
         memcpy(&word, p + i, 8);
@@ -1018,7 +1100,7 @@ uint64_t page_content_hash(const void *data, uint32_t size)
     }
     for (; i < size; i++)
         hash = (hash ^ p[i]) * 0x100000001b3ull;
-    hash ^= hash >> 29;
+    hash = fmix64(hash);
     return hash != 0 ? hash : 1u;
 }
 

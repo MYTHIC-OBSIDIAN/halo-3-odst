@@ -18,6 +18,7 @@
 #include "cseries/create_file_task_types.h"
 #include "multithreading/synchronized_value.h"
 #include "cache/cache_file_header.h"
+#include "cache/cache_file_byte_swap.h"
 #include "saved_games/game_state_memory_mapping_types.h"
 #include "saved_games/game_state_xenon_types.h"
 #include <new>
@@ -141,9 +142,13 @@ bool game_state_read_from_file(long file_index)
     async_read_position(file->file_handle, file->buffer, sizeof(file->buffer), 0, _async_category_none,
         _async_priority_blocking_below_sound, &bytes_read, &done);
     async_block_until_done(&done, simple_yield_function, false, false, 0, 0);
-    if (bytes_read.peek() == sizeof(file->buffer) &&
-        ::cache_file_header_verify((s_cache_file_header const *)file->buffer, (char const *)(file_name), false))
-        success = true;
+    if (bytes_read.peek() == sizeof(file->buffer))
+    {
+        if (file->header.header_signature != k_cache_file_header_signature)
+            cache_file_header_to_host(&file->header);
+        if (::cache_file_header_verify((s_cache_file_header const *)file->buffer, (char const *)(file_name), false))
+            success = true;
+    }
     return success;
 }
 

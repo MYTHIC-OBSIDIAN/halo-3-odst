@@ -803,8 +803,9 @@ e_movement_result actor_move_calculate_ground_movement(
                     can_jump = false;
                 }
                 if (can_jump) {
-                    bool parabolic = (hint_data != 0 && !TEST_BIT(hint_data->raw_data[2], 2) && hint_data->jump_geometry_end != hint_data->jump_geometry_start);
-                    char force_velocity = hint_data != 0 ? hint_data->jump_height : 0;
+                    // ODST 0x820d4a88: skip parabolic check when seam (bit 2) or flag 0x80 (bit 7) is set.
+                    bool parabolic = (hint_data != 0 && !TEST_BIT(hint_data->raw_data[2], 2) && !TEST_BIT(hint_data->raw_data[2], 7) && hint_data->jump_geometry_end != hint_data->jump_geometry_start);
+                    char force_velocity = hint_data != 0 ? (char)hint_data->jump_height : 0;
                     if (actor_moving_jump(actor_index, hint_ref, hint_data != 0, force_velocity, &current_step->point, current_step->sector, !parabolic)) {
                         *out_throttle = *global_forward3d;
                     } else if (parabolic) {

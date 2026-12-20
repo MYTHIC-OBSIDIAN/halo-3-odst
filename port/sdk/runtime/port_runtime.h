@@ -10,6 +10,7 @@ extern "C" {
 #endif
 
 void PORT_MS_ABI port_write_error(const char *text);
+void PORT_MS_ABI port_log_backtrace(void);
 void PORT_MS_ABI port_exit(int code);
 void port_stub_called(const char *name, int can_return);
 void PORT_MS_ABI port_run_atexit(void);

@@ -28,9 +28,24 @@
 
 #if !defined(_XBOX) || defined(__clang__)
 // PC (port/sdk/d3d/null_device.cpp): the rate of the D3D device's vertical blanks, which run at the frame rate
-// (HALO3_FPS) while the video mode reports the console's 60 Hz (the 30 Hz tick rate derives from it).
+// (ODST_FPS) while the video mode reports the console's 60 Hz (the 30 Hz tick rate derives from it).
 extern "C" unsigned long port_d3d_vertical_blank_rate(void);
+extern "C" unsigned long port_d3d_frame_interpolation(void);
+extern "C" int port_config_fast_sim(void);
+extern "C" int port_config_visual_deterministic(void);
+extern "C" void port_sleep_until_counter(long long counter);
 extern "C" void rasterizer_main_wait_for_mirror_claim(unsigned long timeout_ms);
+static long long g_main_time_qpc_freq = 0;
+static long long g_main_time_qpc_last = 0;
+static long long g_main_time_qpc_deadline = 0;
+static unsigned long g_main_time_qpc_rate = 0;
+
+static __forceinline bool main_time_use_qpc_pacing(unsigned long vblank_rate)
+{
+    if (vblank_rate >= 1000)
+        return true;
+    return port_d3d_frame_interpolation() != 0 && !port_config_fast_sim() && !port_config_visual_deterministic();
+}
 #endif
 
 // @address 0x11df738 ?g_main_time_globals@@3PAUs_main_time_globals@@A
@@ -118,6 +133,9 @@ void main_time_reset()
     g_main_time_globals->initial_vblank_index = vblank_index;
     g_main_time_globals->target_vblank_index = vblank_index;
     g_main_time_globals->input_collection_milliseconds = main_time_get_absolute_milliseconds();
+#if !defined(_XBOX) || defined(__clang__)
+    g_main_time_qpc_last = 0;
+#endif
 }
 
 
@@ -218,7 +236,7 @@ void main_time_throttle(__int64 target)
 {
     __int64 limit = target ? target - 2 : 0;
 #if !defined(_XBOX) || defined(__clang__)
-    if (port_d3d_vertical_blank_rate() >= 1000) {
+    if (main_time_use_qpc_pacing(port_d3d_vertical_blank_rate())) {
         g_main_time_throttle_swap_index = main_time_swap_index_get();
         main_time_update_throttle_sample(target);
         return;
@@ -259,24 +277,48 @@ float main_time_update()
 #if !defined(_XBOX) || defined(__clang__)
     const unsigned long vblank_rate = port_d3d_vertical_blank_rate();
     float elapsed = 0.0f;
-    static long long s_uncapped_freq = 0;
-    static long long s_uncapped_last = 0;
-    if (vblank_rate >= 1000) {
+    if (main_time_use_qpc_pacing(vblank_rate)) {
         publish_waiting_gamestate();
         __int64 now = 0;
-        if (!s_uncapped_freq)
-            QueryPerformanceFrequency((_LARGE_INTEGER *)&s_uncapped_freq);
+        if (!g_main_time_qpc_freq)
+            QueryPerformanceFrequency((_LARGE_INTEGER *)&g_main_time_qpc_freq);
+        if (g_render_thread_enabled.peek() != 0 && g_restricted_regions[3].has_unclaimed_mirror())
+            rasterizer_main_wait_for_mirror_claim(4);
         QueryPerformanceCounter((_LARGE_INTEGER *)&now);
-        if (g_render_thread_enabled.peek() != 0 && g_restricted_regions[3].has_unclaimed_mirror()) {
-            rasterizer_main_wait_for_mirror_claim(2);
-            QueryPerformanceCounter((_LARGE_INTEGER *)&now);
+        if (vblank_rate < 1000 && vblank_rate > 0 && g_main_time_qpc_last > 0 && g_main_time_qpc_freq > 0 &&
+            (!game_in_progress() || main_time_is_throttled())) {
+            const long long period = g_main_time_qpc_freq / (long long)vblank_rate;
+            // Phase-lock the target grid so timer wake jitter (+0.1-0.4 ms) does not accumulate
+            // into a 58.9 Hz beat against 60/120 Hz displays. Re-anchor on stalls (> 1 period)
+            // or when vblank_rate changes.
+            const long long deadline = (g_main_time_qpc_deadline > 0 && g_main_time_qpc_rate == vblank_rate)
+                                           ? (g_main_time_qpc_deadline + period)
+                                           : (g_main_time_qpc_last + period);
+            if (now < deadline) {
+                port_sleep_until_counter(deadline);
+                QueryPerformanceCounter((_LARGE_INTEGER *)&now);
+                g_main_time_qpc_deadline = deadline;
+            } else if (now - deadline < period) {
+                g_main_time_qpc_deadline = deadline;
+            } else {
+                g_main_time_qpc_deadline = now;
+            }
+            g_main_time_qpc_rate = vblank_rate;
+        } else {
+            g_main_time_qpc_deadline = 0;
+            g_main_time_qpc_rate = 0;
         }
-        if (s_uncapped_last > 0 && s_uncapped_freq > 0 && now > s_uncapped_last)
-            elapsed = (float)((double)(now - s_uncapped_last) / (double)s_uncapped_freq);
-        s_uncapped_last = now;
+        if (g_main_time_qpc_last > 0 && g_main_time_qpc_freq > 0 && now > g_main_time_qpc_last) {
+            float qpc_elapsed = (float)((double)(now - g_main_time_qpc_last) / (double)g_main_time_qpc_freq);
+            if (qpc_elapsed > 0.0f)
+                elapsed = qpc_elapsed;
+        }
+        g_main_time_qpc_last = now;
         vblank = rasterizer_get_vblank_index();
     } else {
-        s_uncapped_last = 0;
+        g_main_time_qpc_last = 0;
+        g_main_time_qpc_deadline = 0;
+        g_main_time_qpc_rate = 0;
         while (main_time_is_throttled() && vblank < target_vblank) {
             publish_waiting_gamestate();
             void *event = g_synch_globals.events[3].handle;

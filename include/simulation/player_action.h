@@ -6,6 +6,10 @@
 #include "game/player_types.h"
 #include "simulation/player_action_commands.h"
 
+// PC KBM: Action ([E]) without Reload ([R]) carries a reload-suppression bit in the unused
+// tertiary-trigger rising-edge slot (bit 10) of the 14-bit lockstep-serialized action_flags.
+enum { k_player_action_flag_suppress_reload = 10 };
+
 struct player_action
 {
     long unit_valid;

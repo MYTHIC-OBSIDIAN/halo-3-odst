@@ -3,10 +3,13 @@
 
 #include <aaudio/AAudio.h>
 #include <android/log.h>
+#include <linux/futex.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <sys/system_properties.h>
+#include <time.h>
 #include <unistd.h>
 
 enum {
@@ -32,12 +35,22 @@ static int g_closing;
 static uint64_t g_underflows;
 static unsigned g_report_frames;
 static int g_report_enabled;
+static uint32_t g_space_seq;
+static uint32_t g_space_waiters;
+
+static void aaudio_wake_writer(void)
+{
+    __atomic_fetch_add(&g_space_seq, 1u, __ATOMIC_RELEASE);
+    if (__atomic_load_n(&g_space_waiters, __ATOMIC_ACQUIRE) != 0u)
+        syscall(SYS_futex, &g_space_seq, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
+}
 
 void port_android_audio_set_active(int active)
 {
     unsigned generation = __atomic_load_n(&g_generation, __ATOMIC_RELAXED);
     if ((generation & 1u) == (unsigned)active) return;
     __atomic_store_n(&g_generation, generation + 1u, __ATOMIC_RELEASE);
+    aaudio_wake_writer();
     pthread_mutex_lock(&g_playback_lock);
     if (!active && g_playing) {
         aaudio_result_t result = AAudioStream_requestPause(g_playing);
@@ -95,6 +108,7 @@ static aaudio_data_callback_result_t aaudio_data_callback(AAudioStream *stream, 
             memcpy(out + (size_t)first * ch, g_ring, (size_t)second * ch * sizeof(float));
         }
         __atomic_store_n(&g_read_pos, r + take, __ATOMIC_RELEASE);
+        aaudio_wake_writer();
     }
 
     if (take < (uint64_t)num_frames) {
@@ -126,7 +140,15 @@ static int aaudio_write(const float *frames, unsigned count)
             const aaudio_stream_state_t st = AAudioStream_getState(g_stream);
             if (st == AAUDIO_STREAM_STATE_DISCONNECTED || st == AAUDIO_STREAM_STATE_CLOSED)
                 return 0;
-            usleep(1000);
+            // Block on futex signaled by aaudio_data_callback instead of 1 kHz usleep(1000) polling.
+            const uint32_t seq = __atomic_load_n(&g_space_seq, __ATOMIC_ACQUIRE);
+            __atomic_fetch_add(&g_space_waiters, 1u, __ATOMIC_ACQ_REL);
+            const uint64_t r2 = __atomic_load_n(&g_read_pos, __ATOMIC_ACQUIRE);
+            if ((w >= r2 ? (w - r2) : 0) >= limit && !__atomic_load_n(&g_closing, __ATOMIC_ACQUIRE)) {
+                struct timespec ts = { 0, 10000000L }; // 10 ms safety timeout for disconnect checks
+                syscall(SYS_futex, &g_space_seq, FUTEX_WAIT_PRIVATE, seq, &ts, NULL, 0);
+            }
+            __atomic_fetch_sub(&g_space_waiters, 1u, __ATOMIC_RELEASE);
             continue;
         }
         const uint64_t space = (uint64_t)limit - queued;
@@ -158,6 +180,7 @@ static int aaudio_write(const float *frames, unsigned count)
 static void aaudio_close(void)
 {
     __atomic_store_n(&g_closing, 1, __ATOMIC_RELEASE);
+    aaudio_wake_writer();
     pthread_mutex_lock(&g_playback_lock);
     g_playing = NULL;
     pthread_mutex_unlock(&g_playback_lock);
@@ -239,6 +262,6 @@ int port_audio_host_open(const char *forced, unsigned channels, port_audio_sink 
     unsigned generation = __atomic_load_n(&g_generation, __ATOMIC_ACQUIRE);
     g_channels = channels;
     if ((generation & 1u) && !aaudio_open_stream(channels, generation)) return 0;
-    *sink = (port_audio_sink){"aaudio", channels, 0, aaudio_write, aaudio_close};
+    *sink = (port_audio_sink){"aaudio", channels, port_audio_buffered, aaudio_write, aaudio_close};
     return 1;
 }

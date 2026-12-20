@@ -1005,8 +1005,6 @@ short build_path_links_for_sector(const path_node *node, path_link *links, path_
                                             valid = true;
                                             break;
                                         }
-                                        if ((hint->fields.heights & (1 << height)) != 0)
-                                            break;
                                     }
                                 }
                             }

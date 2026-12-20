@@ -882,16 +882,53 @@ bool set_pixel_and_vertex_shaders(const c_render_method *render_method, e_vertex
     return render_method_submit_bind_shaders(render_method, shader_template, vertex_type, transfer_type, entry_point, false);
 }
 // @address 0x8368cc g_command_buffer_device
+#if !defined(_XBOX) || defined(__clang__)
+static __forceinline bool render_method_submit_stream(const s_render_geometry *geometry, long buffer_index, long stream, unsigned __int64 frequency)
+{
+    const c_rasterizer_vertex_buffer *buffer = (const c_rasterizer_vertex_buffer *)render_geometry_get_vertex_buffer(geometry, buffer_index);
+    if (!buffer || !buffer->m_d3d_buffer)
+        return false;
+    D3DDevice_SetStreamSource(g_command_buffer_device, stream, buffer->m_d3d_buffer, 0, buffer->m_vertex_stride, frequency);
+    return true;
+}
+#else
 static __forceinline void render_method_submit_stream(const s_render_geometry *geometry, long buffer_index, long stream, unsigned __int64 frequency)
 {
     const c_rasterizer_vertex_buffer *buffer = (const c_rasterizer_vertex_buffer *)render_geometry_get_vertex_buffer(geometry, buffer_index);
     D3DDevice_SetStreamSource(g_command_buffer_device, stream, buffer->m_d3d_buffer, 0, buffer->m_vertex_stride, frequency);
 }
+#endif
 // @address 0x457368 render_method_submit_set_mesh_streams
 extern "C" unsigned char render_method_submit_set_mesh_streams(c_rasterizer_xenon_memory *memory, s_rasterizer_xenon_memory_request *request,
     const s_render_geometry *owner, const s_mesh *part, long *index_type)
 {
     bool result = false;
+#if !defined(_XBOX) || defined(__clang__)
+    if (!owner || !part || !g_geometry_globals.manager || owner->api_resource_handle == -1)
+        return false;
+    const c_tag_resource_cache_file_access_cache *cache =
+        g_geometry_globals.manager->m_resource_cache.m_geometry_storage.m_per_thread_access_cache[get_current_thread_index()];
+    if (!cache || !cache->m_resource_pages.begin())
+        return false;
+    const long absolute_index = datum_index_to_absolute_index(owner->api_resource_handle);
+    if (absolute_index < 0 || absolute_index >= cache->m_resource_pages.count())
+        return false;
+    const c_rasterizer_index_buffer *indices = render_geometry_get_index_buffer(owner, (unsigned short)part->index_buffer_indices[0]);
+    if (!indices || !indices->get_d3d_buffer())
+        return false;
+    unsigned long vertex_buffer = (unsigned short)part->vertex_buffer_indices[0];
+    const c_rasterizer_vertex_buffer *primary_vb =
+        (const c_rasterizer_vertex_buffer *)render_geometry_get_vertex_buffer(owner, vertex_buffer);
+    if (!primary_vb || !primary_vb->m_d3d_buffer)
+        return false;
+    s_rasterizer_xenon_memory_entry *entry = g_rasterizer_xenon_memory.new_entry(request);
+    if (entry)
+    {
+        entry->key = cache->m_resource_pages.begin()[absolute_index];
+        D3DDevice_SetIndices(g_command_buffer_device, indices->get_d3d_buffer());
+        *index_type = indices->get_primitive_type();
+        D3DDevice_SetStreamSource(g_command_buffer_device, 0, primary_vb->m_d3d_buffer, 0, primary_vb->m_vertex_stride, 1);
+#else
     s_rasterizer_xenon_memory_entry *entry = g_rasterizer_xenon_memory.new_entry(request);
     if (entry)
     {
@@ -903,6 +940,7 @@ extern "C" unsigned char render_method_submit_set_mesh_streams(c_rasterizer_xeno
         unsigned long vertex_buffer = (unsigned short)part->vertex_buffer_indices[0];
         *index_type = indices->get_primitive_type();
         render_method_submit_stream(owner, vertex_buffer, 0, 1);
+#endif
         unsigned long lighting = (unsigned short)part->vertex_buffer_indices[2];
         if (lighting == 0xffff)
         {

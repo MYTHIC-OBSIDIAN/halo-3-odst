@@ -209,6 +209,10 @@ extern "C" const real_matrix4x3 *render_model_get_animated_node_matrices(
             const s_object_definition *definition = (const s_object_definition *)tag_get('obje', object->definition_index);
             if (definition->model.index != -1) {
                 const s_model_definition *model = (const s_model_definition *)tag_get('hlmt', definition->model.index);
+#if !defined(_XBOX) || defined(__clang__)
+                if (!model || model->render_model_index == -1 || object->animation.size <= 0 || object->animation.offset <= 0)
+                    return result;
+#endif
                 c_animation_manager *manager = (c_animation_manager *)object_header_block_get(object, &object->animation);
                 const render_model_definition *render_model = (const render_model_definition *)tag_get('mode', model->render_model_index);
                 if (!(bool)((((object_datum *)object_get_and_verify_type(object_index, -1))->flags >> 29) & 1) &&

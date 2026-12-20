@@ -7,6 +7,9 @@
 #include "../xam/guide.h"
 #include "../xam/guide_ingame.h"
 #include "../xam/xam_ui.h"
+#ifdef HALO3_DEV_MODE
+#include "../../dev/dev_bridge.h"
+#endif
 
 extern char *getenv(const char *name);
 extern PORT_MS_ABI unsigned long GetTickCount(void);
@@ -177,6 +180,10 @@ static void queue_ui_event(enum port_ui_mouse_action action)
 
 PORT_MS_ABI void port_input_mouse_position(int x, int y, int win_w, int win_h)
 {
+#ifdef HALO3_DEV_MODE
+    if (port_dev_enabled() && port_dev_on_mouse_position(x, y, win_w, win_h))
+        return;
+#endif
     const int moved = g_pointer.width == 0 || x != g_pointer.x || y != g_pointer.y;
     g_pointer.x = x;
     g_pointer.y = y;
@@ -287,6 +294,16 @@ static void toggle_hd(void)
 
 PORT_MS_ABI void port_input_key(enum e_port_key key, int down)
 {
+#ifdef HALO3_DEV_MODE
+    if (port_dev_enabled()) {
+        const int prev_wants = port_dev_wants_mouse();
+        const int consumed = port_dev_on_key((int)key, down);
+        if (port_dev_wants_mouse() != prev_wants)
+            port_window_cursor_mode_changed();
+        if (consumed)
+            return;
+    }
+#endif
     if (key > k_port_key_none && key < k_port_key_count) {
         if (!down) g_capture_held[key] = 0;
         if (down && !g_keys[key] && (g_capture_held[key] || port_settings_capture_key(key))) {
@@ -311,6 +328,16 @@ PORT_MS_ABI int port_input_take_shader_pack_toggle(void)
 
 PORT_MS_ABI void port_input_mouse_button(enum e_port_mouse_button button, int down)
 {
+#ifdef HALO3_DEV_MODE
+    if (port_dev_enabled()) {
+        const int prev_wants = port_dev_wants_mouse();
+        const int consumed = port_dev_on_mouse_button((int)button, down);
+        if (port_dev_wants_mouse() != prev_wants)
+            port_window_cursor_mode_changed();
+        if (consumed)
+            return;
+    }
+#endif
     if ((unsigned)button < k_port_mouse_button_count) {
         if (g_mouse_held[button] == !!down)
             return;
@@ -333,6 +360,10 @@ PORT_MS_ABI void port_input_mouse_button(enum e_port_mouse_button button, int do
 
 PORT_MS_ABI void port_input_mouse_wheel(int notches)
 {
+#ifdef HALO3_DEV_MODE
+    if (port_dev_enabled() && port_dev_on_mouse_wheel(notches))
+        return;
+#endif
     if (notches == 0 || port_settings_capture_key(notches > 0 ? PORT_KBM_WHEEL_UP : PORT_KBM_WHEEL_DOWN))
         return;
     __atomic_store_n(&g_last_source_is_kbm, 1, __ATOMIC_RELAXED);
@@ -355,6 +386,10 @@ PORT_MS_ABI void port_input_mouse_wheel(int notches)
 
 PORT_MS_ABI void port_input_mouse_motion(int dx, int dy)
 {
+#ifdef HALO3_DEV_MODE
+    if (port_dev_enabled() && port_dev_on_mouse_motion(dx, dy))
+        return;
+#endif
     const int adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
     if (adx + ady >= PORT_INPUT_MOUSE_SOURCE_THRESHOLD)
         __atomic_store_n(&g_last_source_is_kbm, 1, __ATOMIC_RELAXED);
@@ -388,6 +423,10 @@ int port_input_mouse_capture(void)
 {
     if (g_capture_env < 0)
         g_capture_env = env_int("ODST_MOUSE_CAPTURE", 0) == 1;
+#ifdef HALO3_DEV_MODE
+    if (port_dev_enabled() && port_dev_wants_mouse())
+        return 0;
+#endif
     return !g_ui_cursor && !guide_showing() && !port_xam_ui_showing() && (g_capture_env || port_input_mouse_raw());
 }
 
@@ -399,6 +438,10 @@ PORT_MS_ABI int port_input_mouse_raw(void)
 
 PORT_MS_ABI void port_input_mouse_raw_motion(double dx, double dy)
 {
+#ifdef HALO3_DEV_MODE
+    if (port_dev_enabled() && port_dev_on_mouse_motion((int)dx, (int)dy))
+        return;
+#endif
     if (g_ui_cursor)
         return;
     __atomic_store_n(&g_raw_source, 1, __ATOMIC_RELAXED);
@@ -922,6 +965,7 @@ static void translate(const unsigned char *down, int dx, int dy, unsigned long d
             sample.controls |= g_layout[code].controls;
             sample.actions |= g_layout[code].actions;
             sample.hold |= g_layout[code].hold;
+            sample.bindings |= g_layout[code].bindings;
         }
     }
     port_input_kbm_state *s = &g_actions;
@@ -959,6 +1003,8 @@ static void translate(const unsigned char *down, int dx, int dy, unsigned long d
     s->move_y = y * (movement / 32767.0f);
     s->down = sample.actions;
     s->hold = sample.hold;
+    s->action_only = (sample.bindings & (1u << PORT_KBM_ACTION)) != 0 &&
+                     (sample.bindings & (1u << PORT_KBM_RELOAD)) == 0;
     const unsigned pressed = sample.actions & ~g_previous_actions;
     g_previous_actions = sample.actions;
     const long unit = g_report_unit;

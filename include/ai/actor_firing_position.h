@@ -141,7 +141,7 @@ struct firing_position_evaluation_context {
 typedef char firing_context_hint_position_offset[(offsetof(firing_position_evaluation_context, target_hint_position) == 0x770) ? 1 : -1];
 #include "ai/firing_position_types.h"
 
-typedef char firing_position_evaluation_context_size_must_be_0x1724[(sizeof(firing_position_evaluation_context) == 0x1724) ? 1 : -1];
+typedef char firing_position_evaluation_context_size_must_be_0x1834[(sizeof(firing_position_evaluation_context) == 0x1834) ? 1 : -1];
 typedef char firing_position_size_must_be_0x88[(sizeof(void *) != 4 || ((sizeof(firing_position) == 0x88) )) ? 1 : -1];
 typedef char firing_context_flee_mode_offset[((offsetof(firing_position_evaluation_context, flee_search_mode)) == 0x53) ? 1 : -1];
 typedef char firing_context_influences_offset[((offsetof(firing_position_evaluation_context, influences)) == 0x74) ? 1 : -1];
@@ -250,6 +250,6 @@ typedef char firing_position_evaluation_context_area_flags_layout[
 typedef char firing_position_evaluation_context_standing_layout[
     (offsetof(firing_position_evaluation_context, standing) == 0x7dc) ? 1 : -1];
 typedef char firing_position_evaluation_context_cornering_markers_layout[
-    (offsetof(firing_position_evaluation_context, cornering_markers) == 0x8e0) ? 1 : -1];
+    (offsetof(firing_position_evaluation_context, cornering_markers) == 0x9f0) ? 1 : -1];
 
 #endif

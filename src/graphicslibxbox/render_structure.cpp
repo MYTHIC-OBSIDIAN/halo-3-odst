@@ -1578,7 +1578,20 @@ extern "C" long structure_renderer_setup_instance_lighting(long mode, long bsp_i
                             ((const s_object_lighting_cluster *)object_lighting->per_instance_lightmap_texcoords.address)[object_cluster].sample_index;
                         if (sample_index != -1)
                         {
+#if !defined(_XBOX) || defined(__clang__)
+                            const c_rasterizer_vertex_buffer *samples = render_geometry_get_vertex_buffer(object_lighting, sample_index);
+                            if (samples == NULL || samples->get_d3d_buffer() == NULL)
+                            {
+                                result = 5;
+                                use_default_lighting = true;
+                            }
+                            else
+                            {
+                                c_rasterizer::set_vertex_stream(samples);
+                            }
+#else
                             c_rasterizer::set_vertex_stream(render_geometry_get_vertex_buffer(object_lighting, sample_index));
+#endif
                         }
                         else
                         {
@@ -2317,7 +2330,13 @@ void c_structure_renderer::render_decorators()
 
             const render_model_definition *model = TAG_GET('mode', const render_model_definition, set->render_model.index);
             const s_render_geometry &geometry = model->render_geometry;
+#if !defined(_XBOX) || defined(__clang__)
+            const c_rasterizer_vertex_buffer *model_vb = render_geometry_get_vertex_buffer(&geometry, 0);
+            if (!model_vb || !c_rasterizer::set_vertex_stream(model_vb))
+                continue;
+#else
             c_rasterizer::set_vertex_stream(render_geometry_get_vertex_buffer(&geometry, 0));
+#endif
             d3d9_set_vertex_shader_bounds(static_cast<const s_compression_info *>(geometry.compression_info.address));
             render_method_submit_set_texture(0, set->texture.index, 0);
             c_rasterizer::set_sampler_address_mode(0, c_rasterizer::_sampler_address_wrap);

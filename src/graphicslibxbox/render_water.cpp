@@ -1376,12 +1376,23 @@ void c_water_renderer::render_water_part(const s_render_geometry *render_geometr
     }
 
     if (entry_point != 6) {
+#if !defined(_XBOX) || defined(__clang__)
+        if (!c_rasterizer::set_vertex_stream((const c_rasterizer_vertex_buffer *)
+                render_geometry_get_vertex_buffer(render_geometry, (unsigned short)mesh->vertex_buffer_indices[0])) ||
+            !c_rasterizer::set_vertex_stream((const c_rasterizer_vertex_buffer *)
+                render_geometry_get_vertex_buffer(render_geometry, (unsigned short)mesh->vertex_buffer_indices[6])) ||
+            !c_rasterizer::set_vertex_stream((const c_rasterizer_vertex_buffer *)
+                render_geometry_get_vertex_buffer(render_geometry, (unsigned short)mesh->vertex_buffer_indices[7]))) {
+            return;
+        }
+#else
         c_rasterizer::set_vertex_stream((const c_rasterizer_vertex_buffer *)
             render_geometry_get_vertex_buffer(render_geometry, (unsigned short)mesh->vertex_buffer_indices[0]));
         c_rasterizer::set_vertex_stream((const c_rasterizer_vertex_buffer *)
             render_geometry_get_vertex_buffer(render_geometry, (unsigned short)mesh->vertex_buffer_indices[6]));
         c_rasterizer::set_vertex_stream((const c_rasterizer_vertex_buffer *)
             render_geometry_get_vertex_buffer(render_geometry, (unsigned short)mesh->vertex_buffer_indices[7]));
+#endif
         const unsigned short buffer_index = (unsigned short)mesh->vertex_buffer_indices[1];
         if (buffer_index != 0xffff) {
             c_rasterizer::set_vertex_stream((const c_rasterizer_vertex_buffer *)
@@ -1418,6 +1429,10 @@ void c_water_renderer::render_water_part(const s_render_geometry *render_geometr
         if (entry_point == 3) {
             const c_rasterizer_vertex_buffer *index_buffer =
                 (const c_rasterizer_vertex_buffer *)render_geometry_get_index_buffer(render_geometry, (unsigned short)mesh->index_buffer_indices[1]);
+#if !defined(_XBOX) || defined(__clang__)
+            if (!index_buffer || !index_buffer->get_d3d_buffer())
+                return;
+#endif
             D3DDevice_SetRenderState_TessellationMode(g_rasterizer_device, 2);
             render_water_set_tessellation_level(15.0f, 1.0f);
 
@@ -1429,6 +1444,10 @@ void c_water_renderer::render_water_part(const s_render_geometry *render_geometr
     } else if (entry_point == 15) {
         const c_rasterizer_vertex_buffer *export_buffer =
             (const c_rasterizer_vertex_buffer *)render_geometry_get_index_buffer(render_geometry, (unsigned short)mesh->index_buffer_indices[1]);
+#if !defined(_XBOX) || defined(__clang__)
+        if (!export_buffer || !export_buffer->get_d3d_buffer())
+            return;
+#endif
         D3DDevice *device = g_rasterizer_device;
         D3DVertexBuffer *d3d_buffer = export_buffer->get_d3d_buffer();
         D3DDevice_BeginExport(device, 0, d3d_buffer, 0);

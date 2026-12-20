@@ -157,6 +157,7 @@ typedef struct port_input_kbm_state {
     unsigned int down; // a bit per port_halo_action a binding holds down
     unsigned int hold; // of those, the ones a binding holds as a button (PORT_KBM_ROLE_BUTTON): their time held
                        // counts; the others are pressed as taps (Reload's), never held long
+    int action_only;   // PORT_KBM_ACTION is down without PORT_KBM_RELOAD: suppress primary weapon reload
     float move_x, move_y; // the Move bindings: -1..1, right and forward positive (a left stick's, square)
     int look;             // the mouse moved this poll without raw mouse look: look_x / look_y are its right stick
     float look_x, look_y; // -1..1, right and up positive (invert_mouse_y applied)

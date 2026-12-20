@@ -1580,6 +1580,10 @@ void player_control_get_controller_input(long input_user_index, e_controller_ind
     long minimum_hold_msec = (long)(constants->minimum_hold_time * 1000.0f);
     PLAYER_CONTROL_SET_FLAG(input->button_flags, 0, actions->get_button(_input_action_action).get_down_frames());
     PLAYER_CONTROL_SET_FLAG(input->button_flags, 1, actions->get_button(_input_action_action).get_down_msec() >= minimum_hold_msec);
+#if !defined(_XBOX) || defined(__clang__)
+    PLAYER_CONTROL_SET_FLAG(input->button_flags, k_player_action_flag_suppress_reload,
+        PLAYER_CONTROL_TEST_BIT(input->button_flags, 0) && input_abstraction_keyboard_action_only(controller_index));
+#endif
     PLAYER_CONTROL_SET_FLAG(input->button_flags, 4, actions->get_button(_input_action_reload_right).get_down_frames());
     PLAYER_CONTROL_SET_FLAG(input->button_flags, 5, actions->get_button(_input_action_reload_right).get_down_msec() >= minimum_hold_msec);
     PLAYER_CONTROL_SET_FLAG(input->button_flags, 8, actions->get_button(_input_action_switch_weapon).get_down_frames());

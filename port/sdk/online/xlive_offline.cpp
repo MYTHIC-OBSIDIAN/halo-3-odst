@@ -2651,6 +2651,7 @@ void XShowDirtyDiscErrorUI(DWORD dwUserIndex)
 {
     (void)dwUserIndex;
     port_write_error("port: XShowDirtyDiscErrorUI: the game data could not be read; exiting\n");
+    port_log_backtrace();
     port_run_atexit();
     port_exit(1);
     __builtin_unreachable();

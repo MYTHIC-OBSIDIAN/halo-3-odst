@@ -395,6 +395,8 @@ void c_gui_model_widget::assemble_render_data(s_gui_widget_render_data *render_d
     const float yaw = m_yaw * k_model_degrees_to_radians;
     real_vector3d forward = {cosf(yaw), sinf(yaw), 0.0f};
     g_havok_monitor_globals.lock_count_4c++;
+    if (model->render_roster_stage)
+        user_interface_reset_inactive_menu_characters(&m_player_appearance, seat);
     object_set_position_direct(object, model->render_roster_stage ? &placement->position : NULL, &forward, global_up3d, NULL, false);
     g_havok_monitor_globals.lock_count_4c--;
     if (!authored)

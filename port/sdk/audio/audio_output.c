@@ -209,6 +209,8 @@ unsigned PORT_MS_ABI port_audio_write(const float *frames, unsigned count)
         }
     }
     __atomic_store_n(&g_ring_head, head + count, __ATOMIC_RELEASE);
+    if (count > 0)
+        port_audio_host_wake_signal();
     return count;
 }
 
@@ -334,7 +336,7 @@ static void open_null(port_audio_sink *sink, unsigned channels)
 {
     sink->name = "null";
     sink->channels = channels;
-    sink->exact = 0;
+    sink->feed = port_audio_padded;
     sink->write = null_write;
     sink->close = null_close;
     clock_reset();
@@ -416,7 +418,7 @@ static int open_wav(port_audio_sink *sink, const char *path, unsigned channels, 
     g_wav_data_bytes = 0;
     sink->name = realtime ? "wavrt" : "wav";
     sink->channels = channels;
-    sink->exact = !realtime;
+    sink->feed = realtime ? port_audio_padded : port_audio_file;
     sink->write = realtime ? wavrt_write : wav_write;
     clock_reset();
     sink->close = wav_close;
@@ -428,25 +430,24 @@ static int open_wav(port_audio_sink *sink, const char *path, unsigned channels, 
 static void drain_main(void)
 {
     static float buffer[CHUNK_FRAMES * MASTER_CHANNELS];
-    void *boost = g_sink.exact ? 0 : port_audio_thread_boost();
+    void *boost = g_sink.feed == port_audio_file ? 0 : port_audio_thread_boost();
     int recovering = 0;
     unsigned reopen_attempts = 0;
     unsigned long long next_reopen_us = 0;
     while (!__atomic_load_n(&g_stop, __ATOMIC_ACQUIRE)) {
-        if (g_sink.exact) {
-            // a file takes exactly what was rendered
-            unsigned n = ring_read(buffer, CHUNK_FRAMES, 0);
-            if (n == 0) {
-                port_audio_host_sleep_us(500);
-                continue;
-            }
-            if (!g_sink.write(buffer, n))
-                break;
+        // Buffered devices can accept more than one mixer ring in a burst. Give the
+        // mixer time to refill it instead of queuing silence behind playable audio.
+        unsigned n = ring_read(buffer, CHUNK_FRAMES, g_sink.feed == port_audio_padded);
+        if (!n) {
+            // Wait for ring_write / port_audio_close instead of 2 kHz 500 us polling.
+            unsigned seq = port_audio_host_wake_seq();
+            if (ring_available() == 0 && !__atomic_load_n(&g_stop, __ATOMIC_ACQUIRE))
+                port_audio_host_wake_wait(seq, 10u);
             continue;
         }
-        // a device (or the clock) takes a chunk every 5.3 ms whether or not the engine kept up
-        ring_read(buffer, CHUNK_FRAMES, 1);
-        if (!g_sink.write(buffer, CHUNK_FRAMES)) {
+        if (!g_sink.write(buffer, n)) {
+            if (g_sink.feed == port_audio_file)
+                break;
             g_sink.close();
             open_null(&g_sink, g_sink.channels);
             __atomic_store_n(&g_sink_name, g_sink.name, __ATOMIC_RELEASE);
@@ -482,14 +483,14 @@ static void drain_main(void)
             }
         }
     }
-    if (g_sink.exact) {
+    if (g_sink.feed == port_audio_file) {
         // flush what the engine rendered before the close
         unsigned n;
         while ((n = ring_read(buffer, CHUNK_FRAMES, 0)) != 0)
             if (!g_sink.write(buffer, n))
                 break;
     }
-    if (!g_sink.exact)
+    if (g_sink.feed != port_audio_file)
         port_audio_thread_unboost(boost);
 }
 

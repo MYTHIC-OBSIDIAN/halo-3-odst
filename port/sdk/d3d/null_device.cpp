@@ -4874,13 +4874,25 @@ void WINAPI D3DDevice_GetViewport(D3DDevice *pDevice, D3DVIEWPORT9 *pViewport)
     pViewport->MaxZ = v[5];
 }
 
+static short clamp_scissor_short(LONG value)
+{
+    if (value < -32768)
+        return -32768;
+    if (value > 32767)
+        return 32767;
+    return (short)value;
+}
+
 bool port_d3d_get_scissor(D3DDevice *device, rectangle2d *rect)
 {
     const s_device_state &state = port_of(device)->state;
-    rect->x0 = (short)state.scissor.left;
-    rect->y0 = (short)state.scissor.top;
-    rect->x1 = (short)state.scissor.right;
-    rect->y1 = (short)state.scissor.bottom;
+    // SetRenderTarget / SetDepthStencilSurface reset state.scissor to the XDK sentinel
+    // {0, 0, 0xffff, 0xffff}; clamp to signed 16-bit so 0xffff does not wrap to -1 and
+    // collapse CUI ultrawide wing scissors to an empty rectangle.
+    rect->x0 = clamp_scissor_short(state.scissor.left);
+    rect->y0 = clamp_scissor_short(state.scissor.top);
+    rect->x1 = clamp_scissor_short(state.scissor.right);
+    rect->y1 = clamp_scissor_short(state.scissor.bottom);
     return state.render_states[D3DRS_SCISSORTESTENABLE / 4] != 0;
 }
 

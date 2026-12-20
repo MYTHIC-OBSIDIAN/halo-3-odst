@@ -29,10 +29,10 @@ final class Updates {
         }
     }
     String endpoint() throws IOException { return prefs.getString("endpoint", assetLine("update-url.txt")); }
+    boolean includePrereleases() { return prefs.getBoolean("prereleases", false); }
 
     void bundle(File root, DiscImport.Progress progress) throws IOException {
         bundlePack(root, DiscImport.PERFORMANCE, "performance.sha256", "bundle", progress);
-        bundlePack(root, DiscImport.XENOS, "original.sha256", "bundle.original", progress);
     }
 
     void bundleHdMapIcons(File userData, DiscImport.Progress progress) throws IOException {
@@ -99,57 +99,6 @@ final class Updates {
         progress.show("Preparing HD map banners", total, total);
     }
 
-    void bundleNavmeshes(File userData, DiscImport.Progress progress) throws IOException {
-        if (userData == null) return;
-        String sha;
-        try {
-            String line = assetLine("navmeshes.sha256");
-            if (line == null) return;
-            sha = line.trim();
-            if (sha.isEmpty()) return;
-        } catch (FileNotFoundException absent) {
-            return;
-        }
-        File destDir = new File(userData, "navmeshes");
-        File stampFile = new File(destDir, ".bundle.sha256");
-        if (stampFile.isFile()) {
-            try {
-                String existing = new String(Files.readAllBytes(stampFile.toPath()), StandardCharsets.UTF_8).trim();
-                String[] existingNavs = destDir.list((d, name) -> name.endsWith(".nav"));
-                if (sha.equals(existing) && existingNavs != null && existingNavs.length > 0) return;
-            } catch (IOException ignored) {}
-        }
-        String[] entries = app.getAssets().list("navmeshes");
-        if (entries == null || entries.length == 0) return;
-        if (!destDir.isDirectory() && !destDir.mkdirs()) return;
-        int total = 0;
-        for (String name : entries) {
-            if (name.endsWith(".nav") && name.length() > 4) total++;
-        }
-        int done = 0;
-        byte[] buf = new byte[65536];
-        for (String name : entries) {
-            if (!name.endsWith(".nav") || name.length() <= 4) continue;
-            if (name.contains("/") || name.contains("\\") || name.contains("..")) continue;
-            progress.show("Preparing bot navigation meshes", done, total);
-            File outFile = new File(destDir, name);
-            File tmpFile = new File(destDir, name + ".tmp");
-            try (InputStream in = app.getAssets().open("navmeshes/" + name);
-                 OutputStream out = new FileOutputStream(tmpFile)) {
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            }
-            Files.move(tmpFile.toPath(), outFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            done++;
-        }
-        if (done > 0 && done == total) {
-            File tmpStamp = new File(destDir, ".bundle.sha256.tmp");
-            Files.write(tmpStamp.toPath(), (sha + "\n").getBytes(StandardCharsets.UTF_8));
-            Files.move(tmpStamp.toPath(), stampFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        }
-        progress.show("Preparing bot navigation meshes", total, total);
-    }
-
     private void bundlePack(File root, String name, String manifest, String bundleKey,
                             DiscImport.Progress progress) throws IOException {
         String sha;
@@ -157,10 +106,8 @@ final class Updates {
         catch (FileNotFoundException absent) { return; }
         File pack = new File(root, name);
         if (DiscImport.validPack(pack)) {
-            // Keep an Original pack imported before the APK supplied its companion.
-            if (name.equals(DiscImport.XENOS) && !prefs.contains(bundleKey)) return;
             if (sha.equals(prefs.getString(bundleKey, "")) ||
-                    Release.newer(prefs.getString("hot-tag." + name, ""), version)) return;
+                    Release.newer(prefs.getString("hot-tag." + name, ""), version, true)) return;
         }
         try (android.content.res.AssetFileDescriptor fd = app.getAssets().openFd(name);
              InputStream in = fd.createInputStream()) {
@@ -176,7 +123,9 @@ final class Updates {
         File pack = new File(root, DiscImport.PERFORMANCE);
         if (!DiscImport.validPack(pack)) return;
         GameIni ini = ini();
-        if (ini.get("paths", "shaders_pack", "").isEmpty()) {
+        String configured = ini.get("paths", "shaders_pack", "");
+        File existing = configured.isEmpty() ? null : new File(configured);
+        if (existing == null || !existing.isAbsolute() || !DiscImport.validPack(existing)) {
             ini.set("paths", "shaders_pack", pack.getAbsolutePath());
             ini.save();
         }
@@ -190,7 +139,7 @@ final class Updates {
             File file = new File(root, asset.name);
             String expected = asset.checksum(sums);
             String previous = prefs.getString("hot-tag." + asset.name, "");
-            if (file.isFile() && Release.newer(previous, release.tag)) continue;
+            if (file.isFile() && Release.newer(previous, release.tag, true)) continue;
             if (file.isFile() && expected.equals(prefs.getString("sha." + asset.name, "")) &&
                     file.length() == prefs.getLong("size." + asset.name, -1) &&
                     file.lastModified() == prefs.getLong("time." + asset.name, -1)) continue;
@@ -217,9 +166,9 @@ final class Updates {
         try {
             Release.download(release.apk, apk, release.apk.checksum(sums), progress);
             PackageInfo archive = app.getPackageManager().getPackageArchiveInfo(apk.toString(), 0);
+            boolean includePre = includePrereleases();
             if (archive == null || !app.getPackageName().equals(archive.packageName) || archive.versionName == null ||
-                    !Release.newer(archive.versionName, version) || Release.newer(release.tag, archive.versionName) ||
-                    Release.newer(archive.versionName, release.tag))
+                    !Release.newer(archive.versionName, version, includePre) || !Release.sameVersion(release.tag, archive.versionName))
                 throw new IOException("The APK package or version does not match this Halo 3: ODST release.");
             try {
                 PackageInfo installed = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);

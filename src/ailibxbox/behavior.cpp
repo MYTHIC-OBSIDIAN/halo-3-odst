@@ -1578,7 +1578,13 @@ behavior_posture_info k_behavior_posture_info[60] = {
     { 7, 932, 0, -1, false, { 0, 0, 0, 0, 0 } },
     { 8, 930, 0, -1, false, { 0, 0, 0, 0, 0 } },
     { 9, 931, 0, -1, false, { 0, 0, 0, 0, 0 } },
+#if defined(HALO3_64BIT)
+    // ODST 0x82026a68: sleep (entry 10, ODST string_id 0x398) locks posture physics (_mode_sentinel)
+    // so ceiling-sleeping Drones in Data Hive stay attached to the roof.
+    { 10, 912, 0, 36, true, { 0, 0, 0, 0, 0 } },
+#else
     { 10, 912, 0, 36, false, { 0, 0, 0, 0, 0 } },
+#endif
     { 11, 906, 0, -1, false, { 0, 0, 0, 0, 0 } },
     { 12, 907, 0, -1, false, { 0, 0, 0, 0, 0 } },
     { 13, 908, 0, -1, false, { 0, 0, 0, 0, 0 } },
@@ -1596,7 +1602,12 @@ behavior_posture_info k_behavior_posture_info[60] = {
     { 25, 944, 0, -1, false, { 0, 0, 0, 0, 0 } },
     { 26, 943, 0, -1, false, { 0, 0, 0, 0, 0 } },
     { 27, 942, 0, -1, false, { 0, 0, 0, 0, 0 } },
+#if defined(HALO3_64BIT)
+    // ODST 0x82026a68: asleep (entry 28, ODST string_id 0x8a) locks posture physics (_mode_sentinel).
+    { 28, _string_id_asleep, 0, 36, true, { 0, 0, 0, 0, 0 } },
+#else
     { 28, _string_id_asleep, 0, 36, false, { 0, 0, 0, 0, 0 } },
+#endif
     { 29, 925, 0, -1, false, { 0, 0, 0, 0, 0 } },
     { 30, 926, 0, -1, false, { 0, 0, 0, 0, 0 } },
     { 31, 927, 0, -1, false, { 0, 0, 0, 0, 0 } },
@@ -8120,7 +8131,13 @@ bool behavior_sleep_activate(long actor_index, c_behavior_state *state)
     request.type = 11;
     request.posture.posture = 0x390;
     request.posture.a = actor->activation_ticks == NONE || game_time_globals->time - actor->activation_ticks < game_time_seconds_to_ticks_round(0.2f);
+#if defined(HALO3_64BIT)
+    // ODST 0x824cd944 / 0x824cd950: pass physics=true so motor_animation_set_posture enters
+    // _mode_sentinel posture physics and ceiling-sleeping Drones stay attached to the roof.
+    request.posture.b = true;
+#else
     request.posture.b = false;
+#endif
     action_submit(actor->unit_index, &request);
     sleep->idle_dialogue_ticks =
         (short)game_time_seconds_to_ticks_round(_real_random_range(get_random_seed_address(), NULL, NULL, 0, 0.0f, k_behavior2_posture_wait_seconds));

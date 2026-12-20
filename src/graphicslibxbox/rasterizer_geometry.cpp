@@ -66,6 +66,11 @@ static_assert(sizeof(k_vertex_stream_from_declaration) / sizeof(k_vertex_stream_
 
 bool c_rasterizer::set_vertex_stream(const c_rasterizer_vertex_buffer *stream)
 {
+#if !defined(_XBOX) || defined(__clang__)
+    if (!stream || !stream->get_d3d_buffer() ||
+        (unsigned long)stream->get_declaration() >= c_rasterizer_vertex_buffer::k_number_of_vertex_buffer_declarations)
+        return false;
+#endif
     const s_rasterizer_geometry_stream_binding &binding = k_vertex_stream_from_declaration[stream->get_declaration()];
     D3DDevice_SetStreamSource(c_rasterizer::get_device(), binding.slot, stream->get_d3d_buffer(), 0,
         stream->get_vertex_stride(), binding.pending_mask);
@@ -75,6 +80,9 @@ bool c_rasterizer::set_vertex_stream(const c_rasterizer_vertex_buffer *stream)
 #if !defined(_XBOX) || defined(__clang__)
 bool rasterizer_set_vertex_stream_with_offset(const c_rasterizer_vertex_buffer *stream, unsigned long offset)
 {
+    if (!stream || !stream->get_d3d_buffer() ||
+        (unsigned long)stream->get_declaration() >= c_rasterizer_vertex_buffer::k_number_of_vertex_buffer_declarations)
+        return false;
     const s_rasterizer_geometry_stream_binding &binding = k_vertex_stream_from_declaration[stream->get_declaration()];
     D3DDevice_SetStreamSource(c_rasterizer::get_device(), binding.slot, stream->get_d3d_buffer(), offset,
         stream->get_vertex_stride(), binding.pending_mask);
@@ -84,6 +92,11 @@ bool rasterizer_set_vertex_stream_with_offset(const c_rasterizer_vertex_buffer *
 
 bool c_rasterizer::clear_vertex_stream(const c_rasterizer_vertex_buffer *stream)
 {
+#if !defined(_XBOX) || defined(__clang__)
+    if (!stream ||
+        (unsigned long)stream->get_declaration() >= c_rasterizer_vertex_buffer::k_number_of_vertex_buffer_declarations)
+        return false;
+#endif
     const s_rasterizer_geometry_stream_binding &binding = k_vertex_stream_from_declaration[stream->get_declaration()];
     D3DDevice_SetStreamSource(c_rasterizer::get_device(), binding.slot, 0, 0, 0, binding.pending_mask);
     return true;
@@ -91,11 +104,28 @@ bool c_rasterizer::clear_vertex_stream(const c_rasterizer_vertex_buffer *stream)
 
 extern "C" c_rasterizer_index_buffer *render_geometry_get_index_buffer(const s_render_geometry *geometry, long entry_index)
 {
+#if defined(HALO3_64BIT)
+    if (!geometry || entry_index < 0 || !g_geometry_globals.manager)
+        return 0;
+#endif
     long resource_handle = geometry->api_resource_handle;
+#if defined(HALO3_64BIT)
+    if (resource_handle == -1)
+        return 0;
+#endif
     s_geometry_storage_member *member = &g_geometry_globals.manager->m_resource_cache.m_geometry_storage;
     s_geometry_second_base *base = member;
     const c_tag_resource_cache_file_access_cache *cache = base->m_per_thread_access_cache[get_current_thread_index()];
+#if defined(HALO3_64BIT)
+    const long absolute_index = datum_index_to_absolute_index(resource_handle);
+    if (!cache || !cache->m_resource_values.begin() || absolute_index < 0 || absolute_index >= cache->m_resource_values.count())
+        return 0;
+#endif
     const s_geometry_block *block = static_cast<const s_geometry_block *>(cache->m_resource_values[datum_index_to_absolute_index(resource_handle)]);
+#if defined(HALO3_64BIT)
+    if (!block || !block->entries || entry_index >= block->index_buffer_count)
+        return 0;
+#endif
     return block->entries[entry_index].index_buffer;
 }
 

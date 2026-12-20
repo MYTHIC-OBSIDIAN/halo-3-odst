@@ -38,8 +38,12 @@ typedef char sector_link_sector_offset[(offsetof(sector_link, left_sector) == 0x
 // long read (data[i], flags, (unsigned short)data[i], data[i] >> 16) sees the Xbox value. The halfword and bit-field
 // views below are the Xbox code's reads of those longs: on the console a halfword at +0 of a long is its high half and
 // bit-fields are allocated from the high bit. Little-endian hosts declare each long's halves and bit-fields low to
-// high so every named field keeps the Xbox value (F12 / F33 class; Xbox code: ai_hint_get_jump_destination_rail 0xcdf30
-// reads the sector as lhz 8(jump), build_path_links_for_sector 0x552180 reads index1 as lhz 6 and heights as bits 15..8).
+// high so every named field keeps the Xbox value.
+//
+// ODST jump hint layout (0x82501430 build_path_links_for_sector, 0x820dc028 ai_hint_get_jump_destination_rail,
+// 0x820d4aa4 actor_move_calculate_ground_movement):
+//   data[2]: low 16 bits = flags (includes 0x100 survival-only), high 16 bits = jump heights mask
+//   data[3]: low 16 bits = destination sector index, bits 16..23 = source ref frame (sbyte), bits 24..31 = dest ref frame (sbyte)
 struct hint_jump_data
 {
     union
@@ -54,12 +58,17 @@ struct hint_jump_data
         struct
         {
             unsigned short vertex0, vertex1, vertex2, vertex3;
+            long flags;
             union
             {
-                long flags;
-                struct { unsigned short sector_index, destination_sector_index; };
+                long geometry;
+                struct
+                {
+                    signed char dest_reference_frame;
+                    signed char source_reference_frame;
+                    unsigned short sector_index;
+                };
             };
-            long geometry;
         };
 #else
         struct
@@ -70,21 +79,26 @@ struct hint_jump_data
         struct
         {
             unsigned short vertex1, vertex0, vertex3, vertex2;
+            long flags;
             union
             {
-                long flags;
-                struct { unsigned short destination_sector_index, sector_index; };
+                long geometry;
+                struct
+                {
+                    unsigned short sector_index;
+                    signed char source_reference_frame;
+                    signed char dest_reference_frame;
+                };
             };
-            long geometry;
         };
 #endif
     };
 };
 typedef char hint_jump_data_size[(sizeof(hint_jump_data) == 0x10) ? 1 : -1];
 #if defined(_XBOX) && !defined(__clang__)
-typedef char hint_jump_data_sector_offset[(offsetof(hint_jump_data, sector_index) == 8) ? 1 : -1];
+typedef char hint_jump_data_sector_offset[(offsetof(hint_jump_data, sector_index) == 0xe) ? 1 : -1];
 #else
-typedef char hint_jump_data_sector_offset[(offsetof(hint_jump_data, sector_index) == 0xa) ? 1 : -1];
+typedef char hint_jump_data_sector_offset[(offsetof(hint_jump_data, sector_index) == 0xc) ? 1 : -1];
 #endif
 struct pathfinding_hint             /* 0x14 bytes */
 {
@@ -101,11 +115,12 @@ struct pathfinding_hint             /* 0x14 bytes */
             long geometry;
             unsigned short alignment_vertex;
             unsigned short position_vertex;
-            long : 16;
-            long jump_height : 8;
             long : 8;
-            long jump_geometry_start : 16;
-            long jump_geometry_end : 16;
+            long jump_height : 8;
+            long : 16;
+            signed char jump_geometry_start;
+            signed char jump_geometry_end;
+            unsigned short jump_destination_sector;
         };
 #else // little-endian hosts: each long's halves and bit-fields low to high (see hint_jump_data)
         struct
@@ -113,11 +128,12 @@ struct pathfinding_hint             /* 0x14 bytes */
             long geometry;
             unsigned short position_vertex;
             unsigned short alignment_vertex;
-            long : 8;
-            long jump_height : 8;
             long : 16;
-            long jump_geometry_end : 16;
-            long jump_geometry_start : 16;
+            long jump_height : 8;
+            long : 8;
+            unsigned short jump_destination_sector;
+            signed char jump_geometry_end;
+            signed char jump_geometry_start;
         };
 #endif
         struct { long link_index; long parameters[3]; };
@@ -131,15 +147,16 @@ struct pathfinding_hint             /* 0x14 bytes */
             unsigned short index3;
             union
             {
-                unsigned short index4;
                 struct
                 {
-                    long : 16;
-                    long heights : 8;
-                    long : 8;
+                    short heights;
+                    unsigned short flag_bits;
                 };
                 long flags;
             };
+            signed char dest_reference_frame;
+            signed char reference_frame;
+            unsigned short index4;
 #else
             unsigned short index1;
             unsigned short index0;
@@ -149,19 +166,15 @@ struct pathfinding_hint             /* 0x14 bytes */
             {
                 struct
                 {
-                    unsigned short : 16;
-                    unsigned short index4;
-                };
-                struct
-                {
-                    long : 8;
-                    long heights : 8;
-                    long : 16;
+                    unsigned short flag_bits;
+                    short heights;
                 };
                 long flags;
             };
+            unsigned short index4;
+            signed char reference_frame;
+            signed char dest_reference_frame;
 #endif
-            long reference_frame;
         } fields;
     };
 };

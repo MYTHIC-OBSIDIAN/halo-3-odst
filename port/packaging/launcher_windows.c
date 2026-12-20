@@ -3180,9 +3180,17 @@ static int launch_game(void) {
     HANDLE log_file = INVALID_HANDLE_VALUE;
     DWORD flags = 0;
 
+    wchar_t log_path[PATH_CAP];
+    log_path[0] = 0;
+
     if (!g_cfg.headless) {
-        wchar_t log_path[PATH_CAP];
         join_path(log_path, PATH_CAP, g_cfg.data_dir, L"halo3-odst.log");
+        // Preserve the previous session's log before truncating so a relaunch never wipes a crash trace.
+        if (file_exists(log_path)) {
+            wchar_t prev_path[PATH_CAP];
+            if (join_path(prev_path, PATH_CAP, g_cfg.data_dir, L"halo3-odst.prev.log"))
+                MoveFileExW(log_path, prev_path, MOVEFILE_REPLACE_EXISTING);
+        }
         SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
         log_file = CreateFileW(log_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
                                CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -3217,14 +3225,28 @@ static int launch_game(void) {
     CloseHandle(pi.hThread);
     if (log_file != INVALID_HANDLE_VALUE) CloseHandle(log_file);
 
+    int saved_crash_log = 0;
+    if (!g_cfg.headless && exit_code != 0 && log_path[0] && file_exists(log_path)) {
+        wchar_t crash_path[PATH_CAP];
+        if (join_path(crash_path, PATH_CAP, g_cfg.data_dir, L"halo3-odst-crash.log")) {
+            // Do not let a manual Task Manager kill (exit_code == 1) overwrite an existing real crash log.
+            int is_real_crash = (exit_code == 6 || exit_code == 8 || (exit_code & 0xC0000000u) == 0xC0000000u);
+            if (is_real_crash || !file_exists(crash_path)) {
+                if (CopyFileW(log_path, crash_path, FALSE))
+                    saved_crash_log = 1;
+            }
+        }
+    }
+
     ULONGLONG elapsed = GetTickCount64() - t0;
     if (!g_cfg.headless && exit_code != 0 && elapsed < 5000) {
         wchar_t msg[PATH_CAP + 256];
         format_wide(msg, PATH_CAP + 256,
                    L"Halo 3: ODST exited immediately (code %lu).\n\n"
                    L"If this is your first launch, ensure your GPU drivers support Vulkan 1.3.\n\n"
-                   L"Log file:\n%ls\\halo3-odst.log",
-                   exit_code, g_cfg.data_dir);
+                   L"Log file:\n%ls\\%ls",
+                   exit_code, g_cfg.data_dir,
+                   saved_crash_log ? L"halo3-odst-crash.log" : L"halo3-odst.log");
         MessageBoxW(NULL, msg, L"Halo 3: ODST - Launch Error", MB_ICONERROR);
     }
     return (int)exit_code;

@@ -14,6 +14,7 @@
 #include "xapi_io.h"
 #include "../runtime/port_runtime.h"
 #include "../runtime/port_cpu.h"
+#include "../runtime/port_thread_policy.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -29,6 +30,7 @@
 #include <sys/statvfs.h>
 #include <linux/futex.h>
 #include <signal.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/sysinfo.h>
 #include <time.h>
@@ -104,19 +106,24 @@ static int port_fail_errno(void)
 #if defined(__x86_64__) || defined(__aarch64__)
 #include <linux/futex.h>
 typedef struct port_cs64 {
-    unsigned int state;      // 0 = unlocked, 1 = locked (no waiters), 2 = locked (waiters)
-    unsigned int owner;      // linux tid of owner
-    unsigned int recursion;  // nesting depth
-    unsigned int spin_count; // user-mode spin iterations before futex sleep
+    unsigned int state;       // 0 = unlocked, 1 = locked (no waiters), 2 = locked (waiters)
+    unsigned int recursion;   // nesting depth
+    unsigned int spin_count;  // user-mode spin iterations before futex sleep
+    unsigned int _pad;
+    unsigned long long owner; // unique per-thread owner token (tpidr_el0 on Android ARM64, gettid elsewhere)
 } port_cs64;
 _Static_assert(sizeof(port_cs64) <= 28, "port_cs64 fits inside Xbox 28-byte RTL_CRITICAL_SECTION");
 
-static unsigned int port_cs64_tid(void)
+static inline unsigned long long port_cs64_tid(void)
 {
+#if PORT_HAS_FAST_THREAD_TOKEN
+    return (unsigned long long)port_fast_thread_token();
+#else
     static __thread unsigned int cached_tid;
     if (!cached_tid)
         cached_tid = (unsigned int)syscall(SYS_gettid);
-    return cached_tid;
+    return (unsigned long long)cached_tid;
+#endif
 }
 
 void PORT_MS_ABI RtlInitializeCriticalSection(void *section)
@@ -133,12 +140,12 @@ void PORT_MS_ABI RtlInitializeCriticalSectionAndSpinCount(void *section, port_dw
     cs->state = 0;
     cs->owner = 0;
     cs->recursion = 0;
-    cs->spin_count = spin_count;
+    cs->spin_count = PORT_LOCK_ALLOW_USER_SPIN ? spin_count : 0u;
 }
 void PORT_MS_ABI RtlEnterCriticalSection(void *section)
 {
     port_cs64 *cs = (port_cs64 *)section;
-    unsigned int self = port_cs64_tid();
+    unsigned long long self = port_cs64_tid();
     if (__atomic_load_n(&cs->owner, __ATOMIC_RELAXED) == self) {
         cs->recursion++;
         return;
@@ -181,7 +188,7 @@ void PORT_MS_ABI RtlLeaveCriticalSection(void *section)
 port_dword PORT_MS_ABI RtlTryEnterCriticalSection(void *section)
 {
     port_cs64 *cs = (port_cs64 *)section;
-    unsigned int self = port_cs64_tid();
+    unsigned long long self = port_cs64_tid();
     if (__atomic_load_n(&cs->owner, __ATOMIC_RELAXED) == self) {
         cs->recursion++;
         return 1;
@@ -831,6 +838,9 @@ typedef struct port_object {
     int started;                // past CREATE_SUSPENDED: running its start routine
     volatile int park, parked;  // SuspendThread of a running thread: futex words (xdk_suspend_thread)
     port_dword processor;       // XSetThreadProcessor's choice
+    int linux_tid;
+    int desired_priority;
+    int has_desired_priority;
     struct port_object *target; // a thread alias: the thread
     long aliases;               // a thread: its open aliases (it is freed when exited, closed and unaliased)
     // completion ports
@@ -941,10 +951,21 @@ static port_object *port_handle_object(void *handle)
 
 static long port_thread_token(void)
 {
+#ifdef __APPLE__
+    return pthread_mach_thread_np(pthread_self());
+#elif PORT_HAS_FAST_THREAD_TOKEN
+    return (long)port_fast_thread_token();
+#else
     static __thread long cached_tid;
     if (!cached_tid)
         cached_tid = (long)syscall(SYS_gettid);
     return cached_tid;
+#endif
+}
+
+static int port_linux_tid(void)
+{
+    return (int)syscall(SYS_gettid);
 }
 
 // Wait conditions, under the lock.
@@ -1221,11 +1242,33 @@ int PORT_MS_ABI ReleaseMutex(void *handle)
 
 static port_dword port_next_thread_id = 1;
 
+static void port_apply_thread_priority(int linux_tid, int priority)
+{
+#ifndef __APPLE__
+    int nice_val = 0;
+    if (priority >= 15) nice_val = -8;
+    else if (priority >= 2) nice_val = -4;
+    else if (priority == 1) nice_val = -2;
+    else if (priority == 0) nice_val = 0;
+    else if (priority == -1) nice_val = 4;
+    else if (priority <= -15) nice_val = 15;
+    else nice_val = 8;
+    setpriority(PRIO_PROCESS, (id_t)linux_tid, nice_val);
+#else
+    (void)linux_tid;
+    (void)priority;
+#endif
+}
+
 static void *port_thread_main(void *parameter)
 {
     port_object *thread = (port_object *)parameter;
     port_current_thread = thread;
+    const int tid = port_linux_tid();
     port_lock();
+    thread->linux_tid = tid;
+    const int apply_prio = thread->has_desired_priority;
+    const int prio = thread->desired_priority;
     while (thread->suspend_count > 0) {
         port_global_waiters++;
         pthread_cond_wait(&port_kernel_changed, &port_kernel_lock);
@@ -1233,6 +1276,8 @@ static void *port_thread_main(void *parameter)
     }
     thread->started = 1;
     port_unlock();
+    if (apply_prio)
+        port_apply_thread_priority(tid, prio);
     void *altstack = port_thread_altstack_enter();
     port_dword code = thread->start(thread->parameter);
     port_thread_altstack_leave(altstack);
@@ -1414,7 +1459,25 @@ port_dword PORT_MS_ABI GetCurrentThreadId(void)
     return port_current_thread != 0 ? port_current_thread->thread_id : 0x10000ul + (port_dword)port_thread_token();
 }
 
-int PORT_MS_ABI SetThreadPriority(void *thread, int priority) { (void)thread; (void)priority; return 1; }
+int PORT_MS_ABI SetThreadPriority(void *handle, int priority)
+{
+    int tid = 0;
+    if (handle == PORT_CURRENT_THREAD) {
+        tid = port_linux_tid();
+    } else {
+        port_lock();
+        port_object *thread = port_object_of(handle);
+        if (thread != 0 && thread->kind == PORT_THREAD) {
+            thread->desired_priority = priority;
+            thread->has_desired_priority = 1;
+            tid = thread->linux_tid;
+        }
+        port_unlock();
+    }
+    if (tid > 0)
+        port_apply_thread_priority(tid, priority);
+    return 1;
+}
 
 // The Xbox runs each thread on the hardware thread the game names (0 to 5). The host scheduler places threads
 // itself, so the choice is recorded and the previous one returned; no thread is pinned.

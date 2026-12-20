@@ -170,8 +170,14 @@ void internal_critical_section_enter(long index)
     volatile long *owner_thread;
     RtlEnterCriticalSection(&g_synch_globals.critical_sections[index].critical_section);
     owner_thread = &g_synch_globals.critical_sections[index].locking_thread.value;
+#ifdef HALO3_64BIT
+    // Already protected by the critical section itself; skip 2 redundant atomic RMWs.
+    *owner_thread = get_current_thread_index();
+    *(owner_thread + 1) = *(owner_thread + 1) + 1;
+#else
     _InterlockedExchange(owner_thread, get_current_thread_index());
     _InterlockedIncrement(owner_thread + 1);
+#endif
 }
 // @address 0x141df8 ?internal_semaphore_release@@YAJJ@Z
 long internal_semaphore_release(long semaphore_id)

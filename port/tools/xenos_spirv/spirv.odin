@@ -23,7 +23,7 @@ Op :: enum u16 {
 	BitwiseAnd = 199, Not = 200, BitFieldInsert = 201, BitFieldSExtract = 202, BitFieldUExtract = 203, DPdx = 207,
 	DPdy = 208, Fwidth = 209, EmitVertex = 218, EndPrimitive = 219, Phi = 245, LoopMerge = 246, SelectionMerge = 247,
 	Label = 248, Branch = 249,
-	BranchConditional = 250, Switch = 251, Return = 253, ReturnValue = 254, Unreachable = 255, FunctionParameter = 55, FunctionCall = 57, DemoteToHelperInvocation = 5380,
+	BranchConditional = 250, Switch = 251, Kill = 252, Return = 253, ReturnValue = 254, Unreachable = 255, FunctionParameter = 55, FunctionCall = 57, DemoteToHelperInvocation = 5380,
 }
 
 // GLSL.std.450

@@ -138,24 +138,58 @@ extern "C" void render_mesh_part(const s_render_geometry *geometry,
         const unsigned long *selection,
         const geometry_material *materials)
 {
+#if defined(HALO3_64BIT)
+    if (!geometry || !mesh || !part || !g_geometry_globals.manager || geometry->api_resource_handle == -1)
+        return;
+#endif
     const c_tag_resource_cache_file_access_cache *cache =
         g_geometry_globals.manager->m_resource_cache.m_geometry_storage.m_per_thread_access_cache[get_current_thread_index()];
+#if defined(HALO3_64BIT)
+    if (!cache || !cache->m_resource_values.begin())
+        return;
+    const long absolute_index = datum_index_to_absolute_index(geometry->api_resource_handle);
+    if (absolute_index < 0 || absolute_index >= cache->m_resource_values.count())
+        return;
+#endif
     const s_geometry_block *block = static_cast<const s_geometry_block *>(
         cache->m_resource_values[datum_index_to_absolute_index(geometry->api_resource_handle)]);
+#if defined(HALO3_64BIT)
+    const unsigned int ib_idx = (unsigned short)mesh->index_buffer_indices[0];
+    const unsigned int vb_idx = (unsigned short)mesh->vertex_buffer_indices[0];
+    if (!block || !block->entries || !block->vertex_entries ||
+        (long)ib_idx >= block->index_buffer_count || (long)vb_idx >= block->vertex_buffer_count)
+        return;
+#endif
     const c_rasterizer_index_buffer *buffer = block->entries[(unsigned short)mesh->index_buffer_indices[0]].index_buffer;
     const c_rasterizer_vertex_buffer *resource = block->vertex_entries[(unsigned short)mesh->vertex_buffer_indices[0]].vertex_buffer;
+#if defined(HALO3_64BIT)
+    if (!buffer || !resource || !c_rasterizer::set_vertex_stream(resource))
+        return;
+#else
     c_rasterizer::set_vertex_stream(resource);
+#endif
     unsigned int index = (unsigned short)mesh->vertex_buffer_indices[2];
     if (index == 0xffff && (mode == _entry_point_static_per_pixel || mode == _entry_point_lightmap_debug_mode))
         index = (unsigned short)mesh->vertex_buffer_indices[1];
     if (index != 0xffff) {
+#if defined(HALO3_64BIT)
+        const c_rasterizer_vertex_buffer *other = (long)index < block->vertex_buffer_count ? block->vertex_entries[index].vertex_buffer : 0;
+#else
         const c_rasterizer_vertex_buffer *other = block->vertex_entries[index].vertex_buffer;
+#endif
         if (other)
             c_rasterizer::set_vertex_stream(other);
     }
     if ((unsigned short)mesh->vertex_buffer_indices[3] != 0xffff) {
+#if defined(HALO3_64BIT)
+        const unsigned int extra_idx = (unsigned short)mesh->vertex_buffer_indices[3];
+        const c_rasterizer_vertex_buffer *extra = (long)extra_idx < block->vertex_buffer_count ? block->vertex_entries[extra_idx].vertex_buffer : 0;
+        if (extra)
+            c_rasterizer::set_vertex_stream(extra);
+#else
         const c_rasterizer_vertex_buffer *extra = block->vertex_entries[(unsigned short)mesh->vertex_buffer_indices[3]].vertex_buffer;
         c_rasterizer::set_vertex_stream(extra);
+#endif
     }
     int kind = mesh->prt_type;
     if (mode == _entry_point_static_prt_quadratic) {

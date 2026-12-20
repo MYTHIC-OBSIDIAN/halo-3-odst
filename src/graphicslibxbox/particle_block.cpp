@@ -211,12 +211,26 @@ struct s_particle_model_variant { float variant_count; float vertex_count; };
 class c_particle_model_definition {
 public:
     static const c_particle_model_definition *get(c_tag_index index) { return TAG_GET('pmdf', const c_particle_model_definition, index); }
+#if !defined(_XBOX) || defined(__clang__)
+    __forceinline bool set_vertex_stream() const
+    {
+        if (m_geometry.meshes.address == 0 || m_geometry.meshes.count <= 0)
+            return false;
+        const c_rasterizer_vertex_buffer *vb = (const c_rasterizer_vertex_buffer *)render_geometry_get_vertex_buffer(&m_geometry,
+            (unsigned short)((const s_mesh *)m_geometry.meshes.address)->vertex_buffer_indices[0]);
+        if (!vb || !c_rasterizer::set_vertex_stream(vb))
+            return false;
+        render_mesh_submit_compression((const s_compression_info *)m_geometry.compression_info.address);
+        return true;
+    }
+#else
     __forceinline void set_vertex_stream() const
     {
         c_rasterizer::set_vertex_stream((const c_rasterizer_vertex_buffer *)render_geometry_get_vertex_buffer(&m_geometry,
             (unsigned short)((const s_mesh *)m_geometry.meshes.address)->vertex_buffer_indices[0]));
         render_mesh_submit_compression((const s_compression_info *)m_geometry.compression_info.address);
     }
+#endif
     __forceinline void get_gpu_variant_data(s_gpu_variant_data *variant_data) const;
 private:
     s_render_geometry m_geometry;
@@ -1192,12 +1206,25 @@ void c_particle_emitter_gpu::set_shader_variants<c_particle_emitter_gpu::s_rende
     ((c_rasterizer_constant_table_ref const *)(s_gpu_constant_table_base *)table)
         ->set_constants(&desc, (void const *)(definition->m_frames_data));
     if ((_rotl(definition->flags2, 17) & 1) != 0) {
+#if !defined(_XBOX) || defined(__clang__)
+        if (definition->particle_model != -1) {
+            const c_particle_model_definition *model_definition = c_particle_model_definition::get(c_tag_index(definition->particle_model));
+            if (model_definition && model_definition->m_variants && model_definition->m_variant_count > 0) {
+                desc = table->descs[0];
+                const void *frames = model_definition->m_variants;
+                desc.count = (unsigned char)model_definition->m_variant_count;
+                ((c_rasterizer_constant_table_ref const *)(s_gpu_constant_table_base *)table)
+                    ->set_constants(&desc, (void const *)(frames));
+            }
+        }
+#else
         const c_particle_model_definition *model_definition = c_particle_model_definition::get(c_tag_index(definition->particle_model));
         desc = table->descs[0];
         const void *frames = model_definition->m_variants;
         desc.count = (unsigned char)model_definition->m_variant_count;
         ((c_rasterizer_constant_table_ref const *)(s_gpu_constant_table_base *)table)
             ->set_constants(&desc, (void const *)(frames));
+#endif
     }
 }
 
@@ -1538,9 +1565,21 @@ void c_particle_emitter_gpu::render() const
     s_gpu_variant_data *variant;
     if (flag_test_mask(particle->flags2, 15)) {
         variant = &g_particle_model_gpu_variant;
+#if !defined(_XBOX) || defined(__clang__)
+        const c_particle_model_definition *model = particle->particle_model != -1
+            ? c_particle_model_definition::get(c_tag_index(particle->particle_model))
+            : 0;
+        if (!model || !model->m_variants || model->m_variant_count <= 0 || !model->set_vertex_stream()) {
+            if (flag_test_mask(particle->flags2, 9))
+                c_rasterizer::get_device()->SetRenderState(D3DRS_CULLMODE, cull_mode);
+            return;
+        }
+        model->get_gpu_variant_data(variant);
+#else
         const c_particle_model_definition *model = c_particle_model_definition::get(c_tag_index(particle->particle_model));
         model->set_vertex_stream();
         model->get_gpu_variant_data(variant);
+#endif
     } else {
         variant = &k_particle_default_gpu_variant;
     }

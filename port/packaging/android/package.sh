@@ -25,12 +25,26 @@ mkdir -p "$out"
 stage=$(mktemp -d "$out/package.XXXXXXXX")
 trap 'find "$stage" -depth -delete' EXIT
 mkdir -p "$stage"/{assets,classes,dex,lib/arm64-v8a}
+port_release_version=$(sed -n 's/^[[:space:]]*#define[[:space:]]\+PORT_RELEASE_VERSION[[:space:]]\+"\(v[0-9][^"]*\)".*/\1/p' "$root/port/sdk/include/port_release_notes.h" 2>/dev/null | head -n1 || true)
 version=${ODST_VERSION:-}
 if [[ -z $version && -s $root/VERSION ]]; then version=$(tr -d '\r\n' < "$root/VERSION"); fi
 if [[ -z $version ]]; then
+  version=$(git -C "$root" describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' --match '[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' 2>/dev/null || true)
+fi
+if [[ -z $version && -n $port_release_version ]]; then version=$port_release_version; fi
+if [[ -z $version ]]; then
   version=$(git -C "$root" describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --match '[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' 2>/dev/null || echo "v0.1.0")
 fi
-if [[ ! $version =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-(alpha|beta|rc)(\.[0-9]+)*)?(-[0-9]+-g[0-9a-fA-F]+)?$ ]]; then
+if (( release )); then
+  if [[ ! $version =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-(alpha|beta|rc)(\.[0-9]+)*)?$ ]]; then
+    echo "Invalid Android release version (must be clean semver vX.Y.Z, not a git hash): $version" >&2
+    exit 1
+  fi
+  if [[ -n $port_release_version && ${ODST_ALLOW_VERSION_MISMATCH:-0} != 1 && $version != "$port_release_version" ]]; then
+    echo "Android release version '$version' != PORT_RELEASE_VERSION '$port_release_version' (port/sdk/include/port_release_notes.h)" >&2
+    exit 1
+  fi
+elif [[ ! $version =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-(alpha|beta|rc)(\.[0-9]+)*)?(-[0-9]+-g[0-9a-fA-F]+)?$ ]]; then
   echo "Invalid Android release version: $version" >&2
   exit 1
 fi
@@ -93,17 +107,6 @@ elif (( release )) || [[ -n ${ODST_ANDROID_PERFORMANCE_PACK:-} ]]; then
   exit 1
 else
   echo "Building without a bundled shader pack. Setup can import or download one."
-fi
-original=${ODST_ANDROID_ORIGINAL_PACK-"$build/odst_shaders_xenos.pack"}
-if [[ -n $original && -s $original ]]; then
-  read -r magic format header_size file_size < <(od -An --endian=little -tu4 -N16 "$original")
-  if [[ $magic != $((0x50533348)) || $format != 3 || $file_size != "$(wc -c < "$original")" ]]; then
-    echo "Invalid Original shader pack: $original" >&2; exit 1
-  fi
-  cp "$original" "$stage/assets/odst_shaders_xenos.pack"
-  (cd "$stage/assets" && sha256sum odst_shaders_xenos.pack > original.sha256)
-elif [[ -n ${ODST_ANDROID_ORIGINAL_PACK:-} ]]; then
-  echo "Requested Original shader pack is missing: $original" >&2; exit 1
 fi
 printf '%s\n' "${ODST_UPDATE_URL:-https://api.github.com/repos/summers-aaron/halo-3-odst/releases?per_page=20}" > "$stage/assets/update-url.txt"
 

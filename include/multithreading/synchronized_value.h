@@ -70,57 +70,77 @@ public:
 
     long set(long new_value)
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedExchange(&value, new_value);
     }
 
     long set_if_equal(long new_value, long comparison_value)
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedCompareExchange(&value, new_value, comparison_value);
     }
 
     long peek() const
     {
+#ifdef HALO3_64BIT
+        return __atomic_load_n(&value, __ATOMIC_ACQUIRE);
+#else
         long result = value;
         __lwsync();
         return result;
+#endif
     }
 
     long add(long amount)
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedExchangeAdd(&value, amount);
     }
 
     long increment()
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedIncrement(&value);
     }
 
     long decrement()
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedDecrement(&value);
     }
 
     // March spells these methods and/or/xor, which are standard C++ keywords.
     long bitwise_and(long mask)
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedAnd(&value, mask);
     }
 
     long bitwise_or(long mask)
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedOr(&value, mask);
     }
 
     long bitwise_xor(long mask)
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedXor(&value, mask);
     }
 
@@ -184,38 +204,52 @@ public:
 
     __int64 set(__int64 new_value)
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedExchange64(&value, new_value);
     }
 
     __int64 set_if_equal(__int64 new_value, __int64 comparison_value)
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedCompareExchange64(&value, new_value, comparison_value);
     }
 
     __int64 peek() const
     {
+#ifdef HALO3_64BIT
+        return __atomic_load_n(&value, __ATOMIC_ACQUIRE);
+#else
         __int64 result = value;
         __lwsync();
         return result;
+#endif
     }
 
     __int64 add(__int64 amount)
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedExchangeAdd64(&value, amount);
     }
 
     __int64 increment()
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedIncrement64(&value);
     }
 
     __int64 decrement()
     {
+#ifndef HALO3_64BIT
         __lwsync();
+#endif
         return _InterlockedDecrement64(&value);
     }
 

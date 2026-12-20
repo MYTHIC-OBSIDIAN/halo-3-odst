@@ -1,12 +1,13 @@
 #ifndef AI_PATH_FLYING_H
 #define AI_PATH_FLYING_H
 
-// The flying-path areas already evaluated for one firing-position search (ai\path_flying.cpp: March 2007 debug
-// flight_evaluation_cache_new and flight_evaluation_cache_add_area; add_area compares the count at +240 with 30).
+// The flying-path areas already evaluated for one firing-position search.
+// ODST 0x8250a730 (flight_evaluation_cache_add_area) grew the cache from 30 to 64 entries (count at +0x200).
 struct s_flight_evaluation_entry { unsigned short bsp; short area,point,state; };
-struct flight_evaluation_cache { s_flight_evaluation_entry entries[30]; short count; };
+enum { k_maximum_flight_evaluation_entries = 64 };
+struct flight_evaluation_cache { s_flight_evaluation_entry entries[k_maximum_flight_evaluation_entries]; short count; };
 
-typedef char flight_evaluation_cache_size_must_be_242[(sizeof(flight_evaluation_cache) == 242) ? 1 : -1];
+typedef char flight_evaluation_cache_size_must_be_514[(sizeof(flight_evaluation_cache) == 514) ? 1 : -1];
 
 
 // Functions defined in src/ailibxbox/path_flying.cpp.

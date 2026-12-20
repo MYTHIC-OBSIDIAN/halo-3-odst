@@ -534,6 +534,10 @@ bool game_time_update(float world_seconds_elapsed, float *game_seconds_elapsed_o
             long maximum_ticks = (long)(2.0f * speed + 0.5f);
             game_ticks_limit = game_ticks_limit <= maximum_ticks ? game_ticks_limit : maximum_ticks;
         }
+#if !defined(_XBOX) || defined(__clang__)
+        if (port_config_visual_deterministic() && game_ticks_limit > 1)
+            game_ticks_limit = 1;
+#endif
 
         game_seconds_elapsed = world_seconds_elapsed * globals->rate_scale;
         game_ticks = game_seconds_elapsed * (float)globals->ticks_per_second + globals->leftover_ticks;

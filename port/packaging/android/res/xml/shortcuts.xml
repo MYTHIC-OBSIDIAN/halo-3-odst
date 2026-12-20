@@ -1,5 +1,5 @@
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
-    <shortcut android:shortcutId="setup" android:shortcutShortLabel="@string/setup_shortcut" android:icon="@drawable/halo3_mark">
+    <shortcut android:shortcutId="setup" android:shortcutShortLabel="@string/setup_shortcut" android:icon="@drawable/odst_mark">
         <intent android:action="io.github.summers_aaron.halo3odst.SETUP" android:targetPackage="io.github.summers_aaron.halo3odst"
             android:targetClass="io.github.summers_aaron.halo3odst.OdstLauncherActivity" />
     </shortcut>

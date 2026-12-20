@@ -136,12 +136,13 @@ bool machine_update(long object_index)
     if (object_has_animation_manager(object_index))
         manager = (c_animation_manager *)object_header_block_get(machine, &machine->animation);
 
-    machine->device_flags &= ~0x100UL;
+    // ODST device_flags shifted bits 2..8 up by 1 for bit 2 (0x04 = close when depowered).
+    machine->device_flags &= ~0x200UL;
     float zero = 0.0f;
     float one = 1.0f;
-    if ((machine->device_flags & 8) != 0)
+    if ((machine->device_flags & 0x10) != 0)
     {
-        if ((machine->device_flags & 0x20) == 0)
+        if ((machine->device_flags & 0x40) == 0)
         {
             float previous_position = machine->device_position;
             float playback_ratio;
@@ -150,9 +151,9 @@ bool machine_update(long object_index)
             machine->device_position = playback_ratio;
             machine->position_velocity = (playback_ratio - previous_position) / tls_game_time_globals()->tick_length;
             if (finished)
-                machine->device_flags |= 0x20;
+                machine->device_flags |= 0x40;
             else
-                machine->device_flags &= ~0x20UL;
+                machine->device_flags &= ~0x40UL;
             device_set_animation_changed(object_index);
             result = true;
         }
@@ -160,8 +161,19 @@ bool machine_update(long object_index)
     else if (machine->position_group_index != -1)
     {
         s_device_group_datum *group = device_machines_group_get(machine->position_group_index);
+        float power = machine->power;
+        float desired_power = machine->power_group_index != -1
+            ? device_machines_group_get(machine->power_group_index)->actual_value
+            : power;
+        // ODST 0x820f9984: device_flags bit 2 (0x04) closes an open device at powered speed when depowered.
+        if ((machine->device_flags & 4) != 0 && desired_power == zero && machine->device_position != zero)
+        {
+            device_set_position(object_index, zero);
+            power = one;
+            result = true;
+        }
         if (group->actual_value != machine->device_position || machine->position_velocity != zero
-            || (machine->device_flags & 0x80) != 0)
+            || (machine->device_flags & 0x100) != 0)
         {
             if (manager != 0 && machine->position_channel.valid())
             {
@@ -171,7 +183,6 @@ bool machine_update(long object_index)
                 machine->position_channel.set_frame_position_from_playback_ratio(playback_ratio);
             }
 
-            float power = machine->power;
             float inverse_power = one - power;
             float acceleration = definition->depowered_position_acceleration_time * inverse_power
                 + definition->position_acceleration_time * power;
@@ -179,9 +190,9 @@ bool machine_update(long object_index)
                 + definition->position_transition_time * power;
             bool opening = machine->position_velocity > zero;
             if (acceleration > zero && maximum_velocity > zero)
-                machine->device_flags |= 0x100;
+                machine->device_flags |= 0x200;
             else
-                machine->device_flags &= ~0x100UL;
+                machine->device_flags &= ~0x200UL;
 
             if ((float)machine->delay_ticks * tls_game_time_globals()->tick_length >= definition->delay_time
                 || machine->device_position != zero || group->actual_value < machine->device_position)
@@ -202,7 +213,7 @@ bool machine_update(long object_index)
                         device_effect_new(object_index, machine->position_velocity > old_velocity
                             ? definition->open_up.index : definition->close_down.index);
                 }
-                if (previous_position != machine->device_position || (machine->device_flags & 0x80) != 0)
+                if (previous_position != machine->device_position || (machine->device_flags & 0x100) != 0)
                 {
                     device_set_animation_changed(object_index);
                     if (manager != 0 && machine->position_channel.valid())
@@ -231,21 +242,21 @@ bool machine_update(long object_index)
         }
     }
 
-    if ((machine->device_flags & 0x10) != 0)
+    if ((machine->device_flags & 0x20) != 0)
     {
-        if ((machine->device_flags & 0x40) == 0)
+        if ((machine->device_flags & 0x80) == 0)
         {
             bool finished = device_update_animation_control(object_index, &machine->power_and_overlay_control, manager,
                 &machine->power_and_overlay_track_channel, zero, 0);
             if (finished)
-                machine->device_flags |= 0x40;
+                machine->device_flags |= 0x80;
             else
-                machine->device_flags &= ~0x40UL;
+                machine->device_flags &= ~0x80UL;
             device_set_animation_changed(object_index);
             result = true;
         }
     }
-    else if ((machine->device_flags & 8) == 0 && machine->power_group_index != -1)
+    else if ((machine->device_flags & 0x10) == 0 && machine->power_group_index != -1)
     {
         s_device_group_datum *group = device_machines_group_get(machine->power_group_index);
         if (group->actual_value != machine->power || machine->power_velocity != zero)
@@ -268,9 +279,9 @@ bool machine_update(long object_index)
         }
     }
 
-    if ((machine->device_flags & 8) != 0 || machine->position_group_index != -1)
+    if ((machine->device_flags & 0x10) != 0 || machine->position_group_index != -1)
     {
-        if ((machine->device_flags & 0x80) != 0)
+        if ((machine->device_flags & 0x100) != 0)
         {
             if (((1 << object_get_type(object_index)) & 0x80) != 0)
             {
@@ -278,7 +289,7 @@ bool machine_update(long object_index)
                 machine_align_rigid_bodies_to_node_positions(object_index);
             }
             result = true;
-            machine->device_flags &= ~0x80UL;
+            machine->device_flags &= ~0x100UL;
         }
     }
     return result;
@@ -302,6 +313,11 @@ void machine_place(long object_index, s_scenario_machine *scenario_machine)
         machine->machine_flags.set(_machine_flag_5, true);
     if ((scenario_machine->flags & 64) != 0)
         machine->machine_flags.set(_machine_flag_7, true);
+    // ODST 0x822b7b20: bit 7 ignores AI units; bit 8 keeps manual doors open while units are nearby.
+    if ((scenario_machine->flags & 0x80) != 0)
+        machine->machine_flags.set(_machine_flag_8, true);
+    if ((scenario_machine->flags & 0x100) != 0)
+        machine->machine_flags.set(_machine_flag_9, true);
     machine->object_flag_bits().set(_object_data_flag_22, false);
     machine->object_flag_bits().set(_object_data_flag_23, false);
     long definition_index = machine->definition_index;
@@ -395,7 +411,9 @@ bool machine_door_test_object(long machine_index, long *objects, short count)
 {
     s_machine_datum *machine = (s_machine_datum *)object_get_and_verify_type(machine_index, 128);
     bool result = false;
-    if ((machine->machine_flags.m_storage & 1) == 0)
+    // ODST 0x822b7e64: _machine_flag_9 (0x200) keeps manual doors open once opened while units are nearby.
+    if ((machine->machine_flags.m_storage & 1) == 0
+        || ((machine->machine_flags.m_storage & 0x200) != 0 && machine->device_position != 0.0f))
     {
         for (long i = 0; i < count; i++)
         {
@@ -430,6 +448,8 @@ bool machine_door_test_object(long machine_index, long *objects, short count)
                         opens = false;
                 }
                 if ((machine->machine_flags.m_storage & 128) && unit->unit.player_index != -1)
+                    opens = false;
+                if ((machine->machine_flags.m_storage & 0x100) && unit->unit.actor_index != -1)
                     opens = false;
                 if (opens)
                     result = true;

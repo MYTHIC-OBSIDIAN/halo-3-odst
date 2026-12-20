@@ -232,7 +232,7 @@ static int open_pulse(unsigned channels, port_audio_sink *sink)
     g_pulse.channels = channels;
     sink->name = "pulse";
     sink->channels = channels;
-    sink->exact = 0;
+    sink->feed = port_audio_padded;
     sink->write = pulse_write;
     sink->close = pulse_close;
     return 1;
@@ -305,7 +305,7 @@ static int open_alsa(unsigned channels, port_audio_sink *sink)
     g_alsa.channels = channels;
     sink->name = "alsa";
     sink->channels = channels;
-    sink->exact = 0;
+    sink->feed = port_audio_padded;
     sink->write = alsa_write;
     sink->close = alsa_close;
     return 1;
@@ -415,7 +415,7 @@ static int open_pipe(unsigned channels, port_audio_sink *sink)
     }
     sink->name = "pipe";
     sink->channels = channels;
-    sink->exact = 0;
+    sink->feed = port_audio_padded;
     sink->write = pipe_write;
     sink->close = pipe_close;
     return 1;

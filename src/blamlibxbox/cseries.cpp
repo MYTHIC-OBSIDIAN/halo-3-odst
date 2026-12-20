@@ -215,8 +215,8 @@ int csstricmp(const char *s1, const char *s2)
 {
     for (long i = 0; ; i++)
     {
-        long c1 = towlower(s1[i]);
-        long c2 = towlower(s2[i]);
+        long c1 = ascii_tolower((unsigned char)s1[i]);
+        long c2 = ascii_tolower((unsigned char)s2[i]);
         if (c1 == 0)
             return c2 ? -1 : 0;
         if (c2 == 0)
@@ -232,8 +232,8 @@ int csstrnicmp(const char *s1, const char *s2, unsigned int n)
     {
         if (i == n)
             return 0;
-        long c1 = towlower(s1[i]);
-        long c2 = towlower(s2[i]);
+        long c1 = ascii_tolower((unsigned char)s1[i]);
+        long c2 = ascii_tolower((unsigned char)s2[i]);
         if (c1 == 0)
             return c2 ? -1 : 0;
         if (c2 == 0)

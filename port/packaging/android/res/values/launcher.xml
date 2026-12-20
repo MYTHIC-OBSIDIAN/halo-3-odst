@@ -1,12 +1,12 @@
 <resources>
     <string name="setup_shortcut">Setup &amp; Updates</string>
-    <color name="navy">#0B121A</color>
+    <color name="slate_bg">#12151A</color>
     <style name="LauncherTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#91D7EB</item>
-        <item name="android:windowBackground">@color/navy</item>
-        <item name="android:navigationBarColor">@color/navy</item>
-        <item name="android:statusBarColor">@color/navy</item>
+        <item name="android:colorAccent">#E8B85C</item>
+        <item name="android:windowBackground">@color/slate_bg</item>
+        <item name="android:navigationBarColor">@color/slate_bg</item>
+        <item name="android:statusBarColor">@color/slate_bg</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

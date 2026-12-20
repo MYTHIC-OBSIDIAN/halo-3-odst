@@ -35,7 +35,7 @@ __attribute__((always_inline))
 #endif
 void *port_tag_decode(unsigned int value)
 {
-    __UINTPTR_TYPE__ delta = __atomic_load_n(&port_tag_deltas[value >> PORT_TAG_PAGE_SHIFT], __ATOMIC_ACQUIRE);
+    __UINTPTR_TYPE__ delta = __atomic_load_n(&port_tag_deltas[value >> PORT_TAG_PAGE_SHIFT], __ATOMIC_RELAXED);
     return (void *)(delta + (__UINTPTR_TYPE__)value);
 }
 

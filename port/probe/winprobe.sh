@@ -94,8 +94,13 @@ extra_defines=$(get DEFINES)
 extra_includes=$(get INCLUDES)
 extra_flags=$(get FLAGS)
 extra_defs=
+has_dev=0
 if [ "$is_release" = 1 ]; then
   extra_defs="-DODST_RELEASE_BUILD=1"
+elif [ "$arch" = x86_64 ] && grep -q '^HALO3_DEV_MODE:BOOL=ON$' "$build/CMakeCache.txt" 2>/dev/null &&
+     [ -d "$repo/port/dev" ] && [ -d "$repo/third_party/imgui" ]; then
+  has_dev=1
+  extra_defs="-DHALO3_DEV_MODE=1 -DHALO3_TITLE_ODST=1"
 fi
 deps_stale() {
   local obj=$1 dep=$2 f
@@ -168,7 +173,11 @@ compile_extra_one() {
 }
 pids=()
 : > "$out/extra.txt"
-for unit in "$src"/extra/*.cpp; do
+ms_extra_srcs=("$src"/extra/*.cpp)
+if [ "$has_dev" = 1 ]; then
+  ms_extra_srcs+=("$repo"/port/dev/game/*.cpp)
+fi
+for unit in "${ms_extra_srcs[@]}"; do
   [ -e "$unit" ] || continue
   if [ "$has_dev_extra" = 0 ]; then
     case $(basename "$unit") in
@@ -194,6 +203,36 @@ fi
 for pid in "${pids[@]}"; do
   wait "$pid"
 done
+
+# Dev-only Host-ABI ImGui studio overlay (excluded from Release builds).
+if [ "$has_dev" = 1 ]; then
+  mingw_inc="$(dirname "$mingw")/include"
+  [ -d "$mingw_inc" ] || mingw_inc=/usr/x86_64-w64-mingw32/include
+  dev_host_flags="-std=c++17 -O2 -mno-stack-arg-probe -fno-exceptions -fno-rtti -fno-threadsafe-statics -DHALO3_DEV_MODE=1 -DHALO3_TITLE_ODST=1 -DHALO3_64BIT=1 -DIMGUI_DISABLE_TIME_FUNCTIONS -DIMGUI_DISABLE_WIN32_FUNCTIONS -D__USE_MINGW_ANSI_STDIO=0 -D_CRT_SECURE_NO_WARNINGS -isystem '$mingw_inc' -include '$repo/port/sdk/runtime/port_abi.h' -I'$repo/third_party/imgui'"
+  dev_pids=()
+  for unit in "$repo"/port/dev/ui/*.cpp "$repo"/third_party/imgui/*.cpp; do
+    [ -e "$unit" ] || continue
+    dname=$(basename "$unit")
+    dobj=$here/obj/dev_host_$dname.obj
+    if [ ! "$dobj" -nt "$unit" ] || deps_stale "$dobj" "$dobj.d" ||
+       [ "$(cat "$dobj.defs" 2>/dev/null)" != "$dev_host_flags" ]; then
+      (
+        echo "winprobe: compile dev-host $dname"
+        eval "CCACHE_DISABLE=1 clang++ --target=x86_64-w64-windows-gnu $dev_host_flags -MMD -MF '$dobj.d' -c '$unit' -o '$dobj'"
+        printf '%s\n' "$dev_host_flags" > "$dobj.defs"
+      ) &
+      dev_pids+=($!)
+      if [ "${#dev_pids[@]}" -ge "$jobs" ]; then
+        wait "${dev_pids[0]}"
+        dev_pids=("${dev_pids[@]:1}")
+      fi
+    fi
+    echo "$dobj" >> "$out/extra.txt"
+  done
+  for pid in "${dev_pids[@]}"; do
+    wait "$pid"
+  done
+fi
 
 # 3. Direct 0-filler, 0-stub final link with empty poison-table metadata for stub_report.c.
 if [ "$arch" = x86_64 ] && [ "$has_dev_extra" = 1 ]; then

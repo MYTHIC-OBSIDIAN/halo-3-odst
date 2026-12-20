@@ -62,6 +62,10 @@ thread_local __attribute__((tls_model("local-exec"))) s_bitmap_format_cache g_bi
 #else
 __declspec(thread) s_bitmap_format_cache g_bitmap_format_cache;
 #endif
+// Indexed by registered thread_index (already loaded in bitmap_group_get_xenon_hardware_format),
+// avoiding __emutls_get_address -> pthread_getspecific() on every texture bind on Android API 28.
+constexpr unsigned long k_bitmap_format_cache_threads = 16;
+alignas(64) s_bitmap_format_cache g_bitmap_format_caches[k_bitmap_format_cache_threads];
 }
 #endif
 
@@ -146,7 +150,9 @@ inline unsigned char bitmap_group_get_xenon_hardware_format(long tag_index, long
     {
         return true;
     }
-    auto &cache = g_bitmap_format_cache;
+    auto &cache = (static_cast<unsigned long>(thread_index) < k_bitmap_format_cache_threads)
+                      ? g_bitmap_format_caches[static_cast<unsigned long>(thread_index)]
+                      : g_bitmap_format_cache;
     const auto *header = cache_files_get_header();
     if (cache.tags != global_tag_instances || cache.checksum != header->checksum ||
         cache.map_timestamp != header->timestamp328 || cache.render_access != render_cache)

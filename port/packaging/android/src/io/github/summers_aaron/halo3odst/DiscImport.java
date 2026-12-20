@@ -8,11 +8,8 @@ import java.util.*;
 // Both SAF sources publish through the same staging directory. A completed staging
 // tree can finish publishing after process death, including between two renames.
 final class DiscImport {
-    static final String PERFORMANCE = "odst_shaders_performance.pack", XENOS = "odst_shaders_xenos.pack";
+    static final String PERFORMANCE = "odst_shaders_performance.pack";
     private static final String STAGE = ".odst-import", PUBLISH = ".publish";
-    private static final List<String> DLC = Arrays.asList("armory", "bunkerworld", "warehouse",
-            "ghosttown", "lockout", "sidewinder", "chillout", "descent", "sandbox", "spacecamp",
-            "docks", "fortress", "midship");
     interface Progress { void show(String file, long done, long total) throws IOException; }
     interface Copy { void write(OutputStream out, byte[] buffer, Progress progress) throws IOException; }
     static final class Entry {
@@ -22,8 +19,7 @@ final class DiscImport {
     }
 
     final Map<String, Entry> files = new LinkedHashMap<>();
-    final boolean multiplayer;
-    DiscImport(boolean multiplayer) { this.multiplayer = multiplayer; }
+    DiscImport() {}
 
     static String component(String name) throws IOException {
         if (name == null || name.isEmpty() || name.equals(".") || name.equals("..") ||
@@ -34,20 +30,11 @@ final class DiscImport {
 
     boolean directory(String path) {
         String top = path.split("/", 2)[0];
-        return top.equals("maps") || (!multiplayer && (top.equals("bink") || top.equals("waves")));
+        return top.equals("maps") || top.equals("bink") || top.equals("waves");
     }
 
     void add(String path, long size, Copy copy) throws IOException {
-        if (multiplayer) {
-            boolean wanted = false;
-            for (String map : DLC) {
-                if (path.equals("maps/" + map + ".map") || path.equals("maps/info/" + map + ".mapinfo")) {
-                    wanted = true;
-                    break;
-                }
-            }
-            if (!wanted && !path.matches("maps/images/dlc_[a-z0-9_]+\\.blf")) return;
-        } else if (!path.equals("default.xex") && !(path.contains("/") && directory(path))) return;
+        if (!path.equals("default.xex") && !(path.contains("/") && directory(path))) return;
         if (files.size() >= 50000 || files.put(path, new Entry(size, copy)) != null)
             throw new IOException("Too many files or duplicate names in the disc.");
     }
@@ -67,21 +54,17 @@ final class DiscImport {
     private void require(String name) throws IOException {
         Entry entry = files.get(name);
         if (entry == null || entry.size == 0)
-            throw new IOException("Missing " + name + ". Choose " + (multiplayer ? "Halo 3: ODST Disc 2." :
-                    "the original Halo 3: ODST Disc 1 or its extracted top-level folder."));
+            throw new IOException("Missing " + name + ". Choose your retail Halo 3: ODST Campaign Disc 1 ISO or its extracted folder.");
     }
 
     void install(File root, Progress progress) throws IOException {
-        if (multiplayer) {
-            for (String map : DLC) {
-                require("maps/" + map + ".map");
-                require("maps/info/" + map + ".mapinfo");
-            }
-        } else {
-            require("default.xex");
-            require("maps/mainmenu.map");
-            require("maps/h100.map");
-        }
+        if (files.containsKey("maps/005_intro.map"))
+            throw new IOException("This is a Halo 3 disc. Choose Halo 3: ODST Campaign Disc 1 instead.");
+        if (files.containsKey("maps/midship.map") || files.containsKey("maps/armory.map"))
+            throw new IOException("This is Halo 3: ODST Disc 2 (Halo 3 Multiplayer). Choose Campaign Disc 1 instead.");
+        require("default.xex");
+        require("maps/mainmenu.map");
+        require("maps/h100.map");
         long known = 0;
         boolean completeSizes = true;
         for (Entry e : files.values()) {
@@ -123,12 +106,12 @@ final class DiscImport {
     }
 
     static boolean validPack(File file) {
-        // Common prefix of the source and Xenos pack headers, including the full little-endian file length.
+        // Performance (v2) shader pack header prefix, including full little-endian file length.
         try (DataInputStream in = new DataInputStream(new FileInputStream(file))) {
             if (in.readInt() != 0x48335350) return false;
-            in.readInt();
+            int version = Integer.reverseBytes(in.readInt());
             int header = Integer.reverseBytes(in.readInt());
-            return header >= 16 && header <= file.length() &&
+            return version == 2 && header >= 16 && header <= file.length() &&
                     Integer.toUnsignedLong(Integer.reverseBytes(in.readInt())) == file.length();
         } catch (IOException e) { return false; }
     }

@@ -1013,6 +1013,11 @@ bool object_placement_data_new_from_scenario_object(e_object_type type, long sce
             placement->flags |= 8;
         else
             placement->flags &= ~8;
+        // ODST 0x8229b894: scenario placement_flags bit 12 disables VISR outline by default (object_placement_data::flags bit 8).
+        if (test_bit(object->placement_flags, 12))
+            placement->flags |= 0x100;
+        else
+            placement->flags &= ~0x100;
         placement->scenario_datum_index = scenario_index;
         if (scenario_properties)
             memcpy(&placement->multiplayer_properties, &properties, sizeof(properties));

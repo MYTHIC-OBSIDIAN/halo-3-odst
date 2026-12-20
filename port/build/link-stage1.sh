@@ -60,6 +60,7 @@ linux|android)
       --jobs "$jobs" \
       --deny-list "$port/sdk/runtime/host-deny-linux.txt" \
       --keep-exports 1 \
+      --emulated-tls "$([ "$target" = android ] && echo 1 || echo 0)" \
       ${ms_map:+--ms-map "$ms_map"}
     cat "$out/ms-elf.txt" "$out/host-objects.txt" > "$out/objects-elf.txt"
   else

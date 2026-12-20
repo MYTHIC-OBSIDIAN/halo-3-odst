@@ -854,7 +854,7 @@ static int open_wasapi(unsigned channels, port_audio_sink *sink)
     }
     sink->name = "wasapi";
     sink->channels = channels;
-    sink->exact = 0;
+    sink->feed = port_audio_padded;
     sink->write = wasapi_write;
     sink->close = wasapi_close;
     return 1;
@@ -1031,7 +1031,7 @@ static int open_winmm(unsigned channels, port_audio_sink *sink)
         g_wave.queued[i] = 0;
     sink->name = "winmm";
     sink->channels = channels;
-    sink->exact = 0;
+    sink->feed = port_audio_padded;
     sink->write = wave_write;
     sink->close = wave_close;
     return 1;

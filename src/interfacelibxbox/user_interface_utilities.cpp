@@ -593,6 +593,37 @@ const scenario_cutscene_flag *user_interface_get_roster_placement(long seat, lon
     return NULL;
 }
 
+void user_interface_reset_inactive_menu_characters(const s_player_appearance *appearance, long seat)
+{
+    if (tls_game_globals()->options.game_mode != 3 || (unsigned long)seat >= 4 || !global_scenario)
+        return;
+    const s_user_interface_shared_globals *shared_globals =
+        ((s_user_interface_shared_globals *)::user_interface_shared_tag_globals_try_and_get());
+    if (!shared_globals)
+        return;
+    const unsigned long active_choice = (unsigned char)appearance->model_choice;
+    object_type_definition *definition = object_type_definitions[_object_type_biped];
+    s_tag_block *datums = (s_tag_block *)((char *)global_scenario + definition->scenario_datums_offset);
+    for (long choice = 0; choice < shared_globals->ui_widget_bipeds.count(); ++choice)
+    {
+        if ((unsigned long)choice == active_choice)
+            continue;
+        const long object_index = user_interface_find_named_biped(&shared_globals->ui_widget_bipeds[choice].players[seat]);
+        if (object_index == NONE)
+            continue;
+        biped_datum *biped = (biped_datum *)object_get_and_verify_type(object_index, NONE);
+        const short placement_index = biped->object.scenario_datum_index;
+        if (placement_index < 0 || placement_index >= datums->count)
+            continue;
+        const s_scenario_object *scenario_object =
+            (const s_scenario_object *)((char *)datums->address + definition->scenario_datum_size * placement_index);
+        const real_point3d &cur = biped->object.position;
+        const real_point3d &home = scenario_object->position;
+        if (cur.x != home.x || cur.y != home.y || cur.z != home.z)
+            object_set_position_direct(object_index, &home, NULL, NULL, NULL, false);
+    }
+}
+
 void user_interface_update_main_menu_character_model(const s_player_appearance *appearance, long seat)
 {
     if (tls_game_globals()->options.game_mode == 3)

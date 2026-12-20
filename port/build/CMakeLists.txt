@@ -27,20 +27,32 @@ project(halo3_odst_pc C CXX)
 #     (-fno-delete-null-pointer-checks), and a defined value in every local before its first store
 #     (-ftrivial-auto-var-init=zero): the Xbox code zeroes vectors as v ^ v of an unset v, which PowerPC computes as 0
 #     but an optimizer may fold to anything (GAME-CHANGES F89).
-add_compile_options(-ffp-contract=off -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks
+add_compile_options(-fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks
                     -ftrivial-auto-var-init=zero)
 if(HALO3_PORT_ARCH STREQUAL "aarch64")
-  set(halo3_lto_default OFF)
+  if(HALO3_PORT_TARGET STREQUAL "android")
+    set(halo3_lto_default ON)
+  else()
+    set(halo3_lto_default OFF)
+  endif()
+  add_compile_options(-moutline-atomics)
+  if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_compile_options(-fno-omit-frame-pointer)
+  endif()
+  set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 else()
   set(halo3_lto_default ON)
-  add_compile_options(-msse2 -mfpmath=sse)
+  add_compile_options(-ffp-contract=off -msse2 -mfpmath=sse)
 endif()
 option(HALO3_THINLTO "Enable ThinLTO (-flto=thin) for optimized builds" ${halo3_lto_default})
-if(HALO3_PORT_TARGET STREQUAL "android" AND HALO3_THINLTO)
-  message(FATAL_ERROR "Android uses separate game and NDK compiler versions. Set HALO3_THINLTO=OFF.")
-endif()
 if(HALO3_THINLTO AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
-  add_compile_options(-flto=thin)
+  if(HALO3_PORT_TARGET STREQUAL "android")
+    # Android compiles halo3_game/halo3_sdk with Clang 22 and host C++ with NDK Clang:
+    # apply ThinLTO to game/sdk only (linked via llvm-lto2-22 in lto-ms-elf.sh) so bitcode versions never mix.
+    set(halo3_android_game_lto -flto=thin)
+  else()
+    add_compile_options(-flto=thin)
+  endif()
 endif()
 
 get_filename_component(HALO3_REPO "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
@@ -103,12 +115,22 @@ set(halo3_flags
 if(HALO3_PORT_ARCH MATCHES "^(x86_64|aarch64)$")
   list(APPEND halo3_defines HALO3_64BIT=1)
 endif()
+if(HALO3_PORT_ARCH STREQUAL "aarch64")
+  # Keep exact IEEE rounding (no FMA contraction) in decompiled game/SDK code while allowing
+  # host GPU/data/audio/navmesh code to use hardware ARM64 FMA.
+  list(APPEND halo3_flags -ffp-contract=off)
+endif()
 if(HALO3_PORT_TARGET STREQUAL "android")
   set(halo3_game_triple aarch64-pc-windows-msvc-elf)
-  # Uncapped simulation measures frame deltas with QPC. Exclude time spent in
-  # the background from that clock while host I/O and GPU deadlines keep ticking.
+  # All symbols in libodst.so except the JNI/NativeActivity exports are hidden by hide.ver;
+  # compile with -fvisibility=hidden to eliminate GOT/PLT indirection on internal calls and globals.
+  add_compile_options(-fvisibility=hidden)
+  # Uncapped/QPC-paced simulation measures frame deltas with QPC. Exclude time spent in
+  # the background from that clock while host I/O and GPU deadlines keep ticking, and
+  # translate main_time_update() sleep deadlines back to raw monotonic ticks.
   set_property(SOURCE "${HALO3_REPO}/src/blamlibxbox/main_time.cpp" APPEND PROPERTY
-    COMPILE_DEFINITIONS QueryPerformanceCounter=port_android_frame_counter)
+    COMPILE_DEFINITIONS QueryPerformanceCounter=port_android_frame_counter
+                        port_sleep_until_counter=port_android_sleep_until_frame_counter)
   find_program(HALO3_ANDROID_GAME_CLANG NAMES clang-22 clang NO_CMAKE_FIND_ROOT_PATH REQUIRED)
   set(halo3_abi_check "${CMAKE_CURRENT_BINARY_DIR}/android-game-abi.cpp")
   file(WRITE "${halo3_abi_check}"
@@ -120,7 +142,8 @@ if(HALO3_PORT_TARGET STREQUAL "android")
   if(NOT halo3_abi_result STREQUAL "0")
     message(FATAL_ERROR "Set HALO3_ANDROID_GAME_CLANG to Clang with ARM64 MS-ABI ELF support (verified with Clang 22).\n${halo3_abi_error}")
   endif()
-  list(APPEND halo3_flags --target=${halo3_game_triple} -ffixed-x18 -femulated-tls
+  list(APPEND halo3_flags --target=${halo3_game_triple} -ffixed-x18 -femulated-tls -fvisibility=hidden
+    ${halo3_android_game_lto}
     "SHELL:-Xclang -mrelocation-model -Xclang pic -Xclang -pic-level -Xclang 2"
     "SHELL:-include ${HALO3_PORT}/sdk/include/port_seh.h")
 endif()
@@ -219,6 +242,9 @@ foreach(face IN ITEMS halo3 halo3_tvnord halo3_agency)
 endforeach()
 set_source_files_properties("${HALO3_PORT}/sdk/runtime/hd_font.c"
   PROPERTIES COMPILE_OPTIONS -std=c23 COMPILE_DEFINITIONS "${hd_font_digests}")
+# Cross-OS deterministic math must never contract multiply-add on ARM64 or x86-64.
+set_source_files_properties("${HALO3_PORT}/sdk/runtime/det_math.c"
+  PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 if(HALO3_THINLTO AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug" AND HALO3_PORT_TARGET STREQUAL "windows")
   # crt_windows.c / crt_divide.c define symbols emitted by LLVM lowering after LTO (_fltused, _tls_index,
   # __atomic_*, __chkstk) and the PE .tls directory (_tls_used); entry_windows.c uses .CRT$XI*/XC* sentinels.
@@ -230,8 +256,25 @@ if(HALO3_THINLTO AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug" AND HALO3_PORT_TARGET
     PROPERTIES COMPILE_OPTIONS -fno-lto)
 endif()
 option(ODST_RELEASE_BUILD "Hide debug/developer-only Guide settings and CLI options" OFF)
+set(_halo3_dev_default OFF)
+if(NOT (CMAKE_BUILD_TYPE STREQUAL "Release" OR ODST_RELEASE_BUILD)
+   AND EXISTS "${HALO3_PORT}/dev"
+   AND HALO3_PORT_TARGET MATCHES "^(linux|windows)$"
+   AND HALO3_PORT_ARCH STREQUAL "x86_64")
+  set(_halo3_dev_default ON)
+endif()
+option(HALO3_DEV_MODE "Enable dev-only ImGui overlay and odstdev IPC (forbidden in Release builds)" ${_halo3_dev_default})
+if(HALO3_DEV_MODE AND (CMAKE_BUILD_TYPE STREQUAL "Release" OR ODST_RELEASE_BUILD))
+  message(FATAL_ERROR "HALO3_DEV_MODE cannot be enabled in a Release build (CMAKE_BUILD_TYPE=Release or ODST_RELEASE_BUILD=ON)")
+endif()
+if(HALO3_DEV_MODE AND NOT EXISTS "${HALO3_PORT}/dev")
+  message(FATAL_ERROR "HALO3_DEV_MODE requested but port/dev is not present")
+endif()
 if(CMAKE_BUILD_TYPE STREQUAL "Release" OR ODST_RELEASE_BUILD)
   target_compile_definitions(halo3_runtime PRIVATE ODST_RELEASE_BUILD=1)
+endif()
+if(HALO3_DEV_MODE)
+  target_compile_definitions(halo3_runtime PRIVATE HALO3_DEV_MODE=1 HALO3_TITLE_ODST=1)
 endif()
 if(HALO3_PORT_ARCH MATCHES "^(x86_64|aarch64)$")
   target_compile_definitions(halo3_runtime PRIVATE HALO3_64BIT=1)
@@ -276,6 +319,9 @@ file(GLOB halo3_gpu_sources CONFIGURE_DEPENDS "${HALO3_PORT}/shaders/*.cpp" "${H
 add_library(halo3_gpu OBJECT ${halo3_gpu_sources})
 if(HALO3_PORT_ARCH MATCHES "^(x86_64|aarch64)$")
   target_compile_definitions(halo3_gpu PRIVATE HALO3_64BIT=1)
+endif()
+if(HALO3_DEV_MODE)
+  target_compile_definitions(halo3_gpu PRIVATE HALO3_DEV_MODE=1 HALO3_TITLE_ODST=1)
 endif()
 target_compile_options(halo3_gpu PRIVATE -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -include "${HALO3_PORT}/sdk/runtime/port_abi.h")
 target_include_directories(halo3_gpu PRIVATE "${HALO3_REPO}/include")

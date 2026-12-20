@@ -12,7 +12,7 @@ import java.util.concurrent.*;
 // Owned by the launcher process. A picker, rotation or new shortcut activity
 // can reconnect to an import without duplicating its file or network workers.
 final class LauncherModel {
-    static final int ISO = 1, TREE = 2, ODST = 3, PACK = 4;
+    static final int ISO = 1, TREE = 2, PACK = 3;
     private static LauncherModel instance;
     static LauncherModel get(Context context) {
         if (instance == null) instance = new LauncherModel(context);
@@ -232,7 +232,6 @@ final class LauncherModel {
             boolean incompatible = false;
             try {
                 updates.bundleHdMapIcons(data, Updates.SILENT);
-                updates.bundleNavmeshes(data, Updates.SILENT);
                 String file = pack.getAbsolutePath(), dir = data.getAbsolutePath();
                 String content = root.getAbsolutePath(), apk = app.getApplicationInfo().sourceDir;
                 long stamp = PipelinePrewarm.probe(file, dir, content, apk);
@@ -295,7 +294,7 @@ final class LauncherModel {
     }
 
     static String displayName(String text) {
-        return text.replace(DiscImport.PERFORMANCE, "Performance shaders").replace(DiscImport.XENOS, "Original shaders");
+        return text.replace(DiscImport.PERFORMANCE, "Performance shaders");
     }
     static String error(Exception e) {
         String detail = e.getLocalizedMessage();
@@ -320,7 +319,6 @@ final class LauncherModel {
             DiscImport.recover(root);
             updates.bundle(root, this::progress);
             updates.bundleHdMapIcons(app.getFilesDir(), this::progress);
-            updates.bundleNavmeshes(app.getFilesDir(), this::progress);
             bundled = updates.prefs.contains("bundle");
             updates.defaultPack(root);
         }, () -> {
@@ -346,14 +344,14 @@ final class LauncherModel {
             DiscImport.recover(root);
             if (kind == PACK) importPack(uri);
             else {
-                DiscImport disc = new DiscImport(kind == ODST);
+                DiscImport disc = new DiscImport();
                 if (kind == TREE) {
                     new DocumentImport(app.getContentResolver(), uri).scan(disc, this::progress);
                     disc.install(root, this::progress);
                 } else DocumentImport.iso(app.getContentResolver(), uri, disc, root, this::progress);
             }
             updates.defaultPack(root);
-        }, () -> message = kind == ODST ? "13 multiplayer maps imported." : "Import complete.");
+        }, () -> message = "Import complete.");
     }
 
     private void importPack(Uri uri) throws IOException {
@@ -365,8 +363,8 @@ final class LauncherModel {
             name = cursor.getString(0);
             size = cursor.isNull(1) ? -1 : cursor.getLong(1);
         }
-        if (!DiscImport.PERFORMANCE.equals(name) && !DiscImport.XENOS.equals(name))
-            throw new IOException("Choose a Performance or Original shader pack.");
+        if (!DiscImport.PERFORMANCE.equals(name))
+            throw new IOException("Choose a Performance shader pack (odst_shaders_performance.pack).");
         File tmp = new File(root, ".shader-import.tmp");
         try {
             try (InputStream in = resolver.openInputStream(uri); OutputStream out = new FileOutputStream(tmp)) {
@@ -393,9 +391,10 @@ final class LauncherModel {
         int revision = feedRevision;
         network.execute(() -> {
             try {
-                Release release = new Release(Release.text(Release.url(updates.endpoint())));
+                boolean includePre = updates.includePrereleases();
+                Release release = new Release(Release.text(Release.url(updates.endpoint())), includePre);
                 String sums = release.sums == null ? null : Release.text(release.sums.url);
-                boolean newer = release.apk != null && Release.newer(release.tag, updates.version);
+                boolean newer = release.apk != null && Release.newer(release.tag, updates.version, includePre);
                 String apkStatus = "No newer Android release";
                 String apkManifest = sums;
                 if (newer) {
@@ -403,7 +402,7 @@ final class LauncherModel {
                         if (apkManifest == null && release.apkSum != null && release.apk.name.equals(Release.ARM64_APK))
                             apkManifest = Release.text(release.apkSum.url);
                         release.apk.checksum(apkManifest);
-                        apkStatus = "Version " + release.tag + " is available";
+                        apkStatus = (release.prerelease ? "Pre-release " : "Version ") + release.tag + " is available";
                     } catch (IOException e) {
                         newer = false;
                         apkStatus = error(e);
@@ -428,7 +427,7 @@ final class LauncherModel {
                     if (data) {
                         try { updates.defaultPack(root); }
                         catch (IOException e) { message = error(e); }
-                        if (release.apk == null || !Release.newer(release.tag, updates.version)) updateStatus = "Game data updated";
+                        if (release.apk == null || !Release.newer(release.tag, updates.version, includePre)) updateStatus = "Game data updated";
                     }
                     changed(false);
                 });

@@ -33,6 +33,8 @@
 #include <winbase.h>
 #include <d3d9.h>
 #include "cseries/cseries.h"
+#include "rasterizer/rasterizer_globals.h"
+#include "render/render_water_globals.h"
 #include <string.h>
 #include <math.h>
 #include "game/game_time_types.h"
@@ -359,6 +361,9 @@ extern "C" void cinematic_stop(void)
     ai_globals->dialogue_enabled = true;
     cinematic->in_progress = false;
     cinematic->skip = false;
+    // ODST 0x82337fd0..0x82337fd4: restore the default clip planes when a cinematic ends (e.g. sc140 intro sets z_near=0.04).
+    global_z_near = 0.0078125f;
+    g_render_far_plane = 10240.0f;
     s_camera_script_globals *director = g_camera_script_globals;
     memset(&director->field_of_view_time, 0, 4 * sizeof(float));
     director->mode = 1;
@@ -964,6 +969,17 @@ extern "C" float cinematic_compute_letterbox_coverage(void)
     }
     struct { float ratio; float fraction; } aspect;
     aspect.ratio = (float)width / (float)height;
+#if !defined(_XBOX) || defined(__clang__)
+    // PC/Android: Xbox 360 renders widescreen at 1152x640 (9:5) and hardware-scales to 16:9,
+    // so retail's effective CinemaScope framing scales square-pixel display aspect by 81/80
+    // ((1152/640) / (16/9)). Using rasterizer_main_get_video_aspect_ratio() keeps letterboxing
+    // continuous and resolution-independent across all aspect ratios (16:9, 16:10, Android
+    // 19.5:9/20:9, 21:9) while matching Xbox 360 Legacy (11.70% / 126 px at 1080p) with zero
+    // special-case thresholds.
+    if (rasterizer_main_get_video_mode()->fIsWideScreen != 0) {
+        aspect.ratio = rasterizer_main_get_video_aspect_ratio() * ((1152.0f / 640.0f) / (16.0f / 9.0f));
+    }
+#endif
     aspect.fraction = 1.0f - aspect.ratio * 0.42553192f;
     if (!(aspect.fraction > 0.0f)) {
         aspect.fraction = 0.0f;
@@ -1827,7 +1843,17 @@ void subtitle_render()
             }
             rectangle2d bounds, top_bar, subtitle_bounds;
             cinematic_compute_letterbox_bars(&bounds, &top_bar, &subtitle_bounds);
+#if !defined(_XBOX) || defined(__clang__)
+            short render_height = rasterizer_main_get_video_mode()->fIsWideScreen
+                ? (short)c_rasterizer::render_globals.height
+                : (short)480;
+            short subtitle_pad = (short)(long)(4.0f * (float)render_height / 640.0f + 0.5f);
+            if (subtitle_pad < 4)
+                subtitle_pad = 4;
+            subtitle_bounds.y0 += subtitle_pad;
+#else
             subtitle_bounds.y0 += 4;
+#endif
             if (subtitle_bounds.x0 <= cinematics_subtitle_bound(title_safe_bounds.x0))
                 subtitle_bounds.x0 = title_safe_bounds.x0;
             if (subtitle_bounds.x1 > cinematics_subtitle_bound(title_safe_bounds.x1))
@@ -1837,6 +1863,15 @@ void subtitle_render()
                 subtitle_bounds.y0 = title_safe_bounds.y0;
             if (subtitle_bounds.y1 > cinematics_subtitle_bound(title_safe_bounds.y1))
                 subtitle_bounds.y1 = title_safe_bounds.y1;
+#if !defined(_XBOX) || defined(__clang__)
+            bool subtitle_needs_safe_bottom = (subtitle_bounds.y0 >= subtitle_bounds.y1);
+            rectangle2d subtitle_measure_bounds = subtitle_bounds;
+            if (subtitle_needs_safe_bottom)
+            {
+                subtitle_measure_bounds.y0 = title_safe_bounds.y0;
+                subtitle_measure_bounds.y1 = title_safe_bounds.y1;
+            }
+#endif
             if (subtitle->string_id)
             {
                 c_static_wchar_string<256> text;
@@ -1889,9 +1924,24 @@ void subtitle_render()
                 bool precached = draw.precache_wchar_string_for_font(&cache, text.get_string(), draw.m_font_id);
                 if (precached)
                 {
+#if !defined(_XBOX) || defined(__clang__)
+                    draw.set_bounds(&subtitle_measure_bounds);
+                    rectangle2d text_bounds, cursor_bounds;
+                    draw.compute_wchar_string_bounds(&cache, text.get_string(), &text_bounds, &cursor_bounds);
+                    short text_height = (short)(text_bounds.y1 - text_bounds.y0);
+                    if (text_height > 0 &&
+                        (subtitle_needs_safe_bottom || subtitle_bounds.y0 + text_height > render_height))
+                    {
+                        subtitle_bounds.y1 = title_safe_bounds.y1;
+                        subtitle_bounds.y0 = (short)(title_safe_bounds.y1 - text_height);
+                        if (subtitle_bounds.y0 < title_safe_bounds.y0)
+                            subtitle_bounds.y0 = title_safe_bounds.y0;
+                    }
+#else
                     draw.set_bounds(&subtitle_bounds);
                     rectangle2d text_bounds, cursor_bounds;
                     draw.compute_wchar_string_bounds(&cache, text.get_string(), &text_bounds, &cursor_bounds);
+#endif
                 }
                 if (precached)
                 {

@@ -242,19 +242,23 @@ private:
     template<typename t_visit> long visit_selections(t_visit visit) const
     {
         long handle = 0;
-        for (long model = 0; model < k_appearance_character_group_count; ++model)
+        long model_begin = 0;
+        long model_end = k_appearance_character_group_count;
+        if (m_name == _start_menu_string_helmet)
+        {
+            long choice = m_profile ? m_profile->customization.player_model_choice : 0;
+#if defined(HALO3_64BIT)
+            if (m_model_override != NONE)
+                choice = m_model_override; // PC: a row's value read for the character being chosen
+#endif
+            model_begin = (unsigned long)choice < k_appearance_character_group_count ? choice : 0;
+            model_end = model_begin + 1;
+        }
+        for (long model = model_begin; model < model_end; ++model)
         {
 #if defined(HALO3_64BIT)
             if (model != spartan && m_name == appearance_variant_area())
                 continue; // the Variant is the ODSTs' (Romeo's and Buck's) only
-            // PC: Helmet lists the current character's On and Off only (the 360's lists every group's, so stepping
-            // onto Dare's switched the character)
-            if (m_name == _start_menu_string_helmet && m_profile) {
-                s_player_appearance appearance = {};
-                get_profile_appearance(m_profile, appearance);
-                if (model != (m_model_override != NONE ? m_model_override : appearance.model_choice))
-                    continue;
-            }
 #endif
             const auto *character = get_multiplayer_customized_model_character((e_player_model_choice)model);
             if (!character)
@@ -517,9 +521,19 @@ static void apply_focused_appearance_selection(c_gui_screen_widget *screen, s_pl
                 data->get_integer_value(handle, _string_id_value, &value) &&
                 (unsigned long)model < k_appearance_character_group_count)
             {
-                appearance.model_choice = (signed char)model;
-                const long region = appearance_selection_region(appearance_list_area(list));
-                appearance.model_permutations[model][region] = (unsigned char)value;
+                if (list->m_name == _string_id_body)
+                {
+                    appearance.model_choice = (signed char)model;
+                    appearance.model_permutations[model][k_appearance_body_region] = (unsigned char)value;
+                }
+                else
+                {
+                    const long current_model = (unsigned long)appearance.model_choice < k_appearance_character_group_count
+                        ? appearance.model_choice : 0;
+                    // PC: the Helmet's or the Variant's region
+                    appearance.model_permutations[current_model][appearance_selection_region(appearance_list_area(list))] =
+                        (unsigned char)value;
+                }
             }
         }
     }

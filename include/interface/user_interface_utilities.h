@@ -27,6 +27,7 @@ bool user_interface_get_percentage_string(float percentage, c_static_wchar_strin
 
 void tint_widget_to_change_color(c_gui_widget *widget, long color_index, bool team_color);
 void user_interface_update_main_menu_character_model(const s_player_appearance *appearance, long seat = -1);
+void user_interface_reset_inactive_menu_characters(const s_player_appearance *appearance, long seat);
 extern "C" bool user_interface_get_formatted_string(long user_index, long id, long string_id, wchar_t *output, long capacity);
 extern "C" long user_interface_find_menu_character(const s_player_appearance *appearance, long seat = -1);
 extern "C" int user_interface_precache_font_charset(long font);

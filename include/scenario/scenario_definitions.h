@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include "tag_files/tag_types.h"
 #include "objects/object_types.h"
+#include "scenario/scenario_objects.h"
 
 // Sky scenery references: 20-byte entries, one per sky object;
 // March 82be6de0 reads the tag reference and the object name at +0x10.
@@ -41,9 +42,10 @@ struct s_scenario_bsp_pvs
 
 // 12-byte machine door object
 // references from the first block in each per-BSP mapping.
+// Tags store ODST object-type ordinals (machine=8), so use s_scenario_object_identifier.
 struct s_scenario_machine_door_reference
 {
-    c_object_identifier identifier;
+    s_scenario_object_identifier identifier;
     unsigned short portal_index;
     unsigned short flags;
 };

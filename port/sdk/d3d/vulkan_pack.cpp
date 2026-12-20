@@ -10,9 +10,11 @@
 #include "particle_rows_spirv.h"
 
 // PowerVR DXT rejects fragment shaders that mix OpKill with OpDemoteToHelperInvocation when
-// the injected end-of-shader alpha-test helper is specialized on. Replace the helper's
-// `OpDemoteToHelperInvocation; OpBranch %merge` with `OpKill` and drop the extension/capability.
-static uint32_t *unify_mixed_kill_demote(const uint32_t *code, size_t size, size_t *out_size)
+// the injected end-of-shader alpha-test helper is specialized on, and Vulkan 1.1 devices without
+// VK_EXT_shader_demote_to_helper_invocation cannot run OpDemoteToHelperInvocation at all.
+// Replace the helper's `OpDemoteToHelperInvocation; OpBranch %merge` with `OpKill` and drop
+// the extension/capability.
+static uint32_t *unify_mixed_kill_demote(const uint32_t *code, size_t size, bool force_all, size_t *out_size)
 {
     enum {
         OpExtension = 10, OpCapability = 17, OpBranch = 249, OpKill = 252,
@@ -32,7 +34,7 @@ static uint32_t *unify_mixed_kill_demote(const uint32_t *code, size_t size, size
         }
         i += n;
     }
-    if (!has_kill || !has_demote || !all_rewritable)
+    if (!has_demote || (!force_all && !has_kill) || !all_rewritable)
         return nullptr;
     auto *out = static_cast<uint32_t *>(malloc(size));
     if (!out) return nullptr;
@@ -72,7 +74,7 @@ static VkShaderModule source_module(s_vulkan_backend *backend, const uint32_t *c
     uint32_t *unified = nullptr;
     if (need_kill_fix) {
         size_t unified_size = 0;
-        unified = unify_mixed_kill_demote(code, size, &unified_size);
+        unified = unify_mixed_kill_demote(code, size, !backend->shader_demote, &unified_size);
         if (unified) {
             code = unified;
             size = unified_size;
@@ -125,7 +127,7 @@ static VkShaderModule source_module(s_vulkan_backend *backend, const uint32_t *c
 
 // Empty fragment entry point: the same plane test is needed for depth-only draws.
 static constexpr uint32_t depth_fragment[] = {
-    0x07230203, 0x00010500, 0, 5, 0,
+    0x07230203, 0x00010300, 0, 5, 0,
     0x00020011, 1,                       // OpCapability Shader
     0x0003000e, 0, 1,                    // OpMemoryModel Logical GLSL450
     0x0005000f, 4, 3, 0x6e69616d, 0,     // OpEntryPoint Fragment %3 "main"
@@ -683,11 +685,6 @@ uint32_t gpu_fp_compute_linear_stride(s_shader_pack *pack, uint32_t shader_index
     s_shader_pack_shader_info cs;
     if (!shader_pack_get_shader(pack, shader_index, &cs) || cs.stage != k_shader_pack_stage_compute)
         return 0;
-    if (gpu_fp_has_particle_row_layout(shader_pack_table_crc(pack))) {
-        const uint64_t module = shader_pack_module_hash(pack, cs.module_index);
-        if (module == UINT64_C(0x1b7e9b928558b7f2)) return 80;
-        if (module == UINT64_C(0x866fdd49a340f8d2)) return 64;
-    }
     if (cs.kind != k_shader_pack_kind_explicit || !cs.name)
         return 0;
     const bool is_particle = strcmp(cs.name, "rasterizer\\shaders\\particle_update") == 0;

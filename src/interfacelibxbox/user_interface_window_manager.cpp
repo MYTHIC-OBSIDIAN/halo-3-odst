@@ -3042,12 +3042,20 @@ void user_interface_pda_close(e_window_index window)
 {
     if (!user_interface_pda_is_active(window))
         return;
+    const long player_index = g_pda_windows[window].player_index;
     pda_clear_active_window(window);
     for (c_gui_screen_widget *screen = g_window_manager.get_topmost_screen(window); screen;
         screen = g_window_manager.get_screen_below(window, screen)) {
         if (pda_panel_of_screen(screen) != -1 && !screen->transitioning_out())
             screen->transition_out_with_transition_type(0, _screen_transition_normal);
     }
+#if !defined(_XBOX) || defined(__clang__)
+    if (player_mapping_globals && player_index != NONE) {
+        const long controller = player_mapping_globals->player_input_controller_mapping[(unsigned short)player_index];
+        if ((unsigned long)controller < 4)
+            input_abstraction_latch_controller_buttons(controller);
+    }
+#endif
     user_interface_play_sound(_ui_sound_b_button, -1);
 }
 

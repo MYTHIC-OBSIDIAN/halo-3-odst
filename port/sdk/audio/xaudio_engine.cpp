@@ -1146,20 +1146,50 @@ void render_source(s_voice *voice, float fade)
 
     double position = voice->position;
     float volume_from = voice->applied_volume, volume_to = voice->volume;
-    for (DWORD j = 0; j < k_frame_samples; j++, position += step) {
-        DWORD i = (DWORD)position;
-        if (i + 2 >= need)
-            i = need - 3;
-        float t = (float)(position - (double)i);
-        float gain = (volume_from + (volume_to - volume_from) * (float)(j + 1) / (float)k_frame_samples) *
-                     (fade < 0.0f ? 1.0f : fade * (1.0f - (float)j / (float)k_frame_samples));
-        const float *x = voice->fifo + (i - 1) * channels;
-        for (DWORD c = 0; c < channels; c++) {
-            float xm1 = x[c], x0 = x[channels + c], x1 = x[2 * channels + c], x2 = x[3 * channels + c];
-            float c1 = 0.5f * (x1 - xm1);
-            float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
-            float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
-            voice->mix[c * k_frame_samples + j] = (((c3 * t + c2) * t + c1) * t + x0) * gain;
+    const float inv_samples = 1.0f / (float)k_frame_samples;
+    const float vol_delta = (volume_to - volume_from) * inv_samples;
+    const bool has_fade = (fade >= 0.0f);
+    const DWORD base_i = (DWORD)position;
+    // Fast 1:1 native-rate path (48 kHz unpitched voices): skip 4-point cubic Hermite interpolation.
+    if (step == 1.0 && position == (double)base_i && base_i + k_frame_samples <= need) {
+        const float *src = voice->fifo + base_i * channels;
+        if (!has_fade && vol_delta == 0.0f) {
+            if (channels == 1) {
+                for (DWORD j = 0; j < k_frame_samples; j++)
+                    voice->mix[j] = src[j] * volume_to;
+            } else {
+                for (DWORD j = 0; j < k_frame_samples; j++) {
+                    const float *row = src + j * channels;
+                    for (DWORD c = 0; c < channels; c++)
+                        voice->mix[c * k_frame_samples + j] = row[c] * volume_to;
+                }
+            }
+        } else {
+            for (DWORD j = 0; j < k_frame_samples; j++) {
+                float gain = (volume_from + vol_delta * (float)(j + 1)) *
+                             (has_fade ? fade * (1.0f - (float)j * inv_samples) : 1.0f);
+                const float *row = src + j * channels;
+                for (DWORD c = 0; c < channels; c++)
+                    voice->mix[c * k_frame_samples + j] = row[c] * gain;
+            }
+        }
+        position += (double)k_frame_samples;
+    } else {
+        for (DWORD j = 0; j < k_frame_samples; j++, position += step) {
+            DWORD i = (DWORD)position;
+            if (i + 2 >= need)
+                i = need - 3;
+            float t = (float)(position - (double)i);
+            float gain = (volume_from + vol_delta * (float)(j + 1)) *
+                         (has_fade ? fade * (1.0f - (float)j * inv_samples) : 1.0f);
+            const float *x = voice->fifo + (i - 1) * channels;
+            for (DWORD c = 0; c < channels; c++) {
+                float xm1 = x[c], x0 = x[channels + c], x1 = x[2 * channels + c], x2 = x[3 * channels + c];
+                float c1 = 0.5f * (x1 - xm1);
+                float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
+                float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+                voice->mix[c * k_frame_samples + j] = (((c3 * t + c2) * t + c1) * t + x0) * gain;
+            }
         }
     }
     voice->applied_volume = volume_to;

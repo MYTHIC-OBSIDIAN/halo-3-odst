@@ -8,6 +8,10 @@
 #define __MM_MALLOC_H
 #endif
 #include <emmintrin.h>
+#define H3_TEX_SIMD 1
+#elif defined(HALO3_64BIT) && defined(__aarch64__)
+#include <arm_neon.h>
+#define H3_TEX_SIMD 1
 #endif
 
 namespace {
@@ -593,7 +597,7 @@ static inline uint16_t rd16le(const uint8_t *p) { return (uint16_t)(p[0] | (p[1]
 static inline uint32_t rd32le(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 static inline void wr16le(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 
-#if defined(HALO3_64BIT) && defined(__SSE2__)
+#if defined(H3_TEX_SIMD)
 template <uint32_t k_bpb, e_transcode k_transcode>
 [[gnu::noinline]] static bool copy_tiled_2d_tail(uint8_t *row, const s_level_addressing &a, uint32_t bx, uint32_t wb,
                                                 uint32_t by, const uint8_t *src, size_t ssize, uint32_t endian) {
@@ -648,6 +652,7 @@ template <uint32_t k_bpb, e_transcode k_transcode, uint32_t k_endian>
                     memcpy(d, s, k_run_bytes);
                     continue;
                 }
+#if defined(__SSE2__)
                 __m128i v = _mm_loadu_si128((const __m128i *)s);
                 if (k_transcode == k_transcode_4444) {
                     constexpr int k_rotate = k_endian == k_xenos_endian_8in16 ? 12 : 4;
@@ -666,6 +671,30 @@ template <uint32_t k_bpb, e_transcode k_transcode, uint32_t k_endian>
                     v = _mm_or_si128(_mm_and_si128(v, _mm_set1_epi16((short)0x83e0)), _mm_or_si128(x, z));
                 }
                 _mm_storeu_si128((__m128i *)d, v);
+#elif defined(__aarch64__)
+                uint8x16_t v = vld1q_u8(s);
+                if (k_transcode == k_transcode_4444) {
+                    constexpr int k_rotate = k_endian == k_xenos_endian_8in16 ? 12 : 4;
+                    const uint16x8_t v16 = vreinterpretq_u16_u8(v);
+                    v = vreinterpretq_u8_u16(vorrq_u16(vshlq_n_u16(v16, k_rotate), vshrq_n_u16(v16, 16 - k_rotate)));
+                } else if (k_endian == k_xenos_endian_8in16) {
+                    v = vrev16q_u8(v);
+                } else if (k_endian == k_xenos_endian_8in32) {
+                    v = vrev32q_u8(v);
+                } else if (k_endian == k_xenos_endian_16in32) {
+                    v = vreinterpretq_u8_u16(vrev32q_u16(vreinterpretq_u16_u8(v)));
+                }
+                if (k_transcode == k_transcode_bc5_bias)
+                    v = veorq_u8(v, vreinterpretq_u8_u64(vdupq_n_u64(0x8080ull)));
+                if (k_transcode == k_transcode_1555) {
+                    const uint16x8_t v16 = vreinterpretq_u16_u8(v);
+                    const uint16x8_t channel_mask = vdupq_n_u16(0x1fu);
+                    const uint16x8_t x = vshlq_n_u16(vandq_u16(v16, channel_mask), 10);
+                    const uint16x8_t z = vandq_u16(vshrq_n_u16(v16, 10), channel_mask);
+                    v = vreinterpretq_u8_u16(vorrq_u16(vandq_u16(v16, vdupq_n_u16(0x83e0u)), vorrq_u16(x, z)));
+                }
+                vst1q_u8(d, v);
+#endif
             }
         }
         if (bx < wb && !copy_tiled_2d_tail<k_bpb, k_transcode>(row, a, bx, wb, by, src, ssize, k_endian)) return false;
@@ -702,10 +731,11 @@ static inline void store_texel_block(uint8_t *dst, uint32_t row_pitch, uint32_t 
             memcpy(dst + (y0 + y) * row_pitch + (x0 + x) * k_bytes, texels + (y * 4 + x) * k_bytes, k_bytes);
 }
 
-#if defined(HALO3_64BIT) && defined(__SSE2__)
+#if defined(H3_TEX_SIMD)
 static inline void store_full_ctx1(uint8_t *dst, uint32_t pitch, uint32_t indices, const uint8_t palette[4][2],
                                    bool biased) {
     const uint32_t bias = biased ? 0x8080u : 0;
+#if defined(__SSE2__)
     const __m128i p0 = _mm_set1_epi16((short)(rd16le(palette[0]) ^ bias));
     const __m128i p1 = _mm_set1_epi16((short)(rd16le(palette[1]) ^ bias));
     const __m128i p2 = _mm_set1_epi16((short)(rd16le(palette[2]) ^ bias));
@@ -722,12 +752,30 @@ static inline void store_full_ctx1(uint8_t *dst, uint32_t pitch, uint32_t indice
         _mm_storel_epi64((__m128i *)(dst + y * pitch), texels);
         _mm_storel_epi64((__m128i *)(dst + (y + 1) * pitch), _mm_srli_si128(texels, 8));
     }
+#elif defined(__aarch64__)
+    const uint16x8_t p0 = vdupq_n_u16((uint16_t)(rd16le(palette[0]) ^ bias));
+    const uint16x8_t p1 = vdupq_n_u16((uint16_t)(rd16le(palette[1]) ^ bias));
+    const uint16x8_t p2 = vdupq_n_u16((uint16_t)(rd16le(palette[2]) ^ bias));
+    const uint16x8_t p3 = vdupq_n_u16((uint16_t)(rd16le(palette[3]) ^ bias));
+    static const uint16_t k_shifts[8] = { 0x4000u, 0x1000u, 0x400u, 0x100u, 0x40u, 0x10u, 4u, 1u };
+    const uint16x8_t shifts = vld1q_u16(k_shifts);
+    for (uint32_t y = 0; y < 4; y += 2) {
+        const int16x8_t codes = vreinterpretq_s16_u16(vmulq_u16(vdupq_n_u16((uint16_t)(indices >> (8 * y))), shifts));
+        const uint16x8_t lo = vreinterpretq_u16_s16(vshrq_n_s16(vshlq_n_s16(codes, 1), 15));
+        const uint16x8_t hi = vreinterpretq_u16_s16(vshrq_n_s16(codes, 15));
+        const uint16x8_t a = vbslq_u16(lo, p1, p0);
+        const uint16x8_t b = vbslq_u16(lo, p3, p2);
+        const uint16x8_t texels = vbslq_u16(hi, b, a);
+        vst1_u16((uint16_t *)(dst + y * pitch), vget_low_u16(texels));
+        vst1_u16((uint16_t *)(dst + (y + 1) * pitch), vget_high_u16(texels));
+    }
+#endif
 }
 #endif
 
 // CTX1 (endian-swapped): bytes 0..3 = X0 Y0 X1 Y1 endpoints, bytes 4..7 = 2-bit codes, texel (x, y) at bit 2(4y + x).
 // Codes are DXT's: 0 -> e0, 1 -> e1, 2 -> (2 e0 + e1) / 3, 3 -> (e0 + 2 e1) / 3, truncated (xenia texture_load_ctx1).
-#if defined(HALO3_64BIT) && defined(__SSE2__)
+#if defined(H3_TEX_SIMD)
 template <bool k_full_block = false>
 static void decode_ctx1(const uint8_t *block, uint8_t *texels, uint32_t pitch = 0, bool biased = false) {
 #else
@@ -744,7 +792,7 @@ static void decode_ctx1(const uint8_t *block, uint8_t texels[16 * 2]) {
         palette[c][0] = (uint8_t)((wl * e0x + wh * e1x) / 3u);
         palette[c][1] = (uint8_t)((wl * e0y + wh * e1y) / 3u);
     }
-#if defined(HALO3_64BIT) && defined(__SSE2__)
+#if defined(H3_TEX_SIMD)
     if (k_full_block) {
         store_full_ctx1(texels, pitch, codes, palette, biased);
         return;
@@ -1025,7 +1073,7 @@ extern "C" int xenos_texture_convert(
                     }
                     continue;
                 }
-#if defined(__SSE2__)
+#if defined(H3_TEX_SIMD)
                 if (addressing.mode == 1 && !sl.packed && wb >= 8 && !conv.gamma && conv.out_bytes == bpb) {
                     switch (conv.transcode) {
                     case k_transcode_copy: {
@@ -1091,7 +1139,7 @@ extern "C" int xenos_texture_convert(
                                                conv.channels, conv.gamma, pwl);
                             continue;
                         }
-#if defined(HALO3_64BIT) && defined(__SSE2__)
+#if defined(H3_TEX_SIMD)
                         if ((conv.transcode == k_transcode_ctx1 || conv.transcode == k_transcode_ctx1_bias) &&
                             addressing.mode == 1 && !sl.packed && wb >= 8 && bx < w / 4 && by < h / 4) {
                             decode_ctx1<true>(block, slice + by * 4 * dl.row_pitch + bx * 8, dl.row_pitch,

@@ -109,6 +109,44 @@ uint32_t gpu_cmd_gather_depth(s_gpu_backend *gpu, s_gpu_image *source, s_gpu_ima
 }
 #endif
 
+#ifdef HALO3_DEV_MODE
+void vulkan_gpu_dev_postfx(s_gpu_backend *gpu, s_gpu_render_target *target,
+                           int prepare_glass, float tilt_shift_strength,
+                           const uint8_t *outline_mask, uint32_t outline_w, uint32_t outline_h,
+                           uint32_t outline_rgba);
+void vulkan_gpu_draw_overlay(s_gpu_backend *gpu, s_gpu_render_target *target,
+                             const uint8_t *atlas_rgba, uint32_t atlas_w, uint32_t atlas_h,
+                             uint32_t atlas_generation,
+                             const uint8_t *thumb_rgba, uint32_t thumb_w, uint32_t thumb_h,
+                             uint32_t thumb_generation,
+                             const s_gpu_overlay_vertex *verts, uint32_t vertex_count,
+                             const uint16_t *indices, uint32_t index_count,
+                             const s_gpu_overlay_cmd *cmds, uint32_t cmd_count);
+
+void gpu_cmd_dev_postfx(s_gpu_backend *gpu, s_gpu_render_target *target,
+                        int prepare_glass, float tilt_shift_strength,
+                        const uint8_t *outline_mask, uint32_t outline_w, uint32_t outline_h,
+                        uint32_t outline_rgba)
+{
+    vulkan_gpu_dev_postfx(gpu, target, prepare_glass, tilt_shift_strength,
+                          outline_mask, outline_w, outline_h, outline_rgba);
+}
+
+void gpu_cmd_draw_overlay(s_gpu_backend *gpu, s_gpu_render_target *target,
+                          const uint8_t *atlas_rgba, uint32_t atlas_w, uint32_t atlas_h,
+                          uint32_t atlas_generation,
+                          const uint8_t *thumb_rgba, uint32_t thumb_w, uint32_t thumb_h,
+                          uint32_t thumb_generation,
+                          const s_gpu_overlay_vertex *verts, uint32_t vertex_count,
+                          const uint16_t *indices, uint32_t index_count,
+                          const s_gpu_overlay_cmd *cmds, uint32_t cmd_count)
+{
+    vulkan_gpu_draw_overlay(gpu, target, atlas_rgba, atlas_w, atlas_h, atlas_generation,
+                            thumb_rgba, thumb_w, thumb_h, thumb_generation,
+                            verts, vertex_count, indices, index_count, cmds, cmd_count);
+}
+#endif
+
 // ---- selection ----
 
 uint32_t gpu_renderer_requested(void)

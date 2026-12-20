@@ -34,11 +34,14 @@ inline uint32_t *emulate(const uint32_t *code, size_t bytes, size_t *out_bytes)
         BranchConditional = 250,
         Kill = 252
     };
-    constexpr uint32_t first_location = 18; // free in the performance vertex outputs and fragment inputs
+    constexpr uint32_t first_location = 14; // free in the performance vertex outputs and fragment inputs (0..13)
     size_t words = bytes / 4;
     if (bytes % 4 || words < 5 || code[0] != 0x07230203 || !code[3] || code[3] > (1u << 22)) return nullptr;
     uint32_t stage = ~0u, entry = 0, clip = 0, f32 = 0, b1 = 0, f4 = 0, b4 = 0, ptr = 0;
     uint32_t uint_type = 0, index[4] = {}, next_id = code[3];
+    uint32_t conflict_ids[16] = {};
+    uint32_t conflict_id_count = 0;
+    bool has_position = false, varying_conflict = false;
     size_t annotations = 0, declarations = 0, prologue = 0, entry_label = 0;
     bool in_entry = false, after_label = false;
     for (size_t i = 5; i < words;) {
@@ -51,9 +54,20 @@ inline uint32_t *emulate(const uint32_t *code, size_t bytes, size_t *out_bytes)
             entry = p[2];
         }
         if (!annotations && op >= 19 && op <= 39) annotations = i;
+        if (op == Decorate && n == 4 && p[2] == 11 && p[3] == 0) has_position = true;
+        if (op == 72 /* MemberDecorate */ && n == 5 && p[3] == 11 && p[4] == 0) has_position = true;
         if (op == Decorate && n == 4 && p[2] == 11 && p[3] == 3) clip = p[1];
-        if (op == Decorate && n == 4 && p[2] == 30 && (p[3] == first_location || p[3] == first_location + 1))
-            return nullptr; // a custom pack already occupies these varyings
+        if (op == Decorate && n == 4 && p[2] == 30 && (p[3] == first_location || p[3] == first_location + 1)) {
+            if (conflict_id_count < 16) conflict_ids[conflict_id_count++] = p[1];
+            else varying_conflict = true;
+        }
+        if (op == Variable && n >= 4 && conflict_id_count != 0) {
+            const uint32_t target_sc = stage == 0 ? 3u : 1u; // VS Output or PS Input
+            if (p[3] == target_sc) {
+                for (uint32_t c = 0; c < conflict_id_count; ++c)
+                    if (conflict_ids[c] == p[2]) varying_conflict = true;
+            }
+        }
         if (op == TypeFloat && n == 3 && p[2] == 32) f32 = p[1];
         if (op == TypeBool && n == 2) b1 = p[1];
         if (op == TypeInt && n == 4 && p[2] == 32 && !p[3]) uint_type = p[1];
@@ -78,6 +92,16 @@ inline uint32_t *emulate(const uint32_t *code, size_t bytes, size_t *out_bytes)
         }
         i += n;
     }
+    // Tessellation control-point VS (e.g., water patch VS -> HS) never writes BuiltIn Position
+    // and never feeds a fragment shader directly; keep it unchanged.
+    if (stage == 0 && !has_position && !clip) {
+        auto *copy = (uint32_t *)malloc(bytes);
+        if (!copy) return nullptr;
+        memcpy(copy, code, bytes);
+        *out_bytes = bytes;
+        return copy;
+    }
+    if (varying_conflict) return nullptr; // a custom pack already occupies these varyings
     if ((stage != 0 && stage != 4) || !prologue || !declarations || !annotations || (stage && clip)) return nullptr;
     // Every rewritten instruction is at most its original size; only the two interface
     // operands, declarations and entry prologue grow the module.

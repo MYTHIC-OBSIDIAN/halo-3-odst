@@ -1539,7 +1539,9 @@ void player_prepare_action(long player_index, struct player_action * action)
     SET_BIT(action->action_flags,6,secondary && !was_secondary);
     SET_BIT(action->action_flags,7,!secondary && was_secondary);
     SET_BIT(player->previous_triggers,4,secondary);
-    SET_BIT(action->action_flags,10,tertiary && !was_tertiary);
+#if defined(_XBOX) && !defined(__clang__)
+    SET_BIT(action->action_flags,k_player_action_flag_suppress_reload,tertiary && !was_tertiary);
+#endif
     SET_BIT(action->action_flags,11,!tertiary && was_tertiary);
     SET_BIT(player->previous_triggers,8,tertiary);
     if (player->flags & 16) {
@@ -1551,7 +1553,11 @@ void player_prepare_action(long player_index, struct player_action * action)
         SET_BIT(player->flags,5,secondary);
     }
     if (player->flags & 64) {
+#if !defined(_XBOX) || defined(__clang__)
+        action->action_flags &= ~(3840 & ~FLAG(k_player_action_flag_suppress_reload));
+#else
         action->action_flags &= ~3840;
+#endif
         SET_BIT(player->flags,6,secondary);
     }
 }
@@ -4778,6 +4784,9 @@ void player_submit_actions(long player_index, long unit_index, player_action *ac
     }
 
     if (TEST_BIT(action->action_flags, 2)
+#if !defined(_XBOX) || defined(__clang__)
+        && !TEST_BIT(action->action_flags, k_player_action_flag_suppress_reload)
+#endif
         && players_submit_unit_inventory_get_weapon(unit_index, ((unit_datum *)object_get(unit_index))->unit.current_weapon_set.weapon_indices[0]) != NONE) {
         action->action_flags &= ~FLAG(2);
         action->flags |= FLAG(29);

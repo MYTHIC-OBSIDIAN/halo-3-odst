@@ -233,26 +233,14 @@ PORT_VMX_INLINE __vector4 port_vmx_vmulfp(__vector4 VRA, __vector4 VRB)
 
 PORT_VMX_INLINE __vector4 port_vmx_vmaddfp(__vector4 VRA, __vector4 VRB, __vector4 VRC)
 {
-#if defined(__aarch64__)
-    port_v4sf a = port_vmx_flush(port_vmx_to_v4sf(VRA));
-    port_v4sf b = port_vmx_flush(port_vmx_to_v4sf(VRB));
-    port_v4sf c = port_vmx_flush(port_vmx_to_v4sf(VRC));
-    return port_vmx_from_v4sf(port_vmx_flush(__builtin_elementwise_fma(a, b, c)));
-#else
+    // Match x86-64 double-rounding (-ffp-contract=off) across both x86-64 and ARM64 so
+    // cross-architecture co-op lockstep physics stays bit-identical.
     return port_vmx_from_v4sf(port_vmx_to_v4sf(VRA) * port_vmx_to_v4sf(VRB) + port_vmx_to_v4sf(VRC));
-#endif
 }
 
 PORT_VMX_INLINE __vector4 port_vmx_vnmsubfp(__vector4 VRA, __vector4 VRB, __vector4 VRC)
 {
-#if defined(__aarch64__)
-    port_v4sf a = port_vmx_flush(port_vmx_to_v4sf(VRA));
-    port_v4sf b = port_vmx_flush(port_vmx_to_v4sf(VRB));
-    port_v4sf c = port_vmx_flush(port_vmx_to_v4sf(VRC));
-    return port_vmx_from_v4sf(port_vmx_flush(-__builtin_elementwise_fma(a, b, -c)));
-#else
     return port_vmx_from_v4sf(-(port_vmx_to_v4sf(VRA) * port_vmx_to_v4sf(VRB) - port_vmx_to_v4sf(VRC)));
-#endif
 }
 
 PORT_VMX_INLINE __vector4 port_vmx_vmsum3fp(__vector4 VRA, __vector4 VRB)
@@ -433,6 +421,24 @@ PORT_VMX_INLINE __vector4 port_vmx_vpermwi(__vector4 VRB, unsigned int imm)
 
 PORT_VMX_INLINE __vector4 port_vmx_vperm(__vector4 VRA, __vector4 VRB, __vector4 VRC)
 {
+#if defined(__aarch64__)
+    typedef unsigned char port_v16u8 __attribute__((vector_size(16), aligned(4)));
+    port_v16u8 a, b, cv, lo, hi;
+    __builtin_memcpy(&a, &VRA, 16);
+    __builtin_memcpy(&b, &VRB, 16);
+    __builtin_memcpy(&cv, &VRC, 16);
+    const port_v16u8 m1f = { 0x1f,0x1f,0x1f,0x1f, 0x1f,0x1f,0x1f,0x1f, 0x1f,0x1f,0x1f,0x1f, 0x1f,0x1f,0x1f,0x1f };
+    const port_v16u8 m03 = { 3,3,3,3, 3,3,3,3, 3,3,3,3, 3,3,3,3 };
+    const port_v16u8 m10 = { 0x10,0x10,0x10,0x10, 0x10,0x10,0x10,0x10, 0x10,0x10,0x10,0x10, 0x10,0x10,0x10,0x10 };
+    port_v16u8 idx_a = (cv & m1f) ^ m03;
+    port_v16u8 idx_b = idx_a ^ m10;
+    __asm__("tbl %0.16b, {%1.16b}, %2.16b" : "=w"(lo) : "w"(a), "w"(idx_a));
+    __asm__("tbl %0.16b, {%1.16b}, %2.16b" : "=w"(hi) : "w"(b), "w"(idx_b));
+    port_v16u8 res = lo | hi;
+    __vector4 r;
+    __builtin_memcpy(&r, &res, 16);
+    return r;
+#else
     unsigned char bytes[32];
     unsigned char cv[16], out[16];
     __builtin_memcpy(bytes, &VRA, 16);
@@ -443,6 +449,148 @@ PORT_VMX_INLINE __vector4 port_vmx_vperm(__vector4 VRA, __vector4 VRB, __vector4
     __vector4 r;
     __builtin_memcpy(&r, out, 16);
     return r;
+#endif
+}
+
+PORT_VMX_INLINE __vector4 port_vmx_vsplth(__vector4 VRB, unsigned int UIM)
+{
+    typedef unsigned short port_v8u16 __attribute__((vector_size(16), aligned(4)));
+    port_v8u16 h;
+    __builtin_memcpy(&h, &VRB, 16);
+    unsigned short val = h[UIM & 7u];
+    port_v8u16 r = { val, val, val, val, val, val, val, val };
+    __vector4 out;
+    __builtin_memcpy(&out, &r, 16);
+    return out;
+}
+
+PORT_VMX_INLINE __vector4 port_vmx_vmrghh(__vector4 VRA, __vector4 VRB)
+{
+    typedef unsigned short port_v8u16 __attribute__((vector_size(16), aligned(4)));
+    port_v8u16 a, b;
+    __builtin_memcpy(&a, &VRA, 16);
+    __builtin_memcpy(&b, &VRB, 16);
+    port_v8u16 r = __builtin_shufflevector(a, b, 0, 8, 1, 9, 2, 10, 3, 11);
+    __vector4 out;
+    __builtin_memcpy(&out, &r, 16);
+    return out;
+}
+
+PORT_VMX_INLINE __vector4 port_vmx_vpkuwus(__vector4 VRA, __vector4 VRB)
+{
+    typedef unsigned short port_v8u16 __attribute__((vector_size(16), aligned(4)));
+    port_v4su a = port_vmx_to_v4su(VRA);
+    port_v4su b = port_vmx_to_v4su(VRB);
+    port_v4su lim = { 0xffffu, 0xffffu, 0xffffu, 0xffffu };
+    port_v4su ma = port_vmx_i32_to_u32(a > lim);
+    port_v4su mb = port_vmx_i32_to_u32(b > lim);
+    a = (a & ~ma) | (lim & ma);
+    b = (b & ~mb) | (lim & mb);
+    port_v8u16 r = {
+        (unsigned short)a[0], (unsigned short)a[1], (unsigned short)a[2], (unsigned short)a[3],
+        (unsigned short)b[0], (unsigned short)b[1], (unsigned short)b[2], (unsigned short)b[3]
+    };
+    __vector4 out;
+    __builtin_memcpy(&out, &r, 16);
+    return out;
+}
+
+PORT_VMX_INLINE float port_vmx_xbox_half_to_float(unsigned short value)
+{
+    unsigned int mantissa = (unsigned int)(value & 0x03ffu);
+    unsigned int exponent;
+    if ((value & 0x7c00u) != 0) {
+        exponent = (unsigned int)((value >> 10) & 0x1fu);
+    } else if (mantissa != 0) {
+        exponent = 1u;
+        do {
+            exponent--;
+            mantissa <<= 1;
+        } while ((mantissa & 0x0400u) == 0);
+        mantissa &= 0x03ffu;
+    } else {
+        exponent = (unsigned int)-112;
+    }
+    unsigned int bits = ((unsigned int)(value & 0x8000u) << 16) | ((exponent + 112u) << 23) | (mantissa << 13);
+    float f;
+    __builtin_memcpy(&f, &bits, 4);
+    return f;
+}
+
+PORT_VMX_INLINE __vector4 port_vmx_vupkd3d(__vector4 VRB, __VECTOR_PACK_TYPES DT)
+{
+    __vector4 out = { 0.0f, 0.0f, 0.0f, 1.0f };
+    switch (DT) {
+    case VPACK_D3DCOLOR: {
+        unsigned int c = VRB.u[3];
+        out.u[0] = 0x3f800000u | ((c >> 16) & 0xffu);
+        out.u[1] = 0x3f800000u | ((c >> 8)  & 0xffu);
+        out.u[2] = 0x3f800000u | (c         & 0xffu);
+        out.u[3] = 0x3f800000u | ((c >> 24) & 0xffu);
+        break;
+    }
+    case VPACK_NORMSHORT2: {
+        short s[2];
+        __builtin_memcpy(s, &VRB.u[3], 4);
+        out.u[0] = 0x40400000u + (int)s[0];
+        out.u[1] = 0x40400000u + (int)s[1];
+        out.v[2] = 0.0f;
+        out.v[3] = 1.0f;
+        break;
+    }
+    case VPACK_NORMPACKED32: {
+        unsigned int p = VRB.u[3];
+        int x = ((int)(p << 22)) >> 22;
+        int y = ((int)(p << 12)) >> 22;
+        int z = ((int)(p << 2))  >> 22;
+        unsigned int w = p >> 30;
+        out.u[0] = 0x40400000u + x;
+        out.u[1] = 0x40400000u + y;
+        out.u[2] = 0x40400000u + z;
+        out.u[3] = 0x3f800000u | w;
+        break;
+    }
+    case VPACK_FLOAT16_2: {
+        unsigned short h[2];
+        __builtin_memcpy(h, &VRB.u[3], 4);
+        out.v[0] = port_vmx_xbox_half_to_float(h[0]);
+        out.v[1] = port_vmx_xbox_half_to_float(h[1]);
+        out.v[2] = 0.0f;
+        out.v[3] = 1.0f;
+        break;
+    }
+    case VPACK_NORMSHORT4: {
+        typedef short port_v4i16 __attribute__((vector_size(8), aligned(4)));
+        port_v4i16 s;
+        __builtin_memcpy(&s, &VRB.u[2], 8);
+        port_v4si w = __builtin_convertvector(s, port_v4si);
+        port_v4su bias = { 0x40400000u, 0x40400000u, 0x40400000u, 0x40400000u };
+        return port_vmx_from_v4su(bias + port_vmx_i32_to_u32(w));
+    }
+    case VPACK_FLOAT16_4: {
+        unsigned short h[4];
+        __builtin_memcpy(h, &VRB.u[2], 8);
+        out.v[0] = port_vmx_xbox_half_to_float(h[0]);
+        out.v[1] = port_vmx_xbox_half_to_float(h[1]);
+        out.v[2] = port_vmx_xbox_half_to_float(h[2]);
+        out.v[3] = port_vmx_xbox_half_to_float(h[3]);
+        break;
+    }
+    case VPACK_NORMPACKED64: {
+        unsigned long long p;
+        __builtin_memcpy(&p, &VRB.u[2], 8);
+        int x = ((int)((unsigned int)p << 12)) >> 12;
+        int y = ((int)((unsigned int)(p >> 20) << 12)) >> 12;
+        int z = ((int)((unsigned int)(p >> 40) << 12)) >> 12;
+        unsigned int w = (unsigned int)(p >> 60);
+        out.u[0] = 0x40400000u + x;
+        out.u[1] = 0x40400000u + y;
+        out.u[2] = 0x40400000u + z;
+        out.u[3] = 0x3f800000u | w;
+        break;
+    }
+    }
+    return out;
 }
 
 PORT_VMX_INLINE __vector4 port_vmx_vrlimi(__vector4 VRT, __vector4 VRB, unsigned int WMASK, unsigned int SHW)
@@ -614,6 +762,10 @@ static inline __vector4 port_vmx_vctsxs(__vector4 VRB, unsigned int scale)
 #define __vmrglw(a, b) port_vmx_vmrglw((a), (b))
 #define __vpermwi(b, uim) port_vmx_vpermwi((b), (uim))
 #define __vperm(a, b, c) port_vmx_vperm((a), (b), (c))
+#define __vsplth(b, uim) port_vmx_vsplth((b), (uim))
+#define __vmrghh(a, b) port_vmx_vmrghh((a), (b))
+#define __vpkuwus(a, b) port_vmx_vpkuwus((a), (b))
+#define __vupkd3d(b, dt) port_vmx_vupkd3d((b), (dt))
 #define __vrlimi(t, b, wmask, shw) port_vmx_vrlimi((t), (b), (wmask), (shw))
 #define __vsldoi(a, b, shb) port_vmx_vsldoi((a), (b), (shb))
 #define __vcfsx(b, scale) port_vmx_vcfsx((b), (scale))
@@ -635,8 +787,12 @@ static inline __vector4 port_vmx_vctsxs(__vector4 VRB, unsigned int scale)
 
 #undef __loadunalignedvector
 #undef __storeunalignedvector
+#undef __loadunalignedvectorelement
 #define __loadunalignedvector(ptr) port_vmx_load16((ptr))
 #define __storeunalignedvector(v, ptr) port_vmx_store16((ptr), (v))
+#define __loadunalignedvectorelement(v, ptr, dstelem) do { \
+    __builtin_memcpy(&(v).u[(unsigned int)(dstelem) & 3u], (ptr), 4); \
+} while (0)
 
 #if defined(__ELF__) && !defined(__ANDROID__)
 #ifdef __cplusplus
@@ -655,6 +811,28 @@ PORT_VMX_INLINE __vector4 port_vmx_get_reg(int reg)
 PORT_VMX_INLINE void port_vmx_set_reg(int reg, __vector4 val)
 {
     __builtin_memcpy(port_tls_vmx_regs + ((unsigned int)(reg & 127) << 4), &val, 16);
+}
+#define __VMXGetReg(reg) port_vmx_get_reg((reg))
+#define __VMXSetReg(reg, val) port_vmx_set_reg((reg), (val))
+#elif defined(__ANDROID__)
+#ifdef __cplusplus
+extern "C" {
+#endif
+// Returns the current thread's 128-entry VMX register bank (constant for the thread's lifetime),
+// allowing LLVM to hoist the TLS lookup out of Havok's constraint solver inner loops.
+extern unsigned char *port_vmx_reg_bank(void) __attribute__((const));
+#ifdef __cplusplus
+}
+#endif
+PORT_VMX_INLINE __vector4 port_vmx_get_reg(int reg)
+{
+    __vector4 v;
+    __builtin_memcpy(&v, port_vmx_reg_bank() + ((unsigned int)(reg & 127) << 4), 16);
+    return v;
+}
+PORT_VMX_INLINE void port_vmx_set_reg(int reg, __vector4 val)
+{
+    __builtin_memcpy(port_vmx_reg_bank() + ((unsigned int)(reg & 127) << 4), &val, 16);
 }
 #define __VMXGetReg(reg) port_vmx_get_reg((reg))
 #define __VMXSetReg(reg, val) port_vmx_set_reg((reg), (val))

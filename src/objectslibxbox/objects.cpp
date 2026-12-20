@@ -5934,6 +5934,8 @@ extern "C" void objects_flush_tracked_accelerations(void)
 void object_reinitialize_from_placement(long object_index, object_placement_data *placement, bool force)
 {
     object_datum *object = ((object_datum *)object_get_and_verify_type(object_index, -1));
+    // ODST 0x82272700..0x82272720: re-apply placement_data->flags bit 8 (vision_mode_disabled).
+    object->vision_mode_disabled = ((placement->flags >> 8) & 1) != 0;
     object->bsp_placement_policy = placement->bsp_placement_policy;
     object_choose_variant(object_index, placement->model_variant_index);
     object_choose_initial_permutation(object_index, placement->region_permutation_flags,
@@ -7675,7 +7677,8 @@ long object_new(object_placement_data *data)
             object_set_damage_owner(object_index, &data->damage_owner, true);
             object->variant_index = -1;
             object->structure_bsp_fake_lightprobe_index = -1;
-            object->vision_mode_disabled = false;
+            // ODST 0x82271a98..0x82271aac: placement_data->flags bit 8 sets object->vision_mode_disabled.
+            object->vision_mode_disabled = ((data->flags >> 8) & 1) != 0;
             object->havok_component_index = -1;
             object->physics_flags = 0;
             if ((bool)((definition->flags >> 14) & 1))

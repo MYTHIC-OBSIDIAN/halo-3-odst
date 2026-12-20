@@ -11,32 +11,109 @@ import java.util.*;
 import java.util.regex.*;
 
 final class Release {
-    private static final Pattern VERSION = Pattern.compile("v?(\\d+)\\.(\\d+)\\.(\\d+)(?:\\.(\\d+))?(?:-(\\d+)-g[0-9a-fA-F]+)?(?:-dirty)?");
-    private static final Pattern PRERELEASE_CURRENT = Pattern.compile("v?(\\d+)\\.(\\d+)\\.(\\d+)(?:\\.(\\d+))?-(?:alpha|beta|rc)(?:\\.\\d+)*(?:-(\\d+)-g[0-9a-fA-F]+)?(?:-dirty)?");
+    private static final Pattern GIT_DESCRIBE = Pattern.compile("-(\\d+)-g[0-9a-fA-F]+$");
+    private static final Pattern CORE_VERSION = Pattern.compile("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:\\.(\\d+))?(?:-([0-9A-Za-z][0-9A-Za-z.-]*))?$");
+    private static final Pattern ALPHA_NUM = Pattern.compile("^([A-Za-z-]+)(\\d+)$");
     static final Pattern SEED = Pattern.compile("pipeline_keys\\.v2\\.[0-9a-fA-F]{8}\\.bin");
     static final String CHECKSUMS = "SHA256SUMS.txt";
     static final String ARM64_APK = "Halo3ODST-Android-arm64.apk";
     final String tag;
+    final boolean prerelease;
     final List<Asset> data = new ArrayList<>();
     Asset apk, sums, apkSum;
 
+    private static final class ParsedVersion {
+        final BigInteger[] nums;
+        final boolean prerelease;
+        final List<Object> tokens;
+        final BigInteger dist;
+
+        ParsedVersion(BigInteger[] nums, boolean prerelease, List<Object> tokens, BigInteger dist) {
+            this.nums = nums;
+            this.prerelease = prerelease;
+            this.tokens = tokens;
+            this.dist = dist;
+        }
+
+        int compareTo(ParsedVersion other) {
+            for (int i = 0; i < 4; i++) {
+                int cmp = nums[i].compareTo(other.nums[i]);
+                if (cmp != 0) return cmp;
+            }
+            if (prerelease != other.prerelease) return prerelease ? -1 : 1;
+            int n = Math.min(tokens.size(), other.tokens.size());
+            for (int i = 0; i < n; i++) {
+                Object a = tokens.get(i), b = other.tokens.get(i);
+                boolean aNum = a instanceof BigInteger, bNum = b instanceof BigInteger;
+                if (aNum && bNum) {
+                    int cmp = ((BigInteger)a).compareTo((BigInteger)b);
+                    if (cmp != 0) return cmp;
+                } else if (aNum != bNum) {
+                    return aNum ? -1 : 1;
+                } else {
+                    int cmp = ((String)a).compareTo((String)b);
+                    if (cmp != 0) return cmp;
+                }
+            }
+            int sizeCmp = Integer.compare(tokens.size(), other.tokens.size());
+            if (sizeCmp != 0) return sizeCmp;
+            return dist.compareTo(other.dist);
+        }
+    }
+
+    private static ParsedVersion parseVersion(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        if (s.endsWith("-dirty")) s = s.substring(0, s.length() - 6);
+        BigInteger dist = BigInteger.ZERO;
+        Matcher git = GIT_DESCRIBE.matcher(s);
+        if (git.find()) {
+            dist = new BigInteger(git.group(1));
+            s = s.substring(0, git.start());
+        }
+        Matcher m = CORE_VERSION.matcher(s);
+        if (!m.matches()) return null;
+        BigInteger[] nums = new BigInteger[4];
+        for (int i = 0; i < 4; i++) {
+            nums[i] = new BigInteger(m.group(i + 1) == null ? "0" : m.group(i + 1));
+        }
+        String pre = m.group(5);
+        List<Object> tokens = new ArrayList<>();
+        if (pre != null && !pre.isEmpty()) {
+            for (String part : pre.split("\\.")) {
+                if (part.isEmpty()) return null;
+                if (part.matches("\\d+")) {
+                    tokens.add(new BigInteger(part));
+                } else {
+                    Matcher an = ALPHA_NUM.matcher(part);
+                    if (an.matches()) {
+                        tokens.add(an.group(1).toLowerCase(Locale.ROOT));
+                        tokens.add(new BigInteger(an.group(2)));
+                    } else {
+                        tokens.add(part.toLowerCase(Locale.ROOT));
+                    }
+                }
+            }
+        }
+        return new ParsedVersion(nums, !tokens.isEmpty(), tokens, dist);
+    }
+
     static boolean newer(String candidate, String current) {
-        Matcher a = VERSION.matcher(candidate);
-        if (!a.matches()) return false;
-        Matcher b = VERSION.matcher(current);
-        boolean currentPre = false;
-        if (!b.matches()) {
-            b = PRERELEASE_CURRENT.matcher(current);
-            if (!b.matches()) return false;
-            currentPre = true;
-        }
-        for (int i = 1; i <= 5; i++) {
-            BigInteger x = new BigInteger(a.group(i) == null ? "0" : a.group(i));
-            BigInteger y = new BigInteger(b.group(i) == null ? "0" : b.group(i));
-            int cmp = x.compareTo(y);
-            if (cmp != 0) return cmp > 0;
-        }
-        return currentPre;
+        return newer(candidate, current, false);
+    }
+
+    static boolean newer(String candidate, String current, boolean includePrereleases) {
+        ParsedVersion a = parseVersion(candidate);
+        ParsedVersion b = parseVersion(current);
+        if (a == null || b == null) return false;
+        if (a.prerelease && !includePrereleases) return false;
+        return a.compareTo(b) > 0;
+    }
+
+    static boolean sameVersion(String a, String b) {
+        ParsedVersion pa = parseVersion(a);
+        ParsedVersion pb = parseVersion(b);
+        return pa != null && pb != null && pa.compareTo(pb) == 0;
     }
 
     static URL url(String address) throws IOException {
@@ -77,14 +154,14 @@ final class Release {
         }
     }
 
-    private static JSONObject pickRelease(String json) throws IOException, JSONException {
+    private static JSONObject pickRelease(String json, boolean includePrereleases) throws IOException, JSONException {
         String trimmed = json.trim();
         if (!trimmed.startsWith("[")) return new JSONObject(trimmed);
         JSONArray list = new JSONArray(trimmed);
         JSONObject fallback = null;
         for (int i = 0; i < list.length(); i++) {
             JSONObject cand = list.getJSONObject(i);
-            if (cand.optBoolean("draft") || cand.optBoolean("prerelease")) continue;
+            if (cand.optBoolean("draft") || (!includePrereleases && cand.optBoolean("prerelease"))) continue;
             if (fallback == null) fallback = cand;
             JSONArray assets = cand.optJSONArray("assets");
             if (assets == null) continue;
@@ -100,8 +177,13 @@ final class Release {
     }
 
     Release(String json) throws IOException, JSONException {
-        JSONObject release = pickRelease(json);
+        this(json, false);
+    }
+
+    Release(String json, boolean includePrereleases) throws IOException, JSONException {
+        JSONObject release = pickRelease(json, includePrereleases);
         tag = release.getString("tag_name");
+        prerelease = release.optBoolean("prerelease", false);
         JSONArray assets = release.getJSONArray("assets");
         Set<String> names = new HashSet<>();
         int best = 0;

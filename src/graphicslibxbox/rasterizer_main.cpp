@@ -33,6 +33,8 @@
 #include "rasterizer/rasterizer_implicit_geometry.h"
 #include "rasterizer/rasterizer_implicit_geometry_types.h"
 #include "rasterizer/rasterizer_main.h"
+#include "rasterizer/rasterizer_globals.h"
+#include "render/render_water_globals.h"
 #include "rasterizer/rasterizer_dynamic_render_targets.h"
 #include "rasterizer/rasterizer_resource_definitions.h"
 #include "cache/cache_file_tag_resource_runtime.h"
@@ -1043,6 +1045,9 @@ static __forceinline void rasterizer_main_profile_initialize_for_new_map()
 // @address 0x4478c8 ?initialize_for_new_map@c_rasterizer@@SAXXZ
 void c_rasterizer::initialize_for_new_map()
 {
+    // ODST 0x821a0548..0x821a054c: restore the default clip planes on every new map load.
+    global_z_near = 0.0078125f;
+    g_render_far_plane = 10240.0f;
     rasterizer_main_lens_flares_reset();
     rasterizer_main_profile_initialize_for_new_map();
 }

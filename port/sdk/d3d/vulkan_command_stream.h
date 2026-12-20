@@ -35,6 +35,7 @@ struct s_vulkan_command_stream {
         PFN_vkCmdSetDepthWriteEnable set_depth_write_enable;
         PFN_vkCmdSetDepthCompareOp set_depth_compare_op;
         PFN_vkCmdSetStencilTestEnable set_stencil_test_enable;
+        PFN_vkCmdBindVertexBuffers bind_vertex_buffers;
     };
     enum e_opcode : uint32_t {
         k_op_generic = 0,
@@ -101,6 +102,8 @@ struct s_vulkan_command_stream {
     size_t used;
     uint64_t epoch;
     s_fast_dispatch dispatch;
+    void (*before_flush)(void *);
+    void *before_flush_ctx;
 
     static uint64_t aligned(uint64_t size) { return (size + 7u) & ~uint64_t(7); }
 
@@ -121,7 +124,10 @@ struct s_vulkan_command_stream {
                 const auto *bufs = reinterpret_cast<const VkBuffer *>(p + 1);
                 const auto *offs = reinterpret_cast<const VkDeviceSize *>(bufs + n);
                 const auto *strs = offs + n;
-                d.bind_vertex_buffers2(cb, p->first, n, bufs, offs, nullptr, strs);
+                if (d.bind_vertex_buffers2)
+                    d.bind_vertex_buffers2(cb, p->first, n, bufs, offs, nullptr, strs);
+                else
+                    d.bind_vertex_buffers(cb, p->first, n, bufs, offs);
                 break;
             }
             case k_op_bind_ib: {
@@ -185,6 +191,7 @@ struct s_vulkan_command_stream {
 
     void flush()
     {
+        if (before_flush) before_flush(before_flush_ctx);
         replay(data, used, primary, dispatch);
         used = 0;
         ++epoch;
@@ -235,8 +242,10 @@ struct s_vulkan_command_stream {
             bufs[0] = buffer;
             offs[0] = offset;
             offs[1] = stride;
-        } else {
+        } else if (dispatch.bind_vertex_buffers2) {
             dispatch.bind_vertex_buffers2(cmd, binding, 1u, &buffer, &offset, nullptr, &stride);
+        } else {
+            dispatch.bind_vertex_buffers(cmd, binding, 1u, &buffer, &offset);
         }
     }
 
@@ -254,8 +263,10 @@ struct s_vulkan_command_stream {
             memcpy(bufs, buffers, size_t(count) * sizeof(VkBuffer));
             memcpy(offs, offsets, size_t(count) * sizeof(VkDeviceSize));
             memcpy(strs, strides, size_t(count) * sizeof(VkDeviceSize));
-        } else {
+        } else if (dispatch.bind_vertex_buffers2) {
             dispatch.bind_vertex_buffers2(cmd, first, count, buffers, offsets, nullptr, strides);
+        } else {
+            dispatch.bind_vertex_buffers(cmd, first, count, buffers, offsets);
         }
     }
 

@@ -20,6 +20,7 @@ jobs="8"
 ms_map=""
 deny_list=""
 keep_exports="0"
+emulated_tls="0"
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -33,6 +34,7 @@ while [ $# -gt 0 ]; do
     --ms-map) ms_map=$2; shift 2 ;;
     --deny-list) deny_list=$2; shift 2 ;;
     --keep-exports) keep_exports=$2; shift 2 ;;
+    --emulated-tls) emulated_tls=$2; shift 2 ;;
     *) echo "lto-ms-elf.sh: unknown arg $1" >&2; exit 2 ;;
   esac
 done
@@ -108,7 +110,7 @@ xargs -a "$bc_list" -s 1048576 "$llvm_lto2" dump-symtab > "$symtab"
 
 # Build llvm-lto2 resolution response file.
 rsp="$out_dir/lto.rsp"
-awk -v opt="$opt_level" -v jobs="$jobs" -v cache="$cache_dir" -v out_obj="$raw_dir/ms_lto.o" -v keep="$keep_exports" '
+awk -v opt="$opt_level" -v jobs="$jobs" -v cache="$cache_dir" -v out_obj="$raw_dir/ms_lto.o" -v keep="$keep_exports" -v emutls="$emulated_tls" '
   FILENAME == ARGV[1] { ext[$0] = 1; next }
   FILENAME == ARGV[2] { files[++nfiles] = $0; next }
   /^version:/ { cur++; next }
@@ -135,7 +137,12 @@ awk -v opt="$opt_level" -v jobs="$jobs" -v cache="$cache_dir" -v out_obj="$raw_d
       exit 1
     }
     printf "-O%s\n", opt
-    printf "-relocation-model=static\n"
+    if (emutls == "1") {
+      printf "-relocation-model=pic\n"
+      printf "--emulated-tls\n"
+    } else {
+      printf "-relocation-model=static\n"
+    }
     printf "-thinlto-threads=%s\n", jobs
     if (cache != "") printf "-cache-dir=%s\n", cache
     printf "-o\n%s\n", out_obj

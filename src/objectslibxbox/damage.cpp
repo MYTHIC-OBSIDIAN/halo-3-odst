@@ -4184,6 +4184,24 @@ bool object_damage_update(long object_index)
                     object->m_damage_flags.set(_object_shield_charging_bit, true);
                 }
             }
+#if defined(HALO3_64BIT)
+            // ODST 0x820ec2b4: overshield (shield_vitality > maximum_shield) decays in all game modes
+            // (not only multiplayer) over 2.0s per overshield unit (overshield / (tick_rate * 2.0f)).
+            // On Coastal Highway (l300), olifaunt_run02 sets shield_vitality = 4.0, which smoothly
+            // fades 4.0 -> 1.0 over 3.0 seconds instead of staying stuck neon blue until the Scorpion.
+            else if (object->shield_vitality > maximum_shield)
+            {
+                float excess_shield = object->shield_vitality - maximum_shield;
+                float decay = overshield / (damage_tick_rate() * 2.0f);
+                object->m_damage_flags.set(_object_shield_charging_bit, false);
+                if (decay > excess_shield)
+                    object->shield_vitality = maximum_shield;
+                else
+                    object->shield_vitality -= decay;
+                simulation_action_object_update(object_index, 128);
+                update = true;
+            }
+#else
             else if (object->shield_vitality > maximum_shield && game_is_multiplayer())
             {
                 float excess_shield = object->shield_vitality - 1.0f;
@@ -4196,6 +4214,7 @@ bool object_damage_update(long object_index)
                 simulation_action_object_update(object_index, 128);
                 update = true;
             }
+#endif
             else if (object->m_damage_flags.test(_object_shield_charging_bit) || object->shield_vitality < maximum_shield || decay_shield)
             {
                 if (object->shield_stun_ticks == 0)

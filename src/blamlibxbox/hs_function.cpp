@@ -2188,8 +2188,10 @@ static __forceinline void hs_object_set_shield(long object_index, float shield_a
 {
     if (object_index != -1) {
         object_datum *object = object_get(object_index);
-        shield_amount = hs_function_pin_real(shield_amount, 0.0f, 1.0f);
-        object->shield_vitality = object->maximum_shield_vitality * shield_amount;
+        // ODST 0x824248d0: stores normalized shield vitality directly, pinned to [0, 4]
+        // (Halo 3 multiplied by maximum_shield_vitality, which gave Coastal Highway's Olifant
+        // 5000.0 overshield vitality and saturated its shield_impact shader to solid neon blue).
+        object->shield_vitality = hs_function_pin_real(shield_amount, 0.0f, 4.0f);
     }
 }
 }
@@ -4283,8 +4285,8 @@ static __forceinline void device_animate_position(long device_index, float posit
 {
     if (device_index != -1) {
         device_datum *device = (device_datum *)object_try_and_get_and_verify_type(device_index, 0x4190);
-        if (device && (device->device_flags & 0x8)) {
-            device->device_flags &= ~0x20;
+        if (device && (device->device_flags & 0x10)) {
+            device->device_flags &= ~0x40UL;
             setup_device_animation_control(&device->position_control, position, duration, acceleration_duration, deceleration_duration,
                 interpolate ? device->position_control.velocity : 0.0f, 0.0f);
             object_wake(device_index);
@@ -4311,8 +4313,8 @@ static __forceinline void device_animate_overlay(long device_index, float positi
 {
     if (device_index != -1) {
         device_datum *device = (device_datum *)object_try_and_get_and_verify_type(device_index, 0x4190);
-        if (device && (device->device_flags & 0x10)) {
-            device->device_flags &= ~0x40;
+        if (device && (device->device_flags & 0x20)) {
+            device->device_flags &= ~0x80UL;
             setup_device_animation_control(&device->power_and_overlay_control, position, duration, acceleration_duration, deceleration_duration,
                 0.0f, 0.0f);
             object_wake(device_index);

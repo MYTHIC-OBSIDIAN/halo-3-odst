@@ -10,7 +10,9 @@ enum e_machine_flags
     _machine_flag_4 = 4,
     _machine_flag_5 = 5,
     _machine_flag_6 = 6,
-    _machine_flag_7 = 7
+    _machine_flag_7 = 7,
+    _machine_flag_8 = 8,
+    _machine_flag_9 = 9
 };
 struct s_machine_datum : device_datum
 {

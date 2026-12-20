@@ -2,13 +2,14 @@
 #define STRUCTURES_STRUCTURE_BSP_FAKE_LIGHTPROBE_H
 
 #include <stddef.h>
-#include "objects/object_reference_types.h"
+#include "scenario/scenario_objects.h"
 
 // objects.cpp indexes this serialized block at a 92-byte stride and compares
 // the leading identifier. Preserve the unread lighting payload verbatim.
+// Tags store ODST object-type ordinals, so use s_scenario_object_identifier.
 struct s_structure_bsp_fake_lightprobe
 {
-    c_object_identifier object_identifier;
+    s_scenario_object_identifier object_identifier;
     char lighting_payload[92 - 8];
 };
 

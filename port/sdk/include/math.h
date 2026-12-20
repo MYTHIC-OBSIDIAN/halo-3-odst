@@ -18,6 +18,9 @@
 
 static __attribute__((always_inline)) inline double port_math_floor_impl(double _X)
 {
+#if defined(__aarch64__)
+    return __builtin_elementwise_floor(_X);
+#else
     unsigned long long bits;
     __builtin_memcpy(&bits, &_X, 8);
     if ((bits & 0x7fffffffffffffffULL) >= 0x4330000000000000ULL)
@@ -28,10 +31,14 @@ static __attribute__((always_inline)) inline double port_math_floor_impl(double 
     if (fi == 0.0 && (bits >> 63))
         return -0.0;
     return fi;
+#endif
 }
 
 static __attribute__((always_inline)) inline double port_math_ceil_impl(double _X)
 {
+#if defined(__aarch64__)
+    return __builtin_elementwise_ceil(_X);
+#else
     unsigned long long bits;
     __builtin_memcpy(&bits, &_X, 8);
     if ((bits & 0x7fffffffffffffffULL) >= 0x4330000000000000ULL)
@@ -42,10 +49,14 @@ static __attribute__((always_inline)) inline double port_math_ceil_impl(double _
     if (fi == 0.0 && (bits >> 63))
         return -0.0;
     return fi;
+#endif
 }
 
 static __attribute__((always_inline)) inline float port_math_floorf(float _X)
 {
+#if defined(__aarch64__)
+    return __builtin_elementwise_floor(_X);
+#else
     unsigned int bits;
     __builtin_memcpy(&bits, &_X, 4);
     if ((bits & 0x7fffffffu) >= 0x4b000000u)
@@ -56,10 +67,14 @@ static __attribute__((always_inline)) inline float port_math_floorf(float _X)
     if (fi == 0.0f && (bits >> 31))
         return -0.0f;
     return fi;
+#endif
 }
 
 static __attribute__((always_inline)) inline float port_math_ceilf(float _X)
 {
+#if defined(__aarch64__)
+    return __builtin_elementwise_ceil(_X);
+#else
     unsigned int bits;
     __builtin_memcpy(&bits, &_X, 4);
     if ((bits & 0x7fffffffu) >= 0x4b000000u)
@@ -70,6 +85,7 @@ static __attribute__((always_inline)) inline float port_math_ceilf(float _X)
     if (fi == 0.0f && (bits >> 31))
         return -0.0f;
     return fi;
+#endif
 }
 
 #ifdef __cplusplus

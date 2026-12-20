@@ -524,10 +524,13 @@ void motor_system_biped_physics_postupdate_moving(long biped_index, s_character_
     biped_physics_update_crouch(biped_index, output, crouch_flag);
     if (motor_system_biped_input_test_flag(biped->object.physics_flags, 7)) {
         if (biped->object.havok_component_index != -1) {
+            // ODST 0x820f64a4: combined biped+physics_model havok components (Engineers/Vergil)
+            // still drive desired velocities while active (motor_system_is_relaxed == 0).
+            short relaxed = motor_system_is_relaxed(biped_index);
             const c_havok_component *component = havok_component_get(biped->object.havok_component_index);
-            if (!motor_system_biped_is_physics_model_havok_component(component)) {
+            if (!motor_system_biped_is_physics_model_havok_component(component) || relaxed == 0) {
                 bool accelerating;
-                if (motor_system_is_relaxed(biped_index) != 0 || magnitude_squared3d(&input->acceleration) <= 0.0f)
+                if (relaxed != 0 || magnitude_squared3d(&input->acceleration) <= 0.0f)
                     accelerating = false;
                 else
                     accelerating = true;

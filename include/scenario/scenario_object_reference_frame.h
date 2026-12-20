@@ -2,13 +2,15 @@
 #define SCENARIO_SCENARIO_OBJECT_REFERENCE_FRAME_H
 
 #include <stddef.h>
-#include "objects/object_types.h"
+#include "scenario/scenario_objects.h"
 
 // Elements of scenario::object_reference_frames. March object_refresh_reference_frames
 // (82ec2d68) indexes 16-byte records and compares their object identifiers.
+// Tags store ODST object-type ordinals (machine=8, crate=11, giant=13), so use
+// s_scenario_object_identifier to translate them to native engine ordinals.
 struct s_scenario_object_reference_frame
 {
-    c_object_identifier identifier;
+    s_scenario_object_identifier identifier;
     short node_index;
     short axis;
     unsigned short flags;

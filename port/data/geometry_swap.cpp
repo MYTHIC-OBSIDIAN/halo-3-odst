@@ -2,6 +2,10 @@
 
 #include "data_crt.h"
 
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
+
 namespace {
 
 // MAKED3DDECLTYPE (the XDK's d3d9types.h): GPUVERTEXFORMAT | GPUENDIAN << 6 | GPUVERTEXSIGN << 8 |
@@ -80,28 +84,63 @@ const int8_t k_declaration_formats[PORT_GEOMETRY_VERTEX_BUFFER_DECLARATION_COUNT
 
 inline uint16_t load_u16(const uint8_t *p) { uint16_t v; memcpy(&v, p, 2); return v; }
 inline uint32_t load_u32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+inline uint64_t load_u64(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v; }
 inline void store_u16(uint8_t *p, uint16_t v) { memcpy(p, &v, 2); }
 inline void store_u32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
-inline uint16_t bswap16(uint16_t v) { return (uint16_t)((v >> 8) | (v << 8)); }
-inline uint32_t bswap32(uint32_t v)
+inline void store_u64(uint8_t *p, uint64_t v) { memcpy(p, &v, 8); }
+inline uint16_t bswap16(uint16_t v) { return __builtin_bswap16(v); }
+inline uint32_t bswap32(uint32_t v) { return __builtin_bswap32(v); }
+
+inline void swap_8in16(uint8_t *p, uint32_t size)
 {
-    return (v >> 24) | ((v >> 8) & 0xff00u) | ((v << 8) & 0xff0000u) | (v << 24);
+    uint32_t b = 0;
+#if defined(__aarch64__)
+    for (; b + 16u <= size; b += 16u)
+        vst1q_u8(p + b, vrev16q_u8(vld1q_u8(p + b)));
+#endif
+    for (; b + 8u <= size; b += 8u) {
+        const uint64_t v = load_u64(p + b);
+        store_u64(p + b, ((v & 0x00ff00ff00ff00ffull) << 8) | ((v >> 8) & 0x00ff00ff00ff00ffull));
+    }
+    for (; b + 2u <= size; b += 2u)
+        store_u16(p + b, bswap16(load_u16(p + b)));
+}
+
+inline void swap_8in32(uint8_t *p, uint32_t size)
+{
+    uint32_t b = 0;
+#if defined(__aarch64__)
+    for (; b + 16u <= size; b += 16u)
+        vst1q_u8(p + b, vrev32q_u8(vld1q_u8(p + b)));
+#endif
+    for (; b + 4u <= size; b += 4u)
+        store_u32(p + b, bswap32(load_u32(p + b)));
+}
+
+inline void swap_16in32(uint8_t *p, uint32_t size)
+{
+    uint32_t b = 0;
+#if defined(__aarch64__)
+    for (; b + 16u <= size; b += 16u)
+        vst1q_u16((uint16_t *)(p + b), vrev32q_u16(vld1q_u16((const uint16_t *)(p + b))));
+#endif
+    for (; b + 4u <= size; b += 4u) {
+        const uint32_t v = load_u32(p + b);
+        store_u32(p + b, (v >> 16) | (v << 16));
+    }
 }
 
 void swap_units(uint8_t *p, uint32_t size, uint32_t endian)
 {
     switch (endian) {
     case 1: // 8in16
-        for (uint32_t b = 0; b + 2 <= size; b += 2) store_u16(p + b, bswap16(load_u16(p + b)));
+        swap_8in16(p, size);
         break;
     case 2: // 8in32
-        for (uint32_t b = 0; b + 4 <= size; b += 4) store_u32(p + b, bswap32(load_u32(p + b)));
+        swap_8in32(p, size);
         break;
     case 3: // 16in32
-        for (uint32_t b = 0; b + 4 <= size; b += 4) {
-            uint32_t v = load_u32(p + b);
-            store_u32(p + b, (v >> 16) | (v << 16));
-        }
+        swap_16in32(p, size);
         break;
     default:
         break;
@@ -183,14 +222,39 @@ extern "C" uint32_t port_geometry_swap_vertices(uint32_t declaration, uint32_t s
     if ((uint64_t)vertex_count * stride > data_size)
         return k_port_geometry_size_mismatch;
 
-    uint32_t types[8], offsets[8], count = 0;
-    while (port_geometry_vertex_declaration_element(declaration, count, &types[count], &offsets[count]))
-        count++;
+    struct s_swap_run {
+        uint32_t offset, size, endian;
+    };
+    s_swap_run runs[8];
+    uint32_t run_count = 0;
+    uint32_t type = 0, offset = 0;
+    for (uint32_t i = 0; port_geometry_vertex_declaration_element(declaration, i, &type, &offset); i++) {
+        const uint32_t elem_size = port_geometry_decltype_size(type, NULL);
+        const uint32_t endian = (type >> 6) & 3u;
+        if (elem_size == 0 || endian == 0)
+            continue;
+        if (run_count != 0 && runs[run_count - 1].endian == endian &&
+            runs[run_count - 1].offset + runs[run_count - 1].size == offset) {
+            runs[run_count - 1].size += elem_size;
+        } else {
+            runs[run_count++] = { offset, elem_size, endian };
+        }
+    }
+    if (run_count == 0 || vertex_count == 0)
+        return k_port_geometry_ok;
 
     uint8_t *vertex = (uint8_t *)data;
-    for (uint32_t v = 0; v < vertex_count; v++, vertex += stride)
-        for (uint32_t e = 0; e < count; e++)
-            port_geometry_swap_element(types[e], vertex + offsets[e]);
+    // Fast path: when every byte of the vertex uses the same endianness (world, rigid, skinned,
+    // decorator, and most ODST vertex declarations), swap the whole buffer in one vectorized pass.
+    if (run_count == 1 && runs[0].offset == 0 && runs[0].size == stride) {
+        swap_units(vertex, vertex_count * stride, runs[0].endian);
+        return k_port_geometry_ok;
+    }
+
+    for (uint32_t v = 0; v < vertex_count; v++, vertex += stride) {
+        for (uint32_t r = 0; r < run_count; r++)
+            swap_units(vertex + runs[r].offset, runs[r].size, runs[r].endian);
+    }
     return k_port_geometry_ok;
 }
 

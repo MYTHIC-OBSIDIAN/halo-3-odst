@@ -40,6 +40,15 @@ PORT_HOST_IMPORT(unsigned long, WaitForSingleObject, 8, (void *handle, unsigned 
 
 __declspec(dllimport) char *__cdecl getenv(const char *name);
 __declspec(dllimport) int __cdecl atoi(const char *text);
+typedef void(__cdecl *port_signal_handler)(int sig);
+__declspec(dllimport) port_signal_handler __cdecl signal(int sig, port_signal_handler handler);
+
+static void __cdecl port_abort_handler(int sig)
+{
+    (void)sig;
+    port_write_error("port: SIGABRT (abort)\n");
+    port_exit(6);
+}
 
 #ifdef _WIN64
 // AMD64 CONTEXT: 0x4d0 bytes; ContextFlags at 0x30, Dr0..Dr3 at 0x48..0x60, Dr6 at 0x68, Dr7 at 0x70,
@@ -379,6 +388,7 @@ void port_install_crash_handler(void)
 {
     port_find_image();
     host_AddVectoredExceptionHandler(1, port_crash_handler);
+    signal(22 /* SIGABRT */, port_abort_handler);
     port_install_watch();
     const char *seconds = getenv("PORT_WATCHDOG");
     if (seconds == 0 || atoi(seconds) <= 0)

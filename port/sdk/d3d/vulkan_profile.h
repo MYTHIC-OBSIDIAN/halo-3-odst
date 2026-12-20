@@ -7,17 +7,61 @@ struct s_device_features {
     VkPhysicalDeviceVulkan11Features vulkan11;
     VkPhysicalDeviceVulkan12Features vulkan12;
     VkPhysicalDeviceVulkan13Features vulkan13;
+    VkPhysicalDeviceScalarBlockLayoutFeatures scalar_block_layout;
+    VkPhysicalDeviceDynamicRenderingFeatures dynamic_rendering;
+    VkPhysicalDeviceSynchronization2Features sync2;
+    VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures demote;
+    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT eds1;
+    VkPhysicalDeviceExtendedDynamicState2FeaturesEXT eds2;
+    VkPhysicalDeviceBufferDeviceAddressFeatures bda;
 };
-inline void chain_features(s_device_features *f)
+inline void **chain_features_for_version(s_device_features *f, uint32_t api_version,
+                                         bool has_scalar = false, bool has_dyn_render = false,
+                                         bool has_sync2 = false, bool has_demote = false,
+                                         bool has_eds1 = false, bool has_eds2 = false,
+                                         bool has_bda = false)
 {
     *f = {};
     f->features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-    f->features.pNext = &f->vulkan11;
-    f->vulkan11.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
-    f->vulkan11.pNext = &f->vulkan12;
-    f->vulkan12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
-    f->vulkan12.pNext = &f->vulkan13;
-    f->vulkan13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+    void **tail = &f->features.pNext;
+    auto link = [&](auto &s, VkStructureType type) {
+        s.sType = type;
+        *tail = &s;
+        tail = &s.pNext;
+    };
+    if (api_version >= VK_API_VERSION_1_2) {
+        link(f->vulkan11, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES);
+        link(f->vulkan12, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
+    } else {
+        if (has_scalar) link(f->scalar_block_layout, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES);
+        if (has_bda) link(f->bda, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES);
+    }
+    if (api_version >= VK_API_VERSION_1_3) {
+        link(f->vulkan13, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES);
+    } else {
+        if (has_dyn_render) link(f->dynamic_rendering, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES);
+        if (has_sync2) link(f->sync2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES);
+        if (has_demote) link(f->demote, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DEMOTE_TO_HELPER_INVOCATION_FEATURES);
+        if (has_eds1) link(f->eds1, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT);
+        if (has_eds2) link(f->eds2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT);
+    }
+    return tail;
+}
+inline void chain_features(s_device_features *f)
+{
+    chain_features_for_version(f, VK_API_VERSION_1_3);
+}
+inline void normalize_features(s_device_features *f, uint32_t api_version)
+{
+    if (api_version < VK_API_VERSION_1_2) {
+        f->vulkan12.scalarBlockLayout = f->scalar_block_layout.scalarBlockLayout;
+        f->vulkan12.bufferDeviceAddress = f->bda.bufferDeviceAddress;
+    }
+    if (api_version < VK_API_VERSION_1_3) {
+        f->vulkan13.dynamicRendering = f->dynamic_rendering.dynamicRendering;
+        f->vulkan13.synchronization2 = f->sync2.synchronization2;
+        f->vulkan13.shaderDemoteToHelperInvocation = f->demote.shaderDemoteToHelperInvocation;
+    }
 }
 
 namespace vulkan_profile
@@ -105,20 +149,20 @@ inline const char *abi6_requirement(const s_device_features &f, const VkPhysical
 // 0 checks the generic backend, 2 the reflected Performance pack, and 5/6 the Original ABI.
 constexpr unsigned performance = 2;
 inline const char *requirement(const s_device_features &f, const VkPhysicalDeviceLimits &l,
-                               const VkPhysicalDeviceDescriptorIndexingProperties &d, uint32_t abi)
+                               const VkPhysicalDeviceDescriptorIndexingProperties &d, uint32_t abi,
+                               uint32_t api_version = VK_API_VERSION_1_3)
 {
-    if (!f.vulkan13.dynamicRendering) return "Vulkan 1.3 dynamic rendering (dynamicRendering)";
-    if (!f.vulkan12.scalarBlockLayout) return "scalar block layout (scalarBlockLayout)";
+    if (!f.vulkan12.scalarBlockLayout) return "scalar block layout (VK_EXT_scalar_block_layout)";
     if (l.maxBoundDescriptorSets < 2) return "two descriptor sets";
     if (!abi) return nullptr;
     if (abi == performance) {
-        if (!f.vulkan13.shaderDemoteToHelperInvocation) return "shaderDemoteToHelperInvocation";
-        // The highest occupied varying is a float3 at location 22.
-        if (l.maxVertexOutputComponents < 91 || l.maxFragmentInputComponents < 91)
-            return "91 vertex output and fragment input components for Performance shaders";
+        // Compacted cleanroom varyings occupy locations 0..15 (<= 64 components, the Vulkan 1.0/1.1 spec minimum).
+        if (l.maxVertexOutputComponents < 64 || l.maxFragmentInputComponents < 64)
+            return "64 vertex output and fragment input components for Performance shaders";
         if (l.maxPerStageDescriptorSampledImages < 17) return "17 sampled images per Performance shader stage";
         return nullptr;
     }
+    if (api_version < VK_API_VERSION_1_3) return "Vulkan 1.3 for Original shaders";
     if (!f.features.features.shaderClipDistance) return "hardware clip distances (shaderClipDistance)";
     if (!f.vulkan12.bufferDeviceAddress) return "buffer device addresses (bufferDeviceAddress)";
     return abi == XE_ABI_VERSION_BINDLESS ? abi6_requirement(f, l, d) : abi5_requirement(l);

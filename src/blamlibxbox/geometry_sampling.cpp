@@ -237,7 +237,7 @@ c_rasterizer_vertex_buffer *render_geometry_get_vertex_buffer(const s_render_geo
 #endif
     const s_geometry_block *block = static_cast<const s_geometry_block *>(cache->m_resource_values[datum_index_to_absolute_index(resource_index)]);
 #if defined(HALO3_64BIT)
-    if (!block || !block->vertex_entries)
+    if (!block || !block->vertex_entries || vertex_buffer_index >= block->vertex_buffer_count)
         return 0;
 #endif
     return block->vertex_entries[vertex_buffer_index].vertex_buffer;

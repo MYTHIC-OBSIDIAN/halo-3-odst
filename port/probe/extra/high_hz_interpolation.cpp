@@ -150,11 +150,11 @@ const float k_camera_cut_cosine = 0.8660254f;  // a tick-driven camera turning m
 const float k_cinematic_cut_distance = 100.0f; // within a continuous cinematic swoop, allow fast motion without dropping to 30 Hz
 const float k_cinematic_cut_cosine = 0.9063078f; // cos(25 deg): even fast whip pans stay well below 25 deg/tick (750 deg/s)
 const float k_cinematic_first_tick_cut_distance = 4.0f; // first tick after a cut/reset has no velocity history
-const float k_cinematic_first_tick_cut_cosine = 0.9396926f; // cos(20 deg) on first tick after a cut/reset
+const float k_cinematic_first_tick_cut_cosine = 0.9063078f; // cos(25 deg) on first tick after a cut/reset
 const float k_cinematic_fov_cut = 0.08f;       // ~4.6 deg instant FOV snap in one tick: a cut
-const float k_cinematic_pos_impulse_min = 0.4f; // minimum sudden position jump (wu) to flag an in-shot cut
+const float k_cinematic_pos_impulse_min = 0.8f; // minimum sudden position jump (wu) to flag an in-shot cut
 const float k_cinematic_pos_impulse_ratio = 3.0f; // acceleration spike vs previous tick speed
-const float k_cinematic_ang_impulse_min = 0.1047198f; // 6 deg minimum sudden turn to flag an in-shot cut
+const float k_cinematic_ang_impulse_min = 0.2094395f; // 12 deg minimum sudden turn to flag an in-shot cut
 const float k_cinematic_ang_impulse_ratio = 2.5f; // angular acceleration spike vs previous tick angular speed
 const float k_cinematic_fov_impulse_min = 0.035f; // ~2 deg minimum sudden FOV snap
 const float k_cinematic_fov_impulse_ratio = 2.5f; // FOV acceleration spike vs previous tick FOV step
@@ -308,6 +308,8 @@ struct s_interpolation_globals {
     long long tick_qpc;                        // QPC timestamp when the current tick was first observed
     float last_raw_leftover;                   // peak raw leftover_ticks seen within the current tick
     float last_t;                              // monotonic blend fraction t within the current tick
+    long last_zone_set_index;                  // reset snapshots on zone-set or BSP switch
+    unsigned long last_active_bsp_mask;
     // Per-tick cache built on the first blended frame of a tick and reused across all subframes of that tick.
     bool object_cache_valid;
     long object_cache_tick;
@@ -415,6 +417,68 @@ bool quaternion_blend(const s_quaternion *a, const s_quaternion *b, float t, s_q
     out->y = q.y * inverse;
     out->z = q.z * inverse;
     out->w = q.w * inverse;
+    return true;
+}
+
+// Shortest-arc spherical linear interpolation for constant-angular-velocity camera rotations.
+bool quaternion_slerp(const s_quaternion *a, const s_quaternion *b, float t, s_quaternion *out)
+{
+    float dot = a->x * b->x + a->y * b->y + a->z * b->z + a->w * b->w;
+    float sign = 1.0f;
+    if (dot < 0.0f) {
+        dot = -dot;
+        sign = -1.0f;
+    }
+    if (dot > 0.9995f)
+        return quaternion_blend(a, b, t, out);
+    const float clamped = dot < 1.0f ? dot : 1.0f;
+    const float theta = acosf(clamped);
+    const float sin_theta = sinf(theta);
+    if (!(sin_theta > 1e-6f))
+        return quaternion_blend(a, b, t, out);
+    const float inv_sin = 1.0f / sin_theta;
+    const float w0 = sinf((1.0f - t) * theta) * inv_sin;
+    const float w1 = sinf(t * theta) * inv_sin * sign;
+    s_quaternion q;
+    q.x = a->x * w0 + b->x * w1;
+    q.y = a->y * w0 + b->y * w1;
+    q.z = a->z * w0 + b->z * w1;
+    q.w = a->w * w0 + b->w * w1;
+    const float len2 = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    if (!(len2 > 1e-12f))
+        return false;
+    const float inv = 1.0f / square_root(len2);
+    out->x = q.x * inv;
+    out->y = q.y * inv;
+    out->z = q.z * inv;
+    out->w = q.w * inv;
+    return true;
+}
+
+// Orthonormalizes (forward, up) into a right-handed basis (left = up x forward) and extracts its quaternion.
+bool quaternion_from_camera_vectors(const real_vector3d *forward_in, const real_vector3d *up_in, s_quaternion *out)
+{
+    const float fl2 = forward_in->i * forward_in->i + forward_in->j * forward_in->j + forward_in->k * forward_in->k;
+    if (!(fl2 > 1e-12f))
+        return false;
+    const float inv_f = 1.0f / square_root(fl2);
+    real_vector3d f = { forward_in->i * inv_f, forward_in->j * inv_f, forward_in->k * inv_f };
+    real_vector3d l = {
+        up_in->j * f.k - up_in->k * f.j,
+        up_in->k * f.i - up_in->i * f.k,
+        up_in->i * f.j - up_in->j * f.i,
+    };
+    const float ll2 = l.i * l.i + l.j * l.j + l.k * l.k;
+    if (!(ll2 > 1e-12f))
+        return false;
+    const float inv_l = 1.0f / square_root(ll2);
+    l.i *= inv_l; l.j *= inv_l; l.k *= inv_l;
+    real_vector3d u = {
+        f.j * l.k - f.k * l.j,
+        f.k * l.i - f.i * l.k,
+        f.i * l.j - f.j * l.i,
+    };
+    quaternion_from_axes(&f, &l, &u, out);
     return true;
 }
 
@@ -1184,13 +1248,18 @@ bool record_and_blend_cameras(const s_tick_record *previous, s_tick_record *reco
         s_player_block *block = &observer->blocks[user];
         s_observer_result *result = &block->camera_result;
         const real_point3d anchor = camera_anchor(user, block);
-        if (same_tick && seen->valid &&
+        const bool cin_active_now = (cinematic_globals != 0 && cinematic_globals->in_progress) &&
+                                    (cinematic_new_globals != 0 && cinematic_new_globals->current_scene != -1);
+        const unsigned short script_mode_now = g_camera_script_globals != 0 ? g_camera_script_globals->mode : 0;
+        const bool tick_driven_cinematic =
+            cin_active_now || script_mode_now == 5 || script_mode_now == 2 || script_mode_now == 3;
+        if (!tick_driven_cinematic && same_tick && seen->valid &&
             (seen->last_forward.i != result->forward.i || seen->last_forward.j != result->forward.j ||
              seen->last_forward.k != result->forward.k || seen->last_up.i != result->up.i ||
              seen->last_up.j != result->up.j || seen->last_up.k != result->up.k ||
              seen->last_fov != result->horizontal_field_of_view))
             g_interpolation.look_driven_until[user] = time + k_look_driven_ticks;
-        if (same_tick && seen->valid && anchor_moved(&seen->anchor, &anchor))
+        if (!tick_driven_cinematic && same_tick && seen->valid && anchor_moved(&seen->anchor, &anchor))
             g_interpolation.anchor_pass_driven_until[user] = time + k_pass_driven_ticks;
         const s_camera_record *entry = &previous->cameras[user];
         if (!same_tick || !seen->valid) {
@@ -1318,7 +1387,7 @@ bool record_and_blend_cameras(const s_tick_record *previous, s_tick_record *reco
             cinematic_cut = true;
         if (t >= 1.0f || !entry->valid)
             continue;
-        if (holds_until(g_interpolation.anchor_pass_driven_until[user], time, k_pass_driven_ticks))
+        if (!tick_driven_cinematic && holds_until(g_interpolation.anchor_pass_driven_until[user], time, k_pass_driven_ticks))
             continue; // pass-driven: drawn as it is
         // Keep the camera on the objects' timeline through fast motion within a cinematic shot.
         const bool same_cinematic_shot = entry->cinematic_active && seen->cinematic_active && !seen->is_cut;
@@ -1326,8 +1395,8 @@ bool record_and_blend_cameras(const s_tick_record *previous, s_tick_record *reco
         const bool player_attached = block->parent_unit_index != -1 || block->parent_object_index != -1;
         const bool first_person =
             g_director_globals && g_director_globals->slots[user].camera_type == _camera_mode_first_person;
-        const bool look_driven = first_person || player_attached ||
-            holds_until(g_interpolation.look_driven_until[user], time, k_look_driven_ticks);
+        const bool look_driven = !tick_driven_cinematic && (first_person || player_attached ||
+            holds_until(g_interpolation.look_driven_until[user], time, k_look_driven_ticks));
         if (look_driven && !seen->is_cut) {
             // the observer's own transition (parameter timers) moves the focus every pass: drawn as it is
             real_vector3d shift;
@@ -1426,20 +1495,34 @@ bool record_and_blend_cameras(const s_tick_record *previous, s_tick_record *reco
         const float cosine = entry->forward.i * seen->forward.i + entry->forward.j * seen->forward.j +
                              entry->forward.k * seen->forward.k;
         if (turned) {
-            real_vector3d forward, up;
-            if (unit_vector_blend(&entry->forward, &seen->forward, t, &forward) &&
-                unit_vector_blend(&entry->up, &seen->up, t, &up)) {
-                const float along = up.i * forward.i + up.j * forward.j + up.k * forward.k;
-                up.i -= along * forward.i;
-                up.j -= along * forward.j;
-                up.k -= along * forward.k;
-                if (unit_vector_blend(&up, &up, 0.0f, &up)) {
-                    result->forward = forward;
-                    result->up = up;
-                    result->horizontal_field_of_view =
-                        lerp(entry->horizontal_field_of_view, seen->horizontal_field_of_view, t);
-                    result->vertical_field_of_view =
-                        lerp(entry->vertical_field_of_view, seen->vertical_field_of_view, t);
+            s_quaternion qa, qb, q;
+            if (quaternion_from_camera_vectors(&entry->forward, &entry->up, &qa) &&
+                quaternion_from_camera_vectors(&seen->forward, &seen->up, &qb) &&
+                quaternion_slerp(&qa, &qb, t, &q)) {
+                real_vector3d forward, left, up;
+                axes_from_quaternion(&q, &forward, &left, &up);
+                result->forward = forward;
+                result->up = up;
+                result->horizontal_field_of_view =
+                    lerp(entry->horizontal_field_of_view, seen->horizontal_field_of_view, t);
+                result->vertical_field_of_view =
+                    lerp(entry->vertical_field_of_view, seen->vertical_field_of_view, t);
+            } else {
+                real_vector3d forward, up;
+                if (unit_vector_blend(&entry->forward, &seen->forward, t, &forward) &&
+                    unit_vector_blend(&entry->up, &seen->up, t, &up)) {
+                    const float along = up.i * forward.i + up.j * forward.j + up.k * forward.k;
+                    up.i -= along * forward.i;
+                    up.j -= along * forward.j;
+                    up.k -= along * forward.k;
+                    if (unit_vector_blend(&up, &up, 0.0f, &up)) {
+                        result->forward = forward;
+                        result->up = up;
+                        result->horizontal_field_of_view =
+                            lerp(entry->horizontal_field_of_view, seen->horizontal_field_of_view, t);
+                        result->vertical_field_of_view =
+                            lerp(entry->vertical_field_of_view, seen->vertical_field_of_view, t);
+                    }
                 }
             }
         }
@@ -1742,6 +1825,8 @@ void render_interpolation_apply()
     s_interpolation_globals *globals = &g_interpolation;
     if (!globals->started) {
         globals->ticks[0].time = globals->ticks[1].time = -1;
+        globals->last_zone_set_index = -1;
+        globals->last_active_bsp_mask = 0;
         globals->started = true;
         const char *trace = getenv("ODST_INTERPOLATION_TRACE");
         globals->trace = trace != 0 && trace[0] == '1' ? 1 : 0;
@@ -1759,7 +1844,18 @@ void render_interpolation_apply()
         globals->object_cache_valid = false;
         globals->last_t = 0.0f;
         globals->last_raw_leftover = 0.0f;
+        globals->last_zone_set_index = -1;
+        globals->last_active_bsp_mask = 0;
         return;
+    }
+    if (global_zone_set_index != globals->last_zone_set_index ||
+        g_active_structure_bsp_mask != globals->last_active_bsp_mask) {
+        globals->ticks[0].time = globals->ticks[1].time = -1;
+        globals->object_cache_valid = false;
+        globals->last_t = 0.0f;
+        globals->last_raw_leftover = 0.0f;
+        globals->last_zone_set_index = global_zone_set_index;
+        globals->last_active_bsp_mask = g_active_structure_bsp_mask;
     }
     long long qpc_now = 0;
     QueryPerformanceCounter(reinterpret_cast<_LARGE_INTEGER *>(&qpc_now));

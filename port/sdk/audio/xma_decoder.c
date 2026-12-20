@@ -54,19 +54,36 @@ static double xma_sin(double x)
 
 static double xma_cos(double x) { return xma_sin(x + k_pi / 2.0); }
 
-// 10^(e / 20) for the dequantizer: exact decade powers times a table of 20ths, as ff_exp10(exp / 20.0).
+// 10^(e / 20) for the dequantizer: O(1) lookup via decade table + 20ths table, exact match to ff_exp10(exp / 20.0).
 static float g_db_steps[20];
+static double g_db_decades_pos[61];
+static double g_db_decades_neg[61];
+static int g_db_decades_ready;
+
+static void db_init_decades(void)
+{
+    double p = 1.0, n = 1.0;
+    for (int i = 0; i <= 60; i++) {
+        g_db_decades_pos[i] = p;
+        g_db_decades_neg[i] = n;
+        p *= 10.0;
+        n *= 0.1;
+    }
+    g_db_decades_ready = 1;
+}
+
 static float db_to_gain(int e)
 {
+    if (!g_db_decades_ready)
+        db_init_decades();
     int decade = e >= 0 ? e / 20 : -((-e + 19) / 20);
     int step = e - decade * 20;
     double gain = g_db_steps[step];
     if (decade >= 0) {
-        for (int i = 0; i < decade && i < 60; i++)
-            gain *= 10.0;
+        gain *= g_db_decades_pos[decade < 60 ? decade : 60];
     } else {
-        for (int i = 0; i < -decade && i < 60; i++)
-            gain *= 0.1;
+        int nd = -decade;
+        gain *= g_db_decades_neg[nd < 60 ? nd : 60];
     }
     return (float)gain;
 }

@@ -33,7 +33,7 @@ static uint32_t *source_table_shader(const uint32_t *code, size_t size, uint32_t
     const size_t words = size / 4;
     const uint32_t max_count = stage ? k_source_pixel_indices : k_source_vertex_indices;
     if (words < 5 || words > (1u << 24) || !code[3] || code[3] > (1u << 22) || code[0] != 0x07230203 ||
-        code[1] < 0x00010400 || !count || count > max_count || page_size > 65536u)
+        code[1] < 0x00010300 || !count || count > max_count || page_size > 65536u)
         return nullptr;
     const uint32_t set = stage, first_word = stage ? (k_source_vertex_indices / 2u) : 0u;
     const uint32_t word_count = (count + 1u) / 2u;
@@ -243,7 +243,7 @@ static uint32_t *source_table_shader(const uint32_t *code, size_t size, uint32_t
         }
         if (op == Variable && n == 4 && find(p[2]))
             continue;
-        if (op == EntryPoint) {
+        if (op == EntryPoint && code[1] >= 0x00010400) {
             emit((n + 1) << 16 | EntryPoint);
             // Skip the NUL-terminated name before remapping the interface list.
             uint32_t k = 3;

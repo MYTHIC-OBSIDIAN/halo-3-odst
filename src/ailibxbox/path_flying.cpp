@@ -66,7 +66,7 @@ static __forceinline bool collision_test_line_inline(s_collision_test_flags flag
 }
 
 void flight_evaluation_cache_add_area(flight_evaluation_cache *cache,short zone_index,short area_index) {
- if(cache->count<30) {
+ if(cache->count<k_maximum_flight_evaluation_entries) {
   scenario *scenario_view=global_scenario;
   if(zone_index>=0 && zone_index<scenario_view->zones.count) {
    zone_definition *flight_zone=&((zone_definition *)scenario_view->zones.address)[zone_index];
@@ -104,9 +104,9 @@ void flight_evaluation_cache_add_area(flight_evaluation_cache *cache,short zone_
          cache->entries[cache->count].point=point_index;
          cache->entries[cache->count].state=0;
          cache->count++;
-         if(cache->count>=30) { break; }
+         if(cache->count>=k_maximum_flight_evaluation_entries) { break; }
         }
-        if(cache->count>=30) break;
+        if(cache->count>=k_maximum_flight_evaluation_entries) break;
        }
       }
      }

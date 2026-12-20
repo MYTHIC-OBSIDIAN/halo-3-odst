@@ -26,6 +26,8 @@ void port_android_window_focus(int focused);
 void port_window_input_lock(void);
 void port_window_input_unlock(void);
 int32_t port_android_input(AInputEvent *event);
+void port_android_adpf_register_thread(void);
+void port_android_frame_hint(int64_t work_duration_ns, unsigned long fps_cap);
 
 #ifdef __cplusplus
 }

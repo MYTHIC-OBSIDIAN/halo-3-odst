@@ -199,25 +199,25 @@ const c_camera_fx_settings::s_real_exposure_parameter *c_camera_fx_values::updat
 #endif
     self->exposure_sensitivity = camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::exposure_sensitivity)->value;
     self->white_point = camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::white_point)->value;
-    const c_camera_fx_settings::s_real_parameter *bloom_intensity = camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::bloom_intensity);
-    self->bloom_intensity = bloom_intensity->calculate_new_value(self->bloom_intensity, bloom_intensity->value);
-    const c_camera_fx_settings::s_real_parameter *bloom_threshold = camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::bloom_threshold);
-    float threshold_target = bloom_threshold->value;
-    if (palette && exposure != &base->exposure && (palette->flags & 8))
-        threshold_target = palette->bloom_threshold;
-    self->bloom_threshold = bloom_threshold->calculate_new_value(self->bloom_threshold, threshold_target);
-    const c_camera_fx_settings::s_real_parameter *bloom_brightness = camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::bloom_brightness);
-    float brightness_target = bloom_brightness->value;
-    if (palette && exposure != &base->exposure && (palette->flags & 8))
-        brightness_target = palette->bloom_brightness;
-    self->bloom_brightness = bloom_brightness->calculate_new_value(self->bloom_brightness, brightness_target);
-    camera_fx_settings_blend_color(&self->color_balance, camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::color_balance));
-    camera_fx_settings_blend_color(&self->color_contrast, camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::color_contrast));
-    camera_fx_settings_blend_color(&self->color_saturation, camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::color_saturation));
 #ifdef HALO3_64BIT
     if (advance_exposure)
 #endif
     {
+        const c_camera_fx_settings::s_real_parameter *bloom_intensity = camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::bloom_intensity);
+        self->bloom_intensity = bloom_intensity->calculate_new_value(self->bloom_intensity, bloom_intensity->value);
+        const c_camera_fx_settings::s_real_parameter *bloom_threshold = camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::bloom_threshold);
+        float threshold_target = bloom_threshold->value;
+        if (palette && exposure != &base->exposure && (palette->flags & 8))
+            threshold_target = palette->bloom_threshold;
+        self->bloom_threshold = bloom_threshold->calculate_new_value(self->bloom_threshold, threshold_target);
+        const c_camera_fx_settings::s_real_parameter *bloom_brightness = camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::bloom_brightness);
+        float brightness_target = bloom_brightness->value;
+        if (palette && exposure != &base->exposure && (palette->flags & 8))
+            brightness_target = palette->bloom_brightness;
+        self->bloom_brightness = bloom_brightness->calculate_new_value(self->bloom_brightness, brightness_target);
+        camera_fx_settings_blend_color(&self->color_balance, camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::color_balance));
+        camera_fx_settings_blend_color(&self->color_contrast, camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::color_contrast));
+        camera_fx_settings_blend_color(&self->color_saturation, camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::color_saturation));
         const c_camera_fx_settings::s_real_parameter *exposure_offset = camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::exposure_offset);
         self->exposure_offset = exposure_offset->calculate_new_value(self->exposure_offset, exposure_offset->value);
         const c_camera_fx_settings::s_real_parameter *exposure_scale = camera_fx_settings_select(base, vision_mode, tag, c, d, &c_camera_fx_settings::exposure_scale);

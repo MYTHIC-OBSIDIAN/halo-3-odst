@@ -18,8 +18,8 @@ import java.io.*;
 import java.util.*;
 
 public final class OdstLauncherActivity extends Activity implements LauncherModel.Listener {
-    private static final int GOLD = 0xffefc477, CYAN = 0xff9ddcef, INK = 0xff101923,
-            TEXT = 0xffedf4f8, MUTED = 0xffb2c2cf, LINE = 0xff405462;
+    private static final int GOLD = 0xffefc477, AMBER = 0xffe8b85c, INK = 0xff121418,
+            TEXT = 0xfff4efe6, MUTED = 0xffb4bcc6, LINE = 0xff3d4550;
     static final String SETUP = "io.github.summers_aaron.halo3odst.SETUP";
     private static final int INSTALL_PERMISSION = 5;
     private LauncherModel model;
@@ -110,7 +110,7 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
         if (stroke != 0) d.setStroke(dp(1), stroke);
         return d;
     }
-    // A cropped orbital ring echoes the home-screen emblem on the primary card.
+    // Subtle VISR amber-steel orbital motif matching the desktop ODST launcher theme.
     private final class LibraryCard extends LinearLayout {
         private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         LibraryCard() {
@@ -121,7 +121,7 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
         }
         @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
             super.onSizeChanged(w, h, oldW, oldH);
-            ring.setShader(new LinearGradient(w - dp(142), 0, w, dp(72), 0x0073b3d0, 0x6082b8c5, Shader.TileMode.CLAMP));
+            ring.setShader(new LinearGradient(w - dp(142), 0, w, dp(72), 0x00d9a54c, 0x58e8b85c, Shader.TileMode.CLAMP));
         }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
@@ -139,8 +139,8 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
         LinearLayout box = hero ? new LibraryCard() : column();
         box.setOrientation(LinearLayout.VERTICAL);
         pad(box, compact ? 12 : 20, compact ? 10 : 18);
-        box.setBackground(shape(hero ? 0xff243a49 : 0xff1a2834, hero ? 0xff152330 : 0xff16212a, 16,
-                hero ? 0xff4d6878 : 0xff344651));
+        box.setBackground(shape(hero ? 0xff232830 : 0xff1c2026, hero ? 0xff15181e : 0xff121519, 16,
+                hero ? 0xff56606e : 0xff3d4550));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(compact ? 8 : 12);
         parent.addView(box, lp);
@@ -156,11 +156,11 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
         b.setMinHeight(dp(50));
         b.setGravity(Gravity.CENTER);
         pad(b, 12, 8);
-        int normal = accented ? GOLD : 0xff273946;
+        int normal = accented ? GOLD : 0xff262c35;
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_focused}, shape(normal, normal, 9, CYAN));
+        states.addState(new int[]{android.R.attr.state_focused}, shape(normal, normal, 9, AMBER));
         states.addState(new int[0], shape(normal, normal, 9, accented ? 0 : LINE));
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x447bcadd), states, null));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44e8b85c), states, null));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(compact ? 4 : 8);
         if (parent.getOrientation() == LinearLayout.HORIZONTAL) {
@@ -177,7 +177,7 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
     private void layout() {
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackground(shape(0xff111f2b, 0xff090f15, 0, 0));
+        scroll.setBackground(shape(0xff12151a, 0xff080a0d, 0, 0));
         scroll.setOnApplyWindowInsetsListener((v, insets) -> {
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -200,11 +200,11 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
         header.setGravity(Gravity.CENTER_VERTICAL);
         content.addView(header);
         ImageView mark = new ImageView(this);
-        mark.setImageResource(R.drawable.halo3_mark);
+        mark.setImageResource(R.drawable.odst_mark);
         int markSize = dp(compact ? 42 : 54);
         header.addView(mark, new LinearLayout.LayoutParams(markSize, markSize));
-        TextView name = label(header, "HALO 3", 26, TEXT);
-        name.setLetterSpacing(.14f);
+        TextView name = label(header, "HALO 3: ODST", 24, TEXT);
+        name.setLetterSpacing(.12f);
         name.setPadding(dp(10), 0, 0, 0);
         name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         TextView version = label(header, model.updates.version.replaceFirst("-(\\d+)-g[0-9a-fA-F]+$", " · build $1"), 12, MUTED);
@@ -231,21 +231,13 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
         String configured = ini.get("paths", "shaders_pack", "");
         if (!configured.isEmpty()) {
             File file = resolve(configured);
-            return DiscImport.validPack(file) ? file : null;
+            if (DiscImport.validPack(file)) return file;
         }
-        // Match port_config's automatic search for existing Android installations.
-        String dataDir = ini.get("paths", "userdata_dir", "");
-        File user = dataDir.isEmpty() ? getFilesDir() : resolve(dataDir);
-        File managed = new File(user, "shaders/halo3_shaders.pack");
-        File bindless = new File(user, "shaders/halo3_shaders.abi6.pack");
-        if (DiscImport.validPack(managed)) return DiscImport.validPack(bindless) ? bindless : managed;
-        for (String name : new String[]{DiscImport.XENOS, "halo3_shaders_all.pack", "halo3_shaders.pack", DiscImport.PERFORMANCE}) {
-            for (File folder : new File[]{model.root, getFilesDir()}) {
-                File file = new File(folder, name);
-                if (DiscImport.validPack(file)) return file;
-            }
+        for (File folder : new File[]{model.root, getFilesDir()}) {
+            File file = new File(folder, DiscImport.PERFORMANCE);
+            if (DiscImport.validPack(file)) return file;
         }
-        return DiscImport.validPack(bindless) ? bindless : null;
+        return null;
     }
     private void inspect() throws IOException {
         ready = hasDisc = false;
@@ -272,9 +264,15 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
     @Override public void changed(boolean progressOnly) {
         if (isFinishing() || isDestroyed()) return;
         if (resumed && model.launchPack != null) {
+            int fpsCap = 60;
+            try {
+                String raw = model.updates.ini().get("display", "fps_cap", "60").trim();
+                if (!raw.isEmpty()) fpsCap = Integer.parseInt(raw);
+            } catch (Exception ignored) {}
             Intent game = new Intent(this, OdstGameActivity.class)
                     .putExtra("shaderPack", model.launchPack.getAbsolutePath())
-                    .putExtra("userData", model.launchData.getAbsolutePath());
+                    .putExtra("userData", model.launchData.getAbsolutePath())
+                    .putExtra("fpsCapHint", fpsCap);
             model.launchPack = model.launchData = null;
             // Keep MAIN as the task root so both Recents and the home icon restore the game.
             startActivity(game);
@@ -307,7 +305,7 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
         LinearLayout hero = card(primary, true);
         String title = model.optimizing ? "Optimizing shaders" : model.busy ? (model.installing ? "Installing update" : model.cancellable ? "Importing files" : "Preparing library")
                 : activePack != null && activePack.equals(model.incompatiblePack) ? "Graphics compatibility"
-                : ready ? "Ready to play" : hasDisc ? "Add a shader pack" : "Set up Halo 3";
+                : ready ? "Ready to drop" : hasDisc ? "Add a shader pack" : "Set up Halo 3: ODST";
         label(hero, title, 28, TEXT);
         if (model.busy) {
             bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -322,10 +320,10 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
             label(hero, mapCount + " map files   ·   " + packLabel(activePack), 15, MUTED);
             action(hero, "Play Halo 3: ODST", true, this::play);
         } else {
-            label(hero, hasDisc ? "Choose a Halo 3 shader pack or check for a game data update." :
-                    "Import your Halo 3: ODST Disc 1 image or the folder containing default.xex.", 16, MUTED);
+            label(hero, hasDisc ? "Choose a Halo 3: ODST shader pack or check for a game data update." :
+                    "Import your Halo 3: ODST Campaign Disc 1 ISO or the folder containing default.xex.", 16, MUTED);
             if (model.prepared && !hasDisc) {
-                action(hero, "Import Halo 3: ODST Disc 1 ISO", true, () -> pick(LauncherModel.ISO));
+                action(hero, "Import ODST Campaign ISO", true, () -> pick(LauncherModel.ISO));
                 action(hero, "Import extracted folder", false, () -> pick(LauncherModel.TREE));
             } else if (model.prepared) action(hero, "Import shader pack", true, () -> pick(LauncherModel.PACK));
             else action(hero, "Retry setup", false, model::prepare);
@@ -337,14 +335,9 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
         }
         if (!model.busy && model.prepared && hasDisc) {
             LinearLayout library = card(primary, false);
-            label(library, "DLC Map Packs", 19, TEXT);
-            LinearLayout actions = library;
-            if (compact) {
-                actions = new LinearLayout(this);
-                library.addView(actions);
-            }
-            action(actions, "Add ODST Disc 2 (MP) ISO", false, () -> pick(LauncherModel.ODST));
-            action(actions, "Import game files", false, this::importMenu);
+            label(library, "Game Files", 19, TEXT);
+            label(library, "Campaign Disc 1 installed · re-import disc or shader pack", 15, MUTED);
+            action(library, "Import or replace game files", false, this::importMenu);
         }
         LinearLayout release = card(secondary, false);
         label(release, "Updates", 19, TEXT);
@@ -357,7 +350,7 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
         if (!model.busy && model.prepared) {
             LinearLayout settings = card(secondary, false);
             label(settings, "Settings", 19, TEXT);
-            label(settings, "Display, shaders and launch preferences", 15, MUTED);
+            label(settings, "Display, language and launch preferences", 15, MUTED);
             action(settings, "Open settings", false, this::settings);
         }
     }
@@ -381,7 +374,7 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
                 model.bytes > 0 ? String.format(Locale.ROOT, "\n%.1f MiB copied", model.bytes / 1048576.) : ""));
     }
     private void importMenu() {
-        String[] labels = {"Halo 3: ODST Disc 1 ISO", "Extracted folder", "Shader pack"};
+        String[] labels = {"Halo 3: ODST Campaign ISO (Disc 1)", "Extracted disc folder", "Shader pack"};
         int[] kinds = {LauncherModel.ISO, LauncherModel.TREE, LauncherModel.PACK};
         new AlertDialog.Builder(this).setTitle("Import game files").setItems(labels, (d, i) -> pick(kinds[i])).show();
     }
@@ -417,7 +410,7 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
         new AlertDialog.Builder(this).setMessage(text).setPositiveButton("Close", null).show();
     }
     private Spinner choice(LinearLayout form, String title, String selected, String... options) {
-        TextView label = label(form, title, 14, CYAN);
+        TextView label = label(form, title, 14, AMBER);
         label.setPadding(0, dp(12), 0, 0);
         List<String> choices = new ArrayList<>(Arrays.asList(options));
         if (!choices.contains(selected)) choices.add(0, selected);
@@ -442,22 +435,8 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
             String[] values = sizes.labels.keySet().toArray(new String[0]);
             Spinner resolution = choice(form, "Resolution", sizes.labels.get(sizes.selected),
                     sizes.labels.values().toArray(new String[0]));
-            Spinner fps = choice(form, "FPS cap", snapshot.get("display", "fps_cap", "60"), "60", "120");
+            Spinner fps = choice(form, "FPS cap", snapshot.get("display", "fps_cap", "60"), "30", "60", "120", "240");
             Spinner shadow = choice(form, "Shadow resolution", snapshot.get("display", "shadow_resolution", "512"), "512", "1024");
-            Map<String, String> packs = new LinkedHashMap<>();
-            File clean = new File(model.root, DiscImport.PERFORMANCE), xenos = new File(model.root, DiscImport.XENOS);
-            if (DiscImport.validPack(clean)) packs.put("Performance", clean.toString());
-            if (DiscImport.validPack(xenos)) packs.put("Original", xenos.toString());
-            String selected = "Automatic";
-            for (Map.Entry<String, String> pack : packs.entrySet())
-                if (activePack != null && pack.getValue().equals(activePack.toString())) selected = pack.getKey();
-            String configured = snapshot.get("paths", "shaders_pack", "");
-            if (selected.equals("Automatic") && !configured.isEmpty()) {
-                selected = "Configured (" + packLabel(new File(configured)) + ")";
-                packs.put(selected, configured);
-            }
-            String original = selected;
-            Spinner shader = choice(form, "Shader pack", selected, packs.keySet().toArray(new String[0]));
             String mapsDirCfg = snapshot.get("paths", "maps_dir", "");
             File discDir = mapsDirCfg.isEmpty() ? model.root : resolve(mapsDirCfg);
             if (!mapsDirCfg.isEmpty() && new File(discDir, "mainmenu.map").isFile() && !new File(discDir, "maps").isDirectory())
@@ -488,8 +467,14 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
             auto.setChecked(model.updates.prefs.getBoolean("auto", false));
             form.addView(auto);
             label(form, "Long-press the app icon for Setup & Updates.", 14, MUTED);
+            Switch prereleases = new Switch(this);
+            prereleases.setText("Include pre-releases");
+            prereleases.setMinHeight(dp(56));
+            prereleases.setChecked(model.updates.includePrereleases());
+            form.addView(prereleases);
+            label(form, "Opt in to preview and beta releases when checking for updates.", 14, MUTED);
             Button importPack = action(form, "Import shader pack", false, () -> pick(LauncherModel.PACK));
-            TextView sourceLabel = label(form, "Release feed URL", 14, CYAN);
+            TextView sourceLabel = label(form, "Release feed URL", 14, AMBER);
             sourceLabel.setPadding(0, dp(16), 0, 0);
             EditText endpoint = new EditText(this);
             endpoint.setSingleLine();
@@ -518,11 +503,6 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
                     if (edited) ini.set("display", "resolution", value);
                     edited |= applyChoice(ini, snapshot, "fps_cap", fps, "60");
                     edited |= applyChoice(ini, snapshot, "shadow_resolution", shadow, "1024");
-                    String chosen = shader.getSelectedItem().toString();
-                    if (!chosen.equals(original)) {
-                        ini.set("paths", "shaders_pack", packs.get(chosen));
-                        edited = true;
-                    }
                     String chosenLang = language.getSelectedItem().toString();
                     if (!chosenLang.equals(originalLang)) {
                         String code = langMap.get(chosenLang);
@@ -532,8 +512,13 @@ public final class OdstLauncherActivity extends Activity implements LauncherMode
                         }
                     }
                     if (edited) ini.save();
-                    boolean newFeed = !feed.equals(model.updates.endpoint());
-                    model.updates.prefs.edit().putBoolean("auto", auto.isChecked()).putString("endpoint", feed).apply();
+                    boolean newFeed = !feed.equals(model.updates.endpoint()) ||
+                            prereleases.isChecked() != model.updates.includePrereleases();
+                    model.updates.prefs.edit()
+                            .putBoolean("auto", auto.isChecked())
+                            .putBoolean("prereleases", prereleases.isChecked())
+                            .putString("endpoint", feed)
+                            .apply();
                     if (newFeed) model.feedChanged();
                     dialog.dismiss();
                     changed(false);

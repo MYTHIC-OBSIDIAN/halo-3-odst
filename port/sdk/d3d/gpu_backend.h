@@ -348,6 +348,7 @@ struct s_gpu_caps {
     uint8_t filter_to_half[k_gpu_format_count]; /* sampled formats that need float16 for linear filtering */
     uint32_t pwl_float16;             /* gamma targets use float16 when RGBA16 UNORM cannot be filtered */
     uint32_t vertex_snorm10_unpack;   /* 1 when 10/11-bit SNORM vertex attributes must unpack to R8G8B8A8_SNORM */
+    uint32_t extended_dynamic_state;  /* 1 when cull/depth/stencil/vertex-stride are dynamic per draw */
 };
 
 /* Counters since the backend was made (ODST_FRAME_STATS, ODST_FRAME_TRACE). */
@@ -1208,5 +1209,43 @@ GPU_INLINE gpu_result gpu_swapchain_acquire(s_gpu_backend *gpu, uint32_t *out_im
 GPU_INLINE void gpu_cmd_blit_to_swapchain(s_gpu_backend *gpu, s_gpu_render_target *target)
 { gpu->ops->cmd_blit_to_swapchain(gpu, target); }
 GPU_INLINE gpu_result gpu_swapchain_present(s_gpu_backend *gpu) { return gpu->ops->swapchain_present(gpu); }
+
+#ifdef HALO3_DEV_MODE
+/* Dev-only 2D frosted-glass overlay & post-effects pass, drawn onto the display target before swapchain blit.
+ * Excluded from Release builds and public release-source exports. */
+#ifdef __cplusplus
+extern "C" {
+#endif
+typedef struct s_gpu_overlay_vertex {
+    float x, y;
+    float u, v;
+    uint32_t rgba;
+} s_gpu_overlay_vertex;
+
+typedef struct s_gpu_overlay_cmd {
+    uint32_t index_offset;
+    uint32_t index_count;
+    int32_t vertex_offset;
+    int32_t clip_x, clip_y, clip_w, clip_h;
+    uint32_t tex_mode;   /* 0 = font/solid, 1 = frosted glass backdrop, 2 = 3D thumbnail atlas */
+    float glass_tint;    /* tint blend for tex_mode == 1 (e.g. 0.56f) */
+} s_gpu_overlay_cmd;
+
+void gpu_cmd_dev_postfx(s_gpu_backend *gpu, s_gpu_render_target *target,
+                        int prepare_glass, float tilt_shift_strength,
+                        const uint8_t *outline_mask, uint32_t outline_w, uint32_t outline_h,
+                        uint32_t outline_rgba);
+void gpu_cmd_draw_overlay(s_gpu_backend *gpu, s_gpu_render_target *target,
+                          const uint8_t *atlas_rgba, uint32_t atlas_w, uint32_t atlas_h,
+                          uint32_t atlas_generation,
+                          const uint8_t *thumb_rgba, uint32_t thumb_w, uint32_t thumb_h,
+                          uint32_t thumb_generation,
+                          const s_gpu_overlay_vertex *verts, uint32_t vertex_count,
+                          const uint16_t *indices, uint32_t index_count,
+                          const s_gpu_overlay_cmd *cmds, uint32_t cmd_count);
+#ifdef __cplusplus
+}
+#endif
+#endif
 
 #endif /* PORT_D3D_GPU_BACKEND_H */
