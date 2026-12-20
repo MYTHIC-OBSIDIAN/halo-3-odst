@@ -2210,8 +2210,8 @@ static int recon_image_get(unsigned int image_id, const void **out_data, unsigne
 // recon_bundled), a pop-up being shown only when they are there, as retail showed none without its download.
 // One pop-up for a profile, for the first of this game's Vidmaster achievements it has unlocked, whenever and however it
 // was unlocked (here, in an earlier run, or imported): "vidmaster_popup=1" in the profile's Road to Recon file once its
-// screen has opened (in memory too, for a profile whose Halo 3 data folder is not known). A request whose screen does
-// not open is made again 5 seconds later.
+// screen has opened, and in ODST's own data folder (vidmaster_popup/<gamertag>.ini), so once per profile whether or not
+// Halo 3's data folder is known. A request whose screen does not open is made again 5 seconds later.
 static struct
 {
     DWORD serial;    // the sign-in this is for
@@ -2220,6 +2220,41 @@ static struct
     DWORD requested; // GetTickCount when its screen was last asked for (0: not asked for)
 } g_vidmaster_popups[XUSER_MAX_COUNT];
 static long g_vidmaster_popup_requested_user = -1;
+
+// ODST's own record of a profile's pop-up, in its data folder (vidmaster_popup/<gamertag>.ini): kept whether or not
+// Halo 3's data folder is known (without it the pop-up had been recorded in memory only, so shown again each run).
+static bool vidmaster_popup_local_path(const char *gamertag, char (&path)[PORT_STORAGE_PATH], bool make)
+{
+    if (!port_storage_data_file("vidmaster_popup", path))
+        return false;
+    if (make && port_host_make_directories(path) != 0)
+        return false;
+    char leaf[48];
+    recon_leaf(gamertag, leaf);
+    size_t n = r_len(path);
+    if (n + r_len(leaf) + 2 >= PORT_STORAGE_PATH)
+        return false;
+    if (n > 0 && path[n - 1] != '\\' && path[n - 1] != '/')
+        path[n++] = PORT_HOST_SEPARATOR;
+    r_copy(path + n, PORT_STORAGE_PATH - n, leaf);
+    return true;
+}
+
+static bool vidmaster_popup_local_shown(const char *gamertag)
+{
+    char path[PORT_STORAGE_PATH], text[32];
+    unsigned int size = 0;
+    return vidmaster_popup_local_path(gamertag, path, false) &&
+           port_host_read_file(path, text, sizeof(text) - 1, &size) == 0;
+}
+
+static void vidmaster_popup_local_record(const char *gamertag)
+{
+    char path[PORT_STORAGE_PATH];
+    static const char k_text[] = "; Halo 3: ODST: this profile's Vidmaster pop-up has been shown\nvidmaster_popup=1\n";
+    if (vidmaster_popup_local_path(gamertag, path, true))
+        port_host_write_file_atomic(path, k_text, (unsigned long)(sizeof(k_text) - 1));
+}
 
 // Not an XDK call: a user whose Vidmaster pop-up is to be asked for, or -1. Called each menu frame while no pop-up is
 // up or asked for: the achievements are checked in memory, the profile's file read once per sign-in.
@@ -2251,6 +2286,11 @@ extern "C" long port_vidmaster_popup_take(void)
         lock_leave(&g_lock);
         if (!earned)
             continue;
+        if (!g_vidmaster_popups[user_index].read && vidmaster_popup_local_shown(info.name)) {
+            g_vidmaster_popups[user_index].read = true;
+            g_vidmaster_popups[user_index].shown = true;
+            continue;
+        }
         if (!g_vidmaster_popups[user_index].read) {
             static char text[k_recon_file_capacity];
             char path[PORT_STORAGE_PATH], value[8];
@@ -2258,6 +2298,7 @@ extern "C" long port_vidmaster_popup_take(void)
                 g_vidmaster_popups[user_index].read = true;
                 if (recon_get(text, "vidmaster_popup", value, sizeof(value)) && r_cmp(value, "1") == 0) {
                     g_vidmaster_popups[user_index].shown = true;
+                    vidmaster_popup_local_record(info.name); // ODST's own record too, for a run without Halo 3's
                     continue;
                 }
             }
@@ -2281,6 +2322,7 @@ extern "C" void port_vidmaster_popup_opened(void)
         info.kind != PORT_SIGNIN_PROFILE)
         return;
     g_vidmaster_popups[user_index].shown = true;
+    vidmaster_popup_local_record(info.name);
     static char text[k_recon_file_capacity];
     char path[PORT_STORAGE_PATH];
     if (!recon_read(info.name, text, path))
