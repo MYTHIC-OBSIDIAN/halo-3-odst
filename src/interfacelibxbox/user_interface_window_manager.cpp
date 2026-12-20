@@ -4003,6 +4003,7 @@ static __forceinline void window_manager_user_interface_free(const void *pointer
     window_manager_memory_pool_block_free(window_manager_ui_memory_pool(), &pointer);
 }
 #if !defined(_XBOX) || defined(__clang__)
+extern bool g_gui_widget_bounds_authored;
 static void window_manager_rescale_widget_tree(c_gui_widget *widget)
 {
     if (!widget)
@@ -4012,7 +4013,9 @@ static void window_manager_rescale_widget_tree(c_gui_widget *widget)
     {
         definition->current_bounds = definition->authored_bounds;
         real_rectangle2d bounds;
+        g_gui_widget_bounds_authored = true; // a bitmap widget's sprite in authored units (c_gui_widget::initialize)
         widget->get_current_bounds(&bounds);
+        g_gui_widget_bounds_authored = false;
         scale_and_position_rectangle_for_display_resolution(
             widget->m_type, &bounds, (e_widget_anchoring)definition->unknown);
         definition->current_bounds = bounds;

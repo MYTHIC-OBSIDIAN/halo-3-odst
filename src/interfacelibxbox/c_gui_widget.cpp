@@ -417,6 +417,12 @@ void c_gui_widget::set_focus_animation_overrides_recursively(unsigned __int64 ho
 }
 #endif
 
+#if defined(HALO3_64BIT)
+// PC: set while a widget's authored bounds are read to be scaled to the display: a bitmap widget sizes and offsets its
+// sprite in authored units then, as the 360 at 1152x640 did, where the two units are one
+bool g_gui_widget_bounds_authored = false;
+#endif
+
 // 0x489610
 void c_gui_widget::initialize()
 {
@@ -424,7 +430,13 @@ void c_gui_widget::initialize()
 
     s_runtime_core_widget_definition *definition = get_core_definition();
     real_rectangle2d bounds;
+#if defined(HALO3_64BIT)
+    g_gui_widget_bounds_authored = true;
+#endif
     get_current_bounds(&bounds);
+#if defined(HALO3_64BIT)
+    g_gui_widget_bounds_authored = false;
+#endif
     scale_and_position_rectangle_for_display_resolution(m_type, &bounds, (e_widget_anchoring)definition->unknown);
     definition->current_bounds = bounds;
 }

@@ -57,9 +57,24 @@
 // @address 0x81da20 g_rasterizer_last_rectangles
 // @address 0x832a88 g_rasterizer_surface_groups
 
+#if defined(HALO3_64BIT)
+extern bool g_gui_widget_bounds_authored;
+#endif
 static __forceinline real_vector2d c_gui_bitmap_widget_authoring_to_target_dimensions_scaling()
 {
     calculate_authoring_to_target_dimensions_scaling();
+#if defined(HALO3_64BIT)
+    // PC: bounds read to be scaled to the display are in authored units: their sprite offset and size are too (the
+    // display's scaling here as well put the offset in twice over, the skull icons a few authored pixels up and left
+    // at 4K)
+    if (g_gui_widget_bounds_authored)
+    {
+        real_vector2d authored;
+        authored.i = 1.0f;
+        authored.j = 1.0f;
+        return authored;
+    }
+#endif
     return g_interface_authoring_to_target_dimensions_scaling;
 }
 
