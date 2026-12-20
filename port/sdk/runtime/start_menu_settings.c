@@ -550,24 +550,15 @@ PORT_MS_ABI int port_settings_toggle_controller_rumble(void)
     return 0;
 }
 
+// The fork shows no "What's new" popup (the notes are the upstream port's releases', not the fork's builds)
 PORT_MS_ABI int port_release_toast_consume(char *title_out, unsigned int title_cap,
     char *message_out, unsigned int message_cap)
 {
-    static int checked;
-    if (checked)
-        return 0;
-    checked = 1;
-
-    // This build shows no "What's new" popup (its notes are Aaron's releases'): only ODST_SHOW_UPDATE_TOAST=1 shows it
-    const char *override = port_config_host_getenv("ODST_SHOW_UPDATE_TOAST");
-    if (override == 0 || !same_text(override, "1"))
-        return 0;
-
-    if (title_out != 0 && title_cap > 0)
-        copy(title_out, title_cap, PORT_RELEASE_MOTD_HEADER);
-    if (message_out != 0 && message_cap > 0)
-        copy(message_out, message_cap, PORT_RELEASE_MOTD_SUBTITLE);
-    return 1;
+    (void)title_out;
+    (void)title_cap;
+    (void)message_out;
+    (void)message_cap;
+    return 0;
 }
 
 PORT_MS_ABI void port_release_toast_mark_seen(void)
