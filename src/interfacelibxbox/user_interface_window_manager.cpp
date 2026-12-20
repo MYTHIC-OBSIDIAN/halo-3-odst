@@ -2236,6 +2236,28 @@ static const object_datum *pda_get_unit(long user)
     return (const object_datum *)object_try_and_get_and_verify_type(player_mapping_globals->unit_indices[user], _object_mask_unit);
 }
 
+// An object's place in the world: object_datum::position is its parent's frame for an object riding in or on another
+// (a player in a vehicle or on a turret), so the map had shown where they got in until they got out again
+struct s_pda_world_pose
+{
+    real_point3d origin;
+    real_vector3d forward;
+};
+
+static bool pda_object_world_pose(long object_index, s_pda_world_pose &pose)
+{
+    if (object_index == NONE || !object_try_and_get_and_verify_type(object_index, ~0u))
+        return false;
+    object_get_origin(object_index, &pose.origin);
+    object_get_orientation(object_index, &pose.forward, nullptr);
+    return true;
+}
+
+static bool pda_unit_world_pose(long user, s_pda_world_pose &pose)
+{
+    return pda_get_unit(user) && pda_object_world_pose(player_mapping_globals->unit_indices[user], pose);
+}
+
 static bool pda_focus_camera_on(s_pda_player_state &player, const real_point3d &target)
 {
     const long map_index = pda_map_index();
@@ -2266,8 +2288,9 @@ static bool pda_cycle_camera_focus(s_pda_player_state &player, long user)
     real_point3d targets[10];
     long target_beacons[10];
     long count = 0;
-    if (const object_datum *unit = pda_get_unit(user)) {
-        targets[count] = unit->position;
+    s_pda_world_pose pose;
+    if (pda_unit_world_pose(user, pose)) {
+        targets[count] = pose.origin;
         target_beacons[count++] = NONE;
     }
     if (player.waypoint_set) {
@@ -2479,9 +2502,9 @@ static void pda_update_camera(c_window_manager &manager, e_window_index window, 
         camera.rotation = map->initial_rotation;
         camera.center.xy = map->initial_position;
         // ODST 0x82544be0 centers the map on the player when the screen opens.
-        const object_datum *unit = pda_get_unit(window);
-        if (unit && map->movement_speed > 0.0f)
-            camera.center.xy = unit->position.xy;
+        s_pda_world_pose pose;
+        if (map->movement_speed > 0.0f && pda_unit_world_pose(window, pose))
+            camera.center.xy = pose.origin.xy;
         for (long axis = 0; axis < 3; ++axis)
             camera.center.n[axis] = PIN(camera.center.n[axis], map->minimum.n[axis], map->maximum.n[axis]);
         return;
@@ -2667,9 +2690,9 @@ static const real_point3d *pda_marker_position(const s_pda_marker &marker)
     } else if (g_object_name_list && (unsigned short)marker.index < 2048 &&
         (unsigned short)marker.index < global_scenario->object_names.count) {
         const long index = scenario_object_name_get_object_index(marker.index);
-        const auto *object = static_cast<const object_datum *>(object_try_and_get_and_verify_type(index, ~0u));
-        if (object)
-            return &object->position;
+        static s_pda_world_pose pose; // (the menus are drawn on one thread)
+        if (pda_object_world_pose(index, pose))
+            return &pose.origin;
     }
     return nullptr;
 }
@@ -2775,9 +2798,11 @@ static void pda_update_nav_markers(c_gui_screen_widget &screen, e_window_index w
     }
     const float offscreen_tolerance = ui ? MAX(ui->player_offscreen_marker_tolerance, 0.0f) *
         interface_get_authoring_to_target_dimensions_scaling().i : 0.0f;
-    const real_point3d *position = unit ? &unit->position : nullptr;
+    s_pda_world_pose pose;
+    const bool posed = pda_unit_world_pose(window_index, pose);
+    const real_point3d *position = posed ? &pose.origin : nullptr;
     pda_place_nav_icon(screen.get_child_bitmap_widget(pda_string_id(0x10535)), view, window,
-        position, unit ? &unit->forward : nullptr, scale);
+        position, posed ? &pose.forward : nullptr, scale);
     pda_place_nav_icon(screen.get_child_bitmap_widget(pda_string_id(0x10542)), view, window,
         position, nullptr, 1.0f, offscreen_tolerance);
     pda_place_nav_icon(screen.get_child_bitmap_widget(pda_string_id(0x10543)), view, window,
@@ -2802,10 +2827,10 @@ static void pda_update_nav_markers(c_gui_screen_widget &screen, e_window_index w
             nullptr, scale);
         if (slot > 0) {
             const auto *datum = participant == -1 ? nullptr : static_cast<const player_datum *>(datum_try_and_get(player_data, participant));
-            const auto *avatar = datum && datum->unit_index != -1 ?
-                static_cast<const object_datum *>(object_try_and_get_and_verify_type(datum->unit_index, ~0u)) : nullptr;
+            s_pda_world_pose avatar;
+            const bool avatar_posed = datum && pda_object_world_pose(datum->unit_index, avatar);
             pda_place_nav_icon(screen.get_child_bitmap_widget(pda_string_id(0x1053a + slot)), view, window,
-                avatar ? &avatar->position : nullptr, avatar ? &avatar->forward : nullptr, scale);
+                avatar_posed ? &avatar.origin : nullptr, avatar_posed ? &avatar.forward : nullptr, scale);
         }
     }
 
@@ -3492,10 +3517,11 @@ static void pda_commit_waypoint(c_gui_screen_widget &screen, const s_pda_player_
         event.type = _pda_set_position_waypoint;
         event.position = player.camera.center;
         float height;
+        s_pda_world_pose pose;
         if (pda_sample_map(*map, map->height_map.index, event.position, height))
             event.position.z = map->min_height + height * (map->max_height - map->min_height);
-        else if (const object_datum *unit = pda_get_unit(user))
-            event.position.z = unit->position.z;
+        else if (pda_unit_world_pose(user, pose))
+            event.position.z = pose.origin.z;
         if (player.waypoint_set && fabsf(event.position.x - player.waypoint.x) < 0.5f &&
             fabsf(event.position.y - player.waypoint.y) < 0.5f &&
             fabsf(event.position.z - player.waypoint.z) < 0.5f)
