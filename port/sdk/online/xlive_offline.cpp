@@ -2208,101 +2208,148 @@ static int recon_image_get(unsigned int image_id, const void **out_data, unsigne
 // (black_vidmaster_popup.bin and black_vidmaster_popup_image.jpg, ODST 0x825b1bf0) and shows it in the motd_popup
 // screen: on PC the pop-up's text and picture are the build's own (bin/road_to_recon/vidmaster_popup.txt and .jpg,
 // recon_bundled), a pop-up being shown only when they are there, as retail showed none without its download.
-// One pop-up for a profile, for the first of this game's Vidmaster achievements it has unlocked, whenever and however it
-// was unlocked (here, in an earlier run, or imported): "vidmaster_popup=1" in the profile's Road to Recon file once its
-// screen has opened, and in ODST's own data folder (vidmaster_popup/<gamertag>.ini), so once per profile whether or not
-// Halo 3's data folder is known. A request whose screen does not open is made again 5 seconds later.
+//
+// PC: once per profile, ever: when the profile unlocks its first of ODST's three (here, XUserWriteAchievements), and
+// never again. Only ODST's achievements count (not Halo 3's, nor Road to Recon's file, which Halo 3 shares). The
+// profile keeps its state in <XUID>/<title>/vidmaster_popup.ini: "pending" from the unlock until the pop-up's screen
+// has opened (so a run that ends first still shows it next time), then "shown". A profile without the file that has
+// one of the three already (unlocked before this build, or imported) has had its first: it is marked "shown" and
+// never sees one. A request whose screen does not open is made again 5 seconds later.
+enum e_vidmaster_popup_state { _vidmaster_popup_unknown, _vidmaster_popup_watching, _vidmaster_popup_pending,
+                               _vidmaster_popup_done };
 static struct
 {
     DWORD serial;    // the sign-in this is for
-    bool shown;      // its pop-up shown
-    bool read;       // the file read for this sign-in
+    int state;       // e_vidmaster_popup_state
     DWORD requested; // GetTickCount when its screen was last asked for (0: not asked for)
 } g_vidmaster_popups[XUSER_MAX_COUNT];
 static long g_vidmaster_popup_requested_user = -1;
 
-// ODST's own record of a profile's pop-up, in its data folder (vidmaster_popup/<gamertag>.ini): kept whether or not
-// Halo 3's data folder is known (without it the pop-up had been recorded in memory only, so shown again each run).
-static bool vidmaster_popup_local_path(const char *gamertag, char (&path)[PORT_STORAGE_PATH], bool make)
+// Whether achievement `id` is one of ODST's Vidmaster Challenges (g_lock held).
+static bool vidmaster_popup_is_odst_vidmaster(const s_recon_own (&own)[GUIDE_RECON_COUNT], DWORD id)
 {
-    if (!port_storage_data_file("vidmaster_popup", path))
-        return false;
-    if (make && port_host_make_directories(path) != 0)
-        return false;
-    char leaf[48];
-    recon_leaf(gamertag, leaf);
-    size_t n = r_len(path);
-    if (n + r_len(leaf) + 2 >= PORT_STORAGE_PATH)
-        return false;
-    if (n > 0 && path[n - 1] != '\\' && path[n - 1] != '/')
-        path[n++] = PORT_HOST_SEPARATOR;
-    r_copy(path + n, PORT_STORAGE_PATH - n, leaf);
-    return true;
+    for (int slot = 0; slot < GUIDE_RECON_COUNT; slot++)
+        if (own[slot].found && k_recon_slots[slot].game == PORT_RECON_GAME && own[slot].id == id)
+            return true;
+    return false;
 }
 
-static bool vidmaster_popup_local_shown(const char *gamertag)
+// Whether the profile of `user_index` has one of ODST's Vidmaster Challenges (g_lock held).
+static bool vidmaster_popup_has_odst_vidmaster(DWORD user_index)
 {
-    char path[PORT_STORAGE_PATH], text[32];
+    s_recon_own own[GUIDE_RECON_COUNT];
+    recon_own(own);
+    const s_achievements *table = achievements_load(user_index);
+    for (int slot = 0; slot < GUIDE_RECON_COUNT; slot++)
+        if (own[slot].found && k_recon_slots[slot].game == PORT_RECON_GAME &&
+            achievement_record_find(table, own[slot].id) != 0)
+            return true;
+    return false;
+}
+
+static void vidmaster_popup_write(DWORD user_index, const char *value)
+{
+    char name[64], text[96];
+    store_file_name(user_index, "vidmaster_popup.ini", name);
+    r_copy(text, sizeof(text), "; Halo 3: ODST's Vidmaster pop-up for this profile\nvidmaster_popup=");
+    r_append(text, sizeof(text), value);
+    r_append(text, sizeof(text), "\n");
+    port_storage_profile_write(name, text, (unsigned int)r_len(text));
+}
+
+// The state of `user_index`'s profile, read (and decided, for a profile without the file) once per sign-in.
+static int vidmaster_popup_state(DWORD user_index, const port_profile_user_info &info)
+{
+    if (g_vidmaster_popups[user_index].serial != info.serial)
+        g_vidmaster_popups[user_index] = { info.serial, _vidmaster_popup_unknown, 0 };
+    int &state = g_vidmaster_popups[user_index].state;
+    if (state != _vidmaster_popup_unknown)
+        return state;
+    char name[64], text[128], value[16];
     unsigned int size = 0;
-    return vidmaster_popup_local_path(gamertag, path, false) &&
-           port_host_read_file(path, text, sizeof(text) - 1, &size) == 0;
+    store_file_name(user_index, "vidmaster_popup.ini", name);
+    if (port_storage_profile_read(name, text, sizeof(text) - 1, &size) == 0) {
+        text[size] = 0;
+        if (recon_get(text, "vidmaster_popup", value, sizeof(value)) && r_cmp(value, "pending") == 0)
+            return state = _vidmaster_popup_pending;
+        return state = _vidmaster_popup_done;
+    }
+    lock_enter(&g_lock);
+    const bool has = vidmaster_popup_has_odst_vidmaster(user_index);
+    lock_leave(&g_lock);
+    if (has) {
+        vidmaster_popup_write(user_index, "shown"); // its first was before: none for it
+        return state = _vidmaster_popup_done;
+    }
+    return state = _vidmaster_popup_watching;
 }
 
-static void vidmaster_popup_local_record(const char *gamertag)
-{
-    char path[PORT_STORAGE_PATH];
-    static const char k_text[] = "; Halo 3: ODST: this profile's Vidmaster pop-up has been shown\nvidmaster_popup=1\n";
-    if (vidmaster_popup_local_path(gamertag, path, true))
-        port_host_write_file_atomic(path, k_text, (unsigned long)(sizeof(k_text) - 1));
-}
-
-// Not an XDK call: a user whose Vidmaster pop-up is to be asked for, or -1. Called each menu frame while no pop-up is
-// up or asked for: the achievements are checked in memory, the profile's file read once per sign-in.
-extern "C" long port_vidmaster_popup_take(void)
+// Achievements just written for the users in `earned_by` (XUserWriteAchievements, g_lock held, `ids` the new ones of
+// each in `users`): a profile watching for its first of ODST's Vidmaster Challenges that has one now gets its pop-up.
+static void vidmaster_popup_note_unlocks(const DWORD *users, const DWORD *ids, DWORD count)
 {
     s_recon_own own[GUIDE_RECON_COUNT];
     bool own_read = false;
+    for (DWORD i = 0; i < count; i++) {
+        const DWORD user_index = users[i];
+        port_profile_user_info info;
+        if (user_index >= XUSER_MAX_COUNT || !port_profile_user(user_index, &info) || info.kind != PORT_SIGNIN_PROFILE)
+            continue;
+        if (!own_read) {
+            recon_own(own);
+            own_read = true;
+        }
+        if (!vidmaster_popup_is_odst_vidmaster(own, ids[i]))
+            continue;
+        if (g_vidmaster_popups[user_index].serial != info.serial ||
+            g_vidmaster_popups[user_index].state == _vidmaster_popup_unknown) {
+            // not decided yet this sign-in: decided by the file alone (the unlock just made is not "before")
+            char name[64], text[128];
+            unsigned int size = 0;
+            store_file_name(user_index, "vidmaster_popup.ini", name);
+            g_vidmaster_popups[user_index] = { info.serial, _vidmaster_popup_watching, 0 };
+            if (port_storage_profile_read(name, text, sizeof(text) - 1, &size) == 0) {
+                text[size] = 0;
+                char value[16];
+                g_vidmaster_popups[user_index].state =
+                    recon_get(text, "vidmaster_popup", value, sizeof(value)) && r_cmp(value, "pending") == 0
+                        ? _vidmaster_popup_pending : _vidmaster_popup_done;
+            } else {
+                // without the file: another of the three earned before this write means this one is not the first
+                const s_achievements *table = achievements_load(user_index);
+                for (int slot = 0; slot < GUIDE_RECON_COUNT; slot++) {
+                    if (!own[slot].found || k_recon_slots[slot].game != PORT_RECON_GAME ||
+                        achievement_record_find(table, own[slot].id) == 0)
+                        continue;
+                    bool new_now = false;
+                    for (DWORD j = 0; j < count && !new_now; j++)
+                        new_now = users[j] == user_index && ids[j] == own[slot].id;
+                    if (!new_now) {
+                        g_vidmaster_popups[user_index].state = _vidmaster_popup_done;
+                        vidmaster_popup_write(user_index, "shown");
+                        break;
+                    }
+                }
+            }
+        }
+        if (g_vidmaster_popups[user_index].state != _vidmaster_popup_watching)
+            continue;
+        g_vidmaster_popups[user_index].state = _vidmaster_popup_pending;
+        g_vidmaster_popups[user_index].requested = 0;
+        vidmaster_popup_write(user_index, "pending");
+    }
+}
+
+// Not an XDK call: a user whose Vidmaster pop-up is to be asked for, or -1. Called each menu frame while no pop-up is
+// up or asked for.
+extern "C" long port_vidmaster_popup_take(void)
+{
     for (DWORD user_index = 0; user_index < XUSER_MAX_COUNT; user_index++) {
         port_profile_user_info info;
         if (!port_profile_user(user_index, &info) || info.kind != PORT_SIGNIN_PROFILE)
             continue;
-        if (g_vidmaster_popups[user_index].serial != info.serial)
-            g_vidmaster_popups[user_index] = { info.serial, false, false, 0 };
-        if (g_vidmaster_popups[user_index].shown)
+        if (vidmaster_popup_state(user_index, info) != _vidmaster_popup_pending)
             continue;
-        if (!own_read) {
-            lock_enter(&g_lock);
-            recon_own(own);
-            lock_leave(&g_lock);
-            own_read = true;
-        }
-        bool earned = false;
-        lock_enter(&g_lock);
-        const s_achievements *table = achievements_load(user_index);
-        for (int slot = 0; slot < GUIDE_RECON_COUNT && !earned; slot++) {
-            if (own[slot].found && k_recon_slots[slot].game == PORT_RECON_GAME)
-                earned = achievement_record_find(table, own[slot].id) != 0;
-        }
-        lock_leave(&g_lock);
-        if (!earned)
-            continue;
-        if (!g_vidmaster_popups[user_index].read && vidmaster_popup_local_shown(info.name)) {
-            g_vidmaster_popups[user_index].read = true;
-            g_vidmaster_popups[user_index].shown = true;
-            continue;
-        }
-        if (!g_vidmaster_popups[user_index].read) {
-            static char text[k_recon_file_capacity];
-            char path[PORT_STORAGE_PATH], value[8];
-            if (recon_read(info.name, text, path)) {
-                g_vidmaster_popups[user_index].read = true;
-                if (recon_get(text, "vidmaster_popup", value, sizeof(value)) && r_cmp(value, "1") == 0) {
-                    g_vidmaster_popups[user_index].shown = true;
-                    vidmaster_popup_local_record(info.name); // ODST's own record too, for a run without Halo 3's
-                    continue;
-                }
-            }
-        }
         const DWORD now = GetTickCount();
         if (g_vidmaster_popups[user_index].requested != 0 && now - g_vidmaster_popups[user_index].requested < 5000)
             continue;
@@ -2313,7 +2360,7 @@ extern "C" long port_vidmaster_popup_take(void)
     return -1;
 }
 
-// Not an XDK call: the pop-up's screen has opened: its profile's pop-up recorded as shown.
+// Not an XDK call: the pop-up's screen has opened: its profile's pop-up recorded as shown, for good.
 extern "C" void port_vidmaster_popup_opened(void)
 {
     const long user_index = g_vidmaster_popup_requested_user;
@@ -2321,18 +2368,8 @@ extern "C" void port_vidmaster_popup_opened(void)
     if (user_index < 0 || user_index >= XUSER_MAX_COUNT || !port_profile_user((DWORD)user_index, &info) ||
         info.kind != PORT_SIGNIN_PROFILE)
         return;
-    g_vidmaster_popups[user_index].shown = true;
-    vidmaster_popup_local_record(info.name);
-    static char text[k_recon_file_capacity];
-    char path[PORT_STORAGE_PATH];
-    if (!recon_read(info.name, text, path))
-        return;
-    if (text[0] == 0)
-        r_copy(text, k_recon_file_capacity, "; Road to Recon: the Vidmaster achievements this profile has "
-                                            "unlocked (1), written by Halo 3 and Halo 3: ODST\n");
-    recon_set(text, k_recon_file_capacity, "gamertag", info.name);
-    recon_set(text, k_recon_file_capacity, "vidmaster_popup", "1");
-    port_host_write_file_atomic(path, text, (unsigned long)r_len(text));
+    g_vidmaster_popups[user_index] = { info.serial, _vidmaster_popup_done, 0 };
+    vidmaster_popup_write((DWORD)user_index, "shown");
 }
 
 // Not an XDK call: the Vidmaster pop-up's text (UTF-8) and picture (JPEG), read once from the build's files; FALSE
@@ -2419,6 +2456,7 @@ DWORD XUserWriteAchievements(DWORD dwNumAchievements, const XUSER_ACHIEVEMENT *p
     // shows every one of a write, posted once the lock is released (Halo 3 writes one user's at a time: all those it
     // granted since its last write). No more can be newly earned than the users' profiles can keep.
     DWORD toast_ids[XUSER_MAX_COUNT * k_achievement_record_capacity];
+    DWORD toast_users[XUSER_MAX_COUNT * k_achievement_record_capacity];
     DWORD toast_count = 0;
     FILETIME now;
     GetSystemTimeAsFileTime(&now);
@@ -2436,6 +2474,7 @@ DWORD XUserWriteAchievements(DWORD dwNumAchievements, const XUSER_ACHIEVEMENT *p
         record->flags = k_xachievement_details_achieved;
         record->achieved = now;
         earned_by |= 1u << user_index;
+        toast_users[toast_count] = user_index;
         toast_ids[toast_count++] = id; // one record each: at most XUSER_MAX_COUNT * k_achievement_record_capacity
         if (trace_on()) {
             s_trace_line line;
@@ -2450,6 +2489,7 @@ DWORD XUserWriteAchievements(DWORD dwNumAchievements, const XUSER_ACHIEVEMENT *p
         if (result == ERROR_SUCCESS)
             result = saved;
     }
+    vidmaster_popup_note_unlocks(toast_users, toast_ids, toast_count); // a first Vidmaster Challenge: its pop-up
     lock_leave(&g_lock);
     for (DWORD i = 0; i < toast_count; i++) {
         s_achievement_toast toast;
