@@ -177,7 +177,8 @@ static int port_type_directory(unsigned long long owner, port_dword title_id, po
     port_hex_text(owner, 16, owner_text);
     port_hex_text(title_id, 8, title_text);
     port_hex_text(content_type, 8, type_text);
-    if (!port_storage_data_file("content", path))
+    // PC: the packages (saved games, films, screenshots, variants) are save data, in the savegame folder
+    if (!port_storage_savegame_file("content", path))
         return 0;
     *length = port_length(path);
     return port_append(path, length, separator) && port_append(path, length, owner_text) &&
@@ -620,9 +621,9 @@ port_dword PORT_MS_ABI port_content_device_space(unsigned long long *total, unsi
 {
     char path[PORT_STORAGE_PATH];
     *total = *available = 0;
-    if (!port_storage_data_file("content", path))
+    if (!port_storage_savegame_file("content", path))
         return PORT_ERROR_PATH_NOT_FOUND;
-    path[port_length(path) - sizeof("content")] = 0; // the data directory itself, which exists
+    path[port_length(path) - sizeof("content")] = 0; // the savegame directory itself, which exists
     return port_host_disk_space(path, total, available);
 }
 

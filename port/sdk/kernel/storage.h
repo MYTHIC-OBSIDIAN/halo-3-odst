@@ -29,6 +29,9 @@ unsigned int PORT_MS_ABI port_storage_rename_replace(const char *xbox_from, cons
 // itself, such as the renderer's pipeline cache. A name may hold directories, which
 // are created. Returns 1, or 0 when there is no data directory or the path is too long.
 int port_storage_data_file(const char *name, char host_path[PORT_STORAGE_PATH]);
+// The host path of `name` in the savegame folder (ODST_SAVEGAME, else beside the data directory), as
+// port_storage_data_file: the profiles' own content packages are kept there.
+int port_storage_savegame_file(const char *name, char host_path[PORT_STORAGE_PATH]);
 // Whole-file access to the files of the data directory (port_storage_data_file). Each returns 0 (ERROR_SUCCESS) or a
 // Win32 error. Read: *size the file's length; ERROR_FILE_NOT_FOUND when there is none, ERROR_INSUFFICIENT_BUFFER when it
 // holds more than `capacity` bytes. Write replaces the file atomically and durably. Set aside renames an unusable
@@ -41,7 +44,7 @@ unsigned int PORT_MS_ABI port_storage_data_write(const char *name, const void *d
 unsigned int PORT_MS_ABI port_storage_data_set_aside(const char *name);
 unsigned int port_storage_data_lock(const char *name);
 
-// ODST_PROFILES, else ODST_DATA/profiles, else the host's shared per-user profile folder, falling back to
+// ODST_PROFILES, else the savegame folder's profiles (when ODST_SAVEGAME or ODST_DATA is set), else the host's shared per-user profile folder, falling back to
 // <exe>/userdata/profiles. The root and file helpers create the directories they resolve. Profile file names are
 // relative to this root. Read, write and set-aside have the same file semantics as the data helpers.
 int port_storage_profiles_root(char host_path[PORT_STORAGE_PATH]);

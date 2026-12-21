@@ -11,7 +11,7 @@
 //     it. The console wrote it big-endian; the port's game reads it in host order, so each field is swapped by its
 //     size (k_block_fields below);
 //   - its achievements: each earned one's id, flags and when (FILETIME).
-// The port keeps a local profile in its profile folder (ODST_PROFILES: the launcher's data\profiles) as
+// The port keeps a local profile in its profile folder (ODST_PROFILES: the launcher's savegame\profiles) as
 // <XUID>/profile.txt (its offline XUID, derived from the gamertag, and the gamertag: port/sdk/xam/profiles.c), a line
 // of catalog.txt (the mirror older builds read), and two files under <XUID>/4D530877/ (port/sdk/online/
 // xlive_offline.cpp): profile_settings.bin ("H3PS") and achievements.bin ("H3AC"), plus <XUID>/odst-campaign.bin
@@ -331,14 +331,14 @@ static unsigned char *read_whole(const char *path, size_t *size, size_t cap)
     return buf;
 }
 
-// ---- the profile folder: ODST_PROFILES, else ODST_DATA's profiles, else data\profiles beside Halo3ODST.exe ----
+// ---- the profile folder: ODST_PROFILES, else ODST_SAVEGAME's profiles, else savegame\profiles beside Halo3ODST.exe ----
 
 static int default_data_dir(char *out)
 {
     const char *profiles = getenv("ODST_PROFILES");
     if (profiles && profiles[0]) return snprintf(out, PATH_CAP, "%s", profiles) < PATH_CAP;
-    const char *data = getenv("ODST_DATA");
-    if (data && data[0]) return snprintf(out, PATH_CAP, "%s%cprofiles", data, PATH_SEP) < PATH_CAP;
+    const char *save = getenv("ODST_SAVEGAME");
+    if (save && save[0]) return snprintf(out, PATH_CAP, "%s%cprofiles", save, PATH_SEP) < PATH_CAP;
 #ifdef _WIN32
     char dir[PATH_CAP];
     unsigned long len = GetModuleFileNameA(NULL, dir, (unsigned long)sizeof(dir));
@@ -353,7 +353,7 @@ static int default_data_dir(char *out)
         const int m = snprintf(launcher, sizeof(launcher), "%.*s\\Halo3ODST.exe", (int)(name - dir), dir);
         if (m > 0 && m < (int)sizeof(launcher) && is_file(launcher)) *name = 0;
     }
-    return snprintf(out, PATH_CAP, "%s\\data\\profiles", dir) < PATH_CAP;
+    return snprintf(out, PATH_CAP, "%s\\savegame\\profiles", dir) < PATH_CAP;
 #else
     const char *xdg = getenv("XDG_DATA_HOME");
     if (xdg && xdg[0]) return snprintf(out, PATH_CAP, "%s/halo-profiles", xdg) < PATH_CAP;
@@ -585,7 +585,7 @@ static void usage(const char *self)
         "  %s <profile file | folder> [profile folder] [--gamertag NAME] [--force]\n\n"
         "  profile file   the profile package from the console: Content\\<XUID>\\FFFE07D1\\00010000\\<XUID>\n"
         "  folder         a folder holding one (a copied Content or <XUID> folder)\n"
-        "  profile folder default: $ODST_PROFILES, else $ODST_DATA/profiles, else data\\profiles beside\n"
+        "  profile folder default: $ODST_PROFILES, else $ODST_SAVEGAME/profiles, else savegame\\profiles beside\n"
         "                 Halo3ODST.exe (Windows) or ~/.local/share/halo-profiles (Linux)\n"
         "  --gamertag     the port profile's name (default: the profile's gamertag)\n"
         "  --force        replace that profile's progress if it already has some (the old files are\n"
@@ -903,7 +903,7 @@ static int import_run(int argc, char **argv)
 // ---- in the launcher (Halo3ODST.exe's Import 360 Profile button: port/packaging/launcher_windows.c) ----
 
 // Imports the profile in `folder` (a package or the folder holding one) into the profile folder `data_folder`
-// (data\profiles); with `force`, replacing
+// (savegame\profiles); with `force`, replacing
 // progress it already has there. Returns IMPORT_OK (0), IMPORT_FAILED (1) or IMPORT_EXISTS (2), with what the import
 // said in *report_text (valid until the next call).
 int import_profile_embedded(const char *folder, const char *data_folder, int force, const char **report_text)

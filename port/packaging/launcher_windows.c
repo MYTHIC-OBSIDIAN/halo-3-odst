@@ -87,7 +87,8 @@ typedef struct {
     wchar_t here_dir[PATH_CAP];
     wchar_t bin_dir[PATH_CAP];
     wchar_t data_dir[PATH_CAP];
-    wchar_t profiles_dir[PATH_CAP]; // data\profiles (ODST_PROFILES for the game)
+    wchar_t profiles_dir[PATH_CAP]; // savegame\profiles (ODST_PROFILES for the game)
+    wchar_t save_dir[PATH_CAP];     // savegame, beside data: the save data (ODST_SAVEGAME for the game)
     wchar_t iso_path[PATH_CAP];
     wchar_t disc_path[PATH_CAP];
     wchar_t saved_disc_path[PATH_CAP];
@@ -247,6 +248,19 @@ static void ensure_dir_recursive(const wchar_t *path) {
         }
     }
     CreateDirectoryW(tmp, NULL);
+}
+
+// Save data from before the savegame folder (data\<name>), moved to savegame\<name> once: whole folders, renamed (both
+// are beside each other, on one volume). 1 when it is in the savegame folder now or there was none, 0 when it could not
+// be moved (it is then used where it is).
+static int move_save_folder(const wchar_t *name) {
+    wchar_t from[PATH_CAP], to[PATH_CAP];
+    if (!join_path(from, PATH_CAP, g_cfg.data_dir, name) || !join_path(to, PATH_CAP, g_cfg.save_dir, name))
+        return 0;
+    if (!dir_exists(from) || dir_exists(to))
+        return 1;
+    ensure_dir_recursive(g_cfg.save_dir);
+    return MoveFileExW(from, to, 0) ? 1 : 0;
 }
 
 static void read_small_text_file(const wchar_t *path, wchar_t *out, size_t cap) {
@@ -455,7 +469,7 @@ static void add_profile_unique(const char *tag) {
     g_cfg.profile_count++;
 }
 
-// The game's created profiles (data\\profiles\\catalog.txt, the mirror port/sdk/xam/profiles.c keeps of them) into the
+// The game's created profiles (savegame\\profiles\\catalog.txt, the mirror port/sdk/xam/profiles.c keeps of them) into the
 // gamertag list: read at start and again whenever the window is activated.
 static void add_catalog_profiles(void) {
     wchar_t cat_path[PATH_CAP];
@@ -1529,7 +1543,7 @@ static void show_import_report(HWND hwnd, const char *text, UINT icon) {
 }
 
 // Import 360 Profile: asks for the profile's folder (a copied Content\<XUID> folder, or any folder holding the
-// profile package), imports its Halo 3: ODST progress into the profile folder (data\profiles), and lists it in the
+// profile package), imports its Halo 3: ODST progress into the profile folder (savegame\profiles), and lists it in the
 // gamertag menu.
 static void import_360_profile(HWND hwnd) {
     BROWSEINFOW bi;
@@ -3075,6 +3089,7 @@ static void play_startup_video(void)
 static void set_game_environment(void) {
     SetEnvironmentVariableW(L"ODST_DATA", g_cfg.data_dir);
     SetEnvironmentVariableW(L"ODST_PROFILES", g_cfg.profiles_dir);
+    SetEnvironmentVariableW(L"ODST_SAVEGAME", g_cfg.save_dir);
     SetEnvironmentVariableW(L"ODST_DISC", g_cfg.disc_path);
     SetEnvironmentVariableW(L"ODST_SHADER_PACK", g_cfg.custom_shader_pack ? g_cfg.shader_pack : NULL);
     // the console's startup animation, which the game plays at the head of its opening movie (bin\\media\\startup.mpg:
@@ -3139,16 +3154,23 @@ static void start_prewarm_then_play(HWND hwnd) {
 }
 
 // Road to Recon (port/sdk/online/xlive_offline.cpp): the game writes the Vidmaster achievements a profile has unlocked
-// to Halo 3's data folder, which Halo 3's launcher notes (HKCU\Software\Halo 3 PC\DataFolder) as it starts Halo 3:
-// passed on as ODST_HALO3_DATA, unless that is set already.
+// to Halo 3's savegame folder, which Halo 3's launcher notes (HKCU\Software\Halo 3 PC\SaveFolder; DataFolder, its data
+// folder, for a Halo 3 build from before the savegame folder) as it starts Halo 3: passed on as ODST_HALO3_SAVEGAME and
+// ODST_HALO3_DATA, unless set already.
 static void pass_halo3_data_folder(void) {
-    if (GetEnvironmentVariableW(L"ODST_HALO3_DATA", NULL, 0) != 0)
-        return;
-    wchar_t folder[PATH_CAP];
-    DWORD size = sizeof(folder);
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Halo 3 PC", L"DataFolder", RRF_RT_REG_SZ, NULL, folder, &size) ==
-            ERROR_SUCCESS && dir_exists(folder))
-        SetEnvironmentVariableW(L"ODST_HALO3_DATA", folder);
+    static const struct { const wchar_t *value, *variable; } k_notes[] = {
+        { L"SaveFolder", L"ODST_HALO3_SAVEGAME" },
+        { L"DataFolder", L"ODST_HALO3_DATA" },
+    };
+    for (int i = 0; i < 2; i++) {
+        if (GetEnvironmentVariableW(k_notes[i].variable, NULL, 0) != 0)
+            continue;
+        wchar_t folder[PATH_CAP];
+        DWORD size = sizeof(folder);
+        if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Halo 3 PC", k_notes[i].value, RRF_RT_REG_SZ, NULL, folder,
+                         &size) == ERROR_SUCCESS && dir_exists(folder))
+            SetEnvironmentVariableW(k_notes[i].variable, folder);
+    }
 }
 
 static int launch_game(void) {
@@ -3283,8 +3305,8 @@ static int init_defaults(void) {
     join_path(f, PATH_CAP, g_cfg.here_dir, L"SHADER_ABI");
     read_small_text_file(f, g_cfg.shader_abi, 64);
 
-    // always portable: data, profiles and halo3_odst.ini in .\data next to Halo3ODST.exe (ODST_DATA, ODST_PROFILES and
-    // ODST_CONFIG still override)
+    // always portable: data and halo3_odst.ini in .\data, the save data (profiles, saved games) in .\savegame, next to
+    // Halo3ODST.exe (ODST_DATA, ODST_SAVEGAME, ODST_PROFILES and ODST_CONFIG still override)
     g_cfg.portable_mode = 1;
 
     len = GetEnvironmentVariableW(L"ODST_DATA", g_cfg.data_dir, PATH_CAP);
@@ -3293,6 +3315,10 @@ static int init_defaults(void) {
         return 0;
     len = GetEnvironmentVariableW(L"ODST_PROFILES", g_cfg.profiles_dir, PATH_CAP);
     if (len >= PATH_CAP) return 0;
+    len = GetEnvironmentVariableW(L"ODST_SAVEGAME", g_cfg.save_dir, PATH_CAP);
+    if (len >= PATH_CAP) return 0;
+    if (!len && !join_path(g_cfg.save_dir, PATH_CAP, g_cfg.here_dir, L"savegame"))
+        return 0;
 
     if (GetEnvironmentVariableW(L"ODST_DISC", g_cfg.disc_path, PATH_CAP) >= PATH_CAP) return 0;
     len = GetEnvironmentVariableW(L"ODST_SHADER_PACK", g_cfg.shader_pack, PATH_CAP);
@@ -3431,8 +3457,19 @@ static int parse_args(int argc, wchar_t **argv) {
     if (!absolute_path(g_cfg.data_dir, g_cfg.data_dir) ||
         (g_cfg.disc_path[0] && !absolute_path(g_cfg.disc_path, g_cfg.disc_path)))
         goto path_error;
-    if (!g_cfg.profiles_dir[0] && !join_path(g_cfg.profiles_dir, PATH_CAP, g_cfg.data_dir, L"profiles"))
+    if (!absolute_path(g_cfg.save_dir, g_cfg.save_dir))
         goto path_error;
+    // the save data in savegame beside data (profiles, and their content packages: saved games, films, screenshots,
+    // variants); that of an earlier build moved from data once. What cannot be moved is used where it is.
+    if (!g_cfg.profiles_dir[0]) {
+        const wchar_t *base = move_save_folder(L"profiles") ? g_cfg.save_dir : g_cfg.data_dir;
+        if (!join_path(g_cfg.profiles_dir, PATH_CAP, base, L"profiles"))
+            goto path_error;
+    }
+    if (!move_save_folder(L"content"))
+        wcscpy(g_cfg.save_dir, g_cfg.data_dir);
+    if (!game_path_supported(g_cfg.save_dir, 64))
+        goto game_path_error;
     if (!absolute_path(g_cfg.profiles_dir, g_cfg.profiles_dir) || !game_path_supported(g_cfg.profiles_dir, 64))
         goto game_path_error;
     if (!game_path_supported(g_cfg.data_dir, sizeof("\\shaders\\odst_shaders.abi6.pack") - 1))

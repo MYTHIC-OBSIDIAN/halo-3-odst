@@ -180,14 +180,38 @@ static int port_resolve_data_root(char base[PORT_STORAGE_PATH])
         port_join_subpath(base, exe_dir, "userdata");
 }
 
+// PC: the save data - the profiles and their own content packages (saved games, films, screenshots, variants) - lives
+// in a savegame folder beside data (ODST_SAVEGAME, which the launcher sets; else <data root>/../savegame when the data
+// root is a folder named data, else <data root>/savegame).
+static int port_resolve_savegame_root(char base[PORT_STORAGE_PATH])
+{
+    const char *override = port_storage_override("ODST_SAVEGAME");
+    if (override)
+        return port_copy_trimmed_root(base, override);
+    char data[PORT_STORAGE_PATH];
+    if (!port_resolve_data_root(data))
+        return 0;
+    port_size n = port_str_len(data);
+    while (n > 1 && (data[n - 1] == '\\' || data[n - 1] == '/'))
+        data[--n] = 0;
+    port_size s = n;
+    while (s > 0 && data[s - 1] != '\\' && data[s - 1] != '/')
+        s--;
+    if (s > 1 && n - s == 4 && (data[s] | 32) == 'd' && (data[s + 1] | 32) == 'a' && (data[s + 2] | 32) == 't' &&
+        (data[s + 3] | 32) == 'a')
+        data[s - 1] = 0; // its parent
+    return port_join_subpath(base, data, "savegame");
+}
+
 static int port_resolve_profiles_root(char base[PORT_STORAGE_PATH])
 {
     const char *profiles = port_storage_override("ODST_PROFILES");
     if (profiles)
         return port_copy_trimmed_root(base, profiles);
-    const char *data = port_storage_override("ODST_DATA");
-    if (data)
-        return port_join_subpath(base, data, "profiles");
+    char save[PORT_STORAGE_PATH];
+    if ((port_storage_override("ODST_SAVEGAME") || port_storage_override("ODST_DATA")) &&
+        port_resolve_savegame_root(save))
+        return port_join_subpath(base, save, "profiles");
     if (port_host_profiles_directory(base, PORT_STORAGE_PATH))
         return 1;
     char exe_dir[PORT_STORAGE_PATH];
@@ -197,7 +221,8 @@ static int port_resolve_profiles_root(char base[PORT_STORAGE_PATH])
 
 int port_storage_profiles_is_shared_default(void)
 {
-    return !port_storage_override("ODST_PROFILES") && !port_storage_override("ODST_DATA");
+    return !port_storage_override("ODST_PROFILES") && !port_storage_override("ODST_SAVEGAME") &&
+        !port_storage_override("ODST_DATA");
 }
 
 static int port_make_file_parent(char host_path[PORT_STORAGE_PATH])
@@ -218,6 +243,13 @@ int port_storage_data_file(const char *name, char host_path[PORT_STORAGE_PATH])
 {
     char base[PORT_STORAGE_PATH];
     return name && name[0] && port_resolve_data_root(base) && port_join_subpath(host_path, base, name) &&
+        port_make_file_parent(host_path);
+}
+
+int port_storage_savegame_file(const char *name, char host_path[PORT_STORAGE_PATH])
+{
+    char base[PORT_STORAGE_PATH];
+    return name && name[0] && port_resolve_savegame_root(base) && port_join_subpath(host_path, base, name) &&
         port_make_file_parent(host_path);
 }
 

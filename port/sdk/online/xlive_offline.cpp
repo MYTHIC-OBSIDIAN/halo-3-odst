@@ -1829,7 +1829,8 @@ void recon_own(s_recon_own (&own)[GUIDE_RECON_COUNT])
         }
 }
 
-// The host path of Road to Recon's file `leaf` in Halo 3's data folder (the folder made), false when it is not known.
+// The host path of Road to Recon's file `leaf` in Halo 3's savegame folder (ODST_HALO3_SAVEGAME; ODST_HALO3_DATA, its
+// data folder, for a Halo 3 build from before the savegame folder), the folder made; false when it is not known.
 bool recon_path(const char *leaf, char (&path)[PORT_STORAGE_PATH])
 {
 #if PORT_RECON_GAME == 0
@@ -1839,7 +1840,9 @@ bool recon_path(const char *leaf, char (&path)[PORT_STORAGE_PATH])
     r_append(name, sizeof(name), leaf);
     return port_storage_data_file(name, path) != 0;
 #else
-    const char *root = getenv("ODST_HALO3_DATA");
+    const char *root = getenv("ODST_HALO3_SAVEGAME");
+    if (root == 0 || root[0] == 0)
+        root = getenv("ODST_HALO3_DATA");
     if (root == 0 || root[0] == 0)
         return false;
     size_t n = r_len(root);
