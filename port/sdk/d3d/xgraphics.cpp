@@ -750,7 +750,11 @@ int port_d3d_texture_get_source(const void *texture_header, s_port_d3d_texture_s
         ? ((id >> PORT_D3D_TEXTURE_ID_BASE_SUBPAGE_SHIFT) & PORT_D3D_TEXTURE_ID_SUBPAGE_MASK) * PORT_D3D_TEXTURE_ID_SUBPAGE_UNIT : 0;
     const DWORD mip_subpage = pair
         ? ((id >> PORT_D3D_TEXTURE_ID_MIP_SUBPAGE_SHIFT) & PORT_D3D_TEXTURE_ID_SUBPAGE_MASK) * PORT_D3D_TEXTURE_ID_SUBPAGE_UNIT : 0;
-    if (f.BaseAddress)
+    // An address below 64 KB is no memory: the unrelocated offset of a texture whose resource is not loaded (in the
+    // 360's physical memory those pages are the kernel's, never a texture's). Read as such (the read faulted, a crash
+    // drawing Firefight's carnage report); the texture is drawn as one without data.
+    const DWORD k_lowest_texture_address = 0x10000;
+    if (f.BaseAddress && ((DWORD)f.BaseAddress << 12) >= k_lowest_texture_address)
         out->base = port_tag_decode(((DWORD)f.BaseAddress << 12) + base_subpage);
     if (d.levels > 1) {
         // If level zero is already in the packed tail, Xenos fetches the whole chain from its base page.
@@ -759,7 +763,7 @@ int port_d3d_texture_get_source(const void *texture_header, s_port_d3d_texture_s
             f.Dimension != GPUDIMENSION_1D && (d.width <= 16 || d.height <= 16);
         if (ordinary_tail_at_base || (pair && (id & PORT_D3D_TEXTURE_ID_MIPS_AT_BASE)))
             out->mip = out->base;
-        else if (f.MipAddress)
+        else if (f.MipAddress && ((DWORD)f.MipAddress << 12) >= k_lowest_texture_address)
             out->mip = port_tag_decode(((DWORD)f.MipAddress << 12) + mip_subpage);
         // MinMipLevel 1: the GPU never addresses level 0. A texture whose high-resolution level is not loaded is set up
         // this way, with the base left at its unrelocated offset (XGOffsetBaseTextureAddress with no base address), so
