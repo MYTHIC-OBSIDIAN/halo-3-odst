@@ -2545,6 +2545,11 @@ float dialogue_player_weighting(long unit_index)
     unit_datum *unit = dialogue_object_get_and_verify_type(unit_index, 0x2003);
     actor_datum *actor = 0;
     bool cached = false;
+    // ODST 0x824a3a78: a player's unit speaks at full weight. ODST lets players vocalize (Halo 3 never did, and its
+    // version of this function, which this was, weighs a unit without an actor at 0, so they never spoke: no quips
+    // from the player's character in Firefight or the campaign's flashbacks).
+    if (unit->unit.player_index != NONE)
+        return 1.0f;
     if (unit->unit.actor_index != NONE)
     {
         actor = datum_get<actor_datum>(tls_actor_data(), unit->unit.actor_index);
