@@ -322,6 +322,23 @@ typedef struct port_memory_info {
 } port_memory_info;
 _Static_assert(sizeof(port_memory_info) == 48, "Win64 MEMORY_BASIC_INFORMATION layout");
 
+// Not a Win32 call: whether all of [address, address + size) is committed, readable memory (a texture's texels checked
+// before they are converted: vulkan_device.cpp texture_view_resolved).
+int port_host_memory_readable(const void *address, port_size size)
+{
+    const char *at = (const char *)address, *end = at + size;
+    if (!address || end < at)
+        return 0;
+    while (at < end) {
+        port_memory_info info;
+        if (host_VirtualQuery(at, &info, sizeof(info)) != sizeof(info) || info.state != 0x1000u /* MEM_COMMIT */ ||
+            info.protect == 0 || (info.protect & 0x101u) /* PAGE_NOACCESS, PAGE_GUARD */)
+            return 0;
+        at = (const char *)info.base + info.region_size;
+    }
+    return 1;
+}
+
 static port_size port_align_up(port_size value, port_size align)
 {
     return (value + align - 1) & ~(align - 1);

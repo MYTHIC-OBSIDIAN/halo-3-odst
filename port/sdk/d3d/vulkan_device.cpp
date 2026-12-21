@@ -7,6 +7,9 @@
 #include "../runtime/port_thread_policy.h"
 #include "../include/port_tag_address.h"
 #include "vulkan_device.h"
+#if defined(_WIN64)
+extern "C" int port_host_memory_readable(const void *address, size_t size); // kernel/win32_windows.c
+#endif
 
 #include "gpu_backend.h"
 #ifdef HALO3_DEV_MODE
@@ -5359,6 +5362,17 @@ gpu_view texture_view_resolved(const s_port_vk_texture *texture, uint32_t image_
         report(desc.d3d_format ^ 0x666d74u, "unsupported texture format (dummy texture used)");
         return GPU_NULL_HANDLE;
     }
+#if defined(_WIN64)
+    // Texels that are not there (a texture whose resource has been unloaded, its header still bound, as Firefight's
+    // carnage report's after the game ended): reading them faulted. On the 360 the GPU fetched whatever was at the
+    // address; here the texture is drawn as one without data.
+    if ((texture->source.base != 0 && base_extent != 0 &&
+         !port_host_memory_readable(texture->source.base, base_extent)) ||
+        (texture->source.mip != 0 && mip_extent != 0 && !port_host_memory_readable(texture->source.mip, mip_extent))) {
+        report(key_of(texture->key) ^ 0x676f6e65u, "a texture whose memory is not there (dummy texture used)");
+        return GPU_NULL_HANDLE;
+    }
+#endif
     const uint32_t pixel_bytes = info.total_size ? info.total_size : 1u;
     void *pixels = texture_scratch(pixel_bytes);
     if (pixels == 0)
