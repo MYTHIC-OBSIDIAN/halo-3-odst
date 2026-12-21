@@ -16,8 +16,7 @@
 struct s_service_record_identity
 {
     wchar_t name[16];
-    s_player_appearance appearance;
-    short pad3e;
+    s_player_appearance appearance; // 0x20 in ODST, filling what Halo 3 left as padding
     long color_index;
     long highest_skill;
     long experience;

@@ -312,10 +312,12 @@ extern "C" void chud_navpoint_manager_submit_player_navpoints(c_chud_navpoint_ma
                     navpoint.state = 0;
                     navpoint.name[0] = 0;
                     s_game_engine_player_waypoint *waypoint = &chud_navpoint_globals()->waypoints[waypoint_index];
-                    c_static_wchar_string<4> name;
+                    c_static_wchar_string<5> name;
                     navpoint.flags = (other_player_index == target_player_index) ? 32 : 0;
-                    ustrnzcpy_inline(name.get_buffer(), player->configuration.client.appearance.service_tag, 4);
-                    ustrnzcpy(navpoint.name, name.get_string(), 4);
+                    // Four glyphs, unterminated; the manager terminates its copy.
+                    ustrnzcpy_inline(name.get_buffer(), player->configuration.client.appearance.service_tag, 5);
+                    for (long glyph = 0; glyph < NUMBEROF(navpoint.name); ++glyph)
+                        navpoint.name[glyph] = name.get_string()[glyph];
                     if (player->unit_index != -1) {
                         unit_get_head_position(player->unit_index, &navpoint.position);
                         const real_vector3d up = { 0.0f, 0.0f, 1.0f };

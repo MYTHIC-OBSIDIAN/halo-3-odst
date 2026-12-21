@@ -18,7 +18,7 @@ struct s_emblem_info {
 
 struct s_player_appearance {
     union {
-        unsigned char data[30];
+        unsigned char data[32];
         struct {
             unsigned char flags;
             union {
@@ -49,7 +49,9 @@ struct s_player_appearance {
                 unsigned char model_permutations[2][4];
                 signed char selections[2][4];
             };
-            wchar_t service_tag[4];
+            // ODST 0x8253c0e8: four characters and a terminator (Halo 3 kept three); the two bytes were
+            // padding before the client configuration's xuid.
+            wchar_t service_tag[5];
         };
     };
 };

@@ -361,7 +361,7 @@ void player_appearance_encode(c_bitstream *packet, const s_player_appearance *ap
             }
         }
     }
-    packet->write_string_wchar_remapped("service-tag", (const unsigned short *)appearance->service_tag, 4);
+    packet->write_string_wchar_remapped("service-tag", (const unsigned short *)appearance->service_tag, (long)(sizeof(appearance->service_tag) / sizeof(appearance->service_tag[0])));
     packet->write_integer("foreground-emblem", appearance->foreground_emblem, 7);
     packet->write_integer("background-emblem", appearance->background_emblem, 7);
     packet->write_integer("emblem-flags", appearance->emblem_flags, 3);
@@ -398,7 +398,7 @@ bool player_appearance_decode(c_bitstream *packet, s_player_appearance *appearan
             }
         }
     }
-    packet->read_string_wchar_remapped("service-tag", (unsigned short *)appearance->service_tag, 4);
+    packet->read_string_wchar_remapped("service-tag", (unsigned short *)appearance->service_tag, (long)(sizeof(appearance->service_tag) / sizeof(appearance->service_tag[0])));
     appearance->foreground_emblem = (unsigned char)packet->read_integer("foreground-emblem", 7);
     appearance->background_emblem = (unsigned char)packet->read_integer("background-emblem", 7);
     appearance->emblem_flags = (unsigned char)packet->read_integer("emblem-flags", 3);

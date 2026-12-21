@@ -130,7 +130,7 @@ typedef char player_types_off_achievement_kill_counters[(offsetof(player_datum, 
 typedef char player_types_size_id[(sizeof(s_player_identifier) == 8) ? 1 : -1];
 typedef char player_types_size_machine[(sizeof(s_machine_identifier) == 6) ? 1 : -1];
 typedef char player_types_size_emblem[(sizeof(s_emblem_info) == 8) ? 1 : -1];
-typedef char player_types_size_appearance[(sizeof(s_player_appearance) == 30) ? 1 : -1];
+typedef char player_types_size_appearance[(sizeof(s_player_appearance) == 32) ? 1 : -1];
 typedef char player_types_size_client[(sizeof(s_player_configuration_from_client) == 0xc8) ? 1 : -1];
 typedef char player_types_size_host[(sizeof(s_player_configuration_from_host) == 0x48) ? 1 : -1];
 typedef char player_types_host_player_name_offset[(offsetof(s_player_configuration_from_host, player_name) == 0) ? 1 : -1];

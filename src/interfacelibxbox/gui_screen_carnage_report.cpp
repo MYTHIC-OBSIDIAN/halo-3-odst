@@ -52,8 +52,6 @@
 #include "cache/cache_file_tag_resource_runtime_manager_storage.h"
 #include "interface/gui_screens/campaign/gui_screen_campaign_select_difficulty.h"
 #include "interface/c_controller.h"
-#include "networking/online/online_xenon.h"
-#include "interface/user_interface_controller.h"
 #include "interface/controller_inline.h"
 #include "interface/user_interface_text.h"
 #include "interface/user_interface_text_parser.h"
@@ -2205,27 +2203,6 @@ bool c_gui_campaign_metagame_data::get_text_value(long element_index, long value
         wchar_t tag[5] = {};
         memcpy(tag, configuration->client.appearance.service_tag, sizeof(configuration->client.appearance.service_tag));
         value->set(tag);
-#if defined(HALO3_64BIT)
-        // The PC appearance keeps three characters; a local player's profile has all four, as the
-        // player details screen shows.
-        const auto *metagame = carnage_report_metagame();
-        if (metagame && (unsigned long)element_index < (unsigned long)player_count)
-        {
-            s_player_identifier identifier;
-            memcpy(&identifier, metagame->players[player_indices[element_index]].identifier, sizeof(identifier));
-            const long squad_index = user_interface_squad_get_player_index(&identifier);
-            if (squad_index != NONE && user_interface_squad_is_local_player(squad_index))
-            {
-                const long controller_index = user_interface_squad_get_controller_index(squad_index);
-                if (VALID_INDEX(controller_index, k_number_of_controllers))
-                {
-                    const auto *profile = g_controller_globals.controllers[controller_index].get_player_profile_interface();
-                    value->set(online_local_xuid_is_online_enabled() ? profile->get_service_tag_validated() :
-                        profile->get_desired_service_tag());
-                }
-            }
-        }
-#endif
     }
     else
         return false;

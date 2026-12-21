@@ -304,7 +304,7 @@ bool c_game_engine::build_player_nav_point(long user_index, long player_index, l
     bool result = true;
     player_datum *viewing_player = default_player_get(viewing_player_index);
     player_datum *player = default_player_get(player_index);
-    c_static_wchar_string<4> name;
+    c_static_wchar_string<5> name;
     bool enemy = team_is_enemy((e_game_team)viewing_player->configuration.host.team_index, (e_game_team)player->configuration.host.team_index);
     navpoint->flags = 0;
     navpoint->type = target ? -1 : (enemy ? 1 : 0);
@@ -324,8 +324,10 @@ bool c_game_engine::build_player_nav_point(long user_index, long player_index, l
     if (enemy) {
         navpoint->name[0] = 0;
     } else {
-        ustrnzcpy_inline(name.get_buffer(), player->configuration.client.appearance.service_tag, 4);
-        name.copy_to(navpoint->name, 4);
+        // The navpoint carries the four glyphs unterminated; the manager terminates its copy.
+        ustrnzcpy_inline(name.get_buffer(), player->configuration.client.appearance.service_tag, 5);
+        for (long glyph = 0; glyph < NUMBEROF(navpoint->name); ++glyph)
+            navpoint->name[glyph] = name.get_string()[glyph];
     }
     if (player->unit_index != -1) {
         unit_get_head_position(player->unit_index, &navpoint->position);
