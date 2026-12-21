@@ -147,6 +147,9 @@
 #include "game/player_mapping_types.h"
 #include "camera/observer_globals_types.h"
 #include "cseries/cseries.h"
+#if defined(HALO3_64BIT)
+extern "C" void port_write_error(const char *text);
+#endif
 #include "objects/light_datum.h"
 #include "objects/object_definitions.h"
 #include "devices/device_definitions.h"
@@ -4672,6 +4675,28 @@ void objects_activation(const s_game_cluster_bit_vectors *active_clusters, const
         bool active = object_should_be_active(object_index, current_clusters);
         if ((iterator.m_datum->flags & 1) != 0) {
             if (!active) {
+#if defined(HALO3_64BIT)
+                {
+                    // PC diagnostic (temporary): a physics object that stops in mid-air (ONI Alpha Site's bridge
+                    // debris), the first 60 of a run
+                    static long s_logged = 0;
+                    const object_datum *object = (const object_datum *)object_get_and_verify_type(object_index, ~0ul);
+                    if (s_logged < 60 && havok_object_needs_physics(object_index, object->definition_index)) {
+                        s_logged++;
+                        const s_object_header *header = iterator.m_datum;
+                        char text[320];
+                        csnzprintf(text, sizeof(text),
+                            "port: object deactivated: tag %08lx type %d at %.2f %.2f %.2f velocity %.2f %.2f %.2f "
+                            "bsp %d cluster %d flags %08lx delete %d\n",
+                            (unsigned long)object->definition_index, (int)header->object_type, object->position.x,
+                            object->position.y, object->position.z, object->linear_velocity.i, object->linear_velocity.j,
+                            object->linear_velocity.k, (int)header->cluster_reference.bsp_index,
+                            (int)header->cluster_reference.cluster_index, (unsigned long)object->flags,
+                            (int)should_delete_deactivated_object(object_index));
+                        port_write_error(text);
+                    }
+                }
+#endif
                 if (should_delete_deactivated_object(object_index))
                     object_delete(object_index);
                 else

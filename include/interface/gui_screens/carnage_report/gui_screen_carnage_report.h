@@ -31,6 +31,7 @@ bool carnage_report_get_survival_count(long s_survival_mode_globals::*counter, l
 void carnage_report_retain_completed_run();
 void carnage_report_route_queued_request(unsigned long milliseconds);
 void carnage_report_update_loading(unsigned long milliseconds);
+bool carnage_report_get_retained_elapsed_seconds(long *seconds);
 #endif
 
 // Carnage report datasource column/value names (cache string table set 1).

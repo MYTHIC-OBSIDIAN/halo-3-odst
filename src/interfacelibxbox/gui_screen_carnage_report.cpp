@@ -52,6 +52,8 @@
 #include "cache/cache_file_tag_resource_runtime_manager_storage.h"
 #include "interface/gui_screens/campaign/gui_screen_campaign_select_difficulty.h"
 #include "interface/c_controller.h"
+#include "networking/online/online_xenon.h"
+#include "interface/user_interface_controller.h"
 #include "interface/controller_inline.h"
 #include "interface/user_interface_text.h"
 #include "interface/user_interface_text_parser.h"
@@ -557,7 +559,9 @@ void carnage_report_update_loading(unsigned long milliseconds)
 
     // Visible PC bitmaps keep paging in after the screen opens. Missing
     // resources and unavailable demand publishing must never hold it here.
-    const unsigned long maximum_loading_milliseconds = 750;
+    // The loading screen stays up until the report's bitmaps are resident, so the report does not open on
+    // blank (white) panels while they page in. The limit only guards against a request that never completes.
+    const unsigned long maximum_loading_milliseconds = 5000;
     if (milliseconds - pending.started < maximum_loading_milliseconds && !carnage_report_bitmaps_ready(pending.destination))
         return;
     if (auto *screen = g_window_manager.get_screen_by_name(_console_window, odst_carnage_string(k_odst_report_loading)))
@@ -619,6 +623,14 @@ void carnage_report_retain_completed_run()
     // Republish completion and personal bests when local user properties resume.
     g_level_globals.pad703 |= (1u << k_number_of_controllers) - 1;
     gui_campaign_set_postgame_stats(true, report->firefight, true);
+}
+
+bool carnage_report_get_retained_elapsed_seconds(long *seconds)
+{
+    if (!carnage_report_retained_run())
+        return false;
+    *seconds = (long)g_carnage_report_retained.elapsed_seconds;
+    return true;
 }
 #endif
 
@@ -2193,6 +2205,27 @@ bool c_gui_campaign_metagame_data::get_text_value(long element_index, long value
         wchar_t tag[5] = {};
         memcpy(tag, configuration->client.appearance.service_tag, sizeof(configuration->client.appearance.service_tag));
         value->set(tag);
+#if defined(HALO3_64BIT)
+        // The PC appearance keeps three characters; a local player's profile has all four, as the
+        // player details screen shows.
+        const auto *metagame = carnage_report_metagame();
+        if (metagame && (unsigned long)element_index < (unsigned long)player_count)
+        {
+            s_player_identifier identifier;
+            memcpy(&identifier, metagame->players[player_indices[element_index]].identifier, sizeof(identifier));
+            const long squad_index = user_interface_squad_get_player_index(&identifier);
+            if (squad_index != NONE && user_interface_squad_is_local_player(squad_index))
+            {
+                const long controller_index = user_interface_squad_get_controller_index(squad_index);
+                if (VALID_INDEX(controller_index, k_number_of_controllers))
+                {
+                    const auto *profile = g_controller_globals.controllers[controller_index].get_player_profile_interface();
+                    value->set(online_local_xuid_is_online_enabled() ? profile->get_service_tag_validated() :
+                        profile->get_desired_service_tag());
+                }
+            }
+        }
+#endif
     }
     else
         return false;

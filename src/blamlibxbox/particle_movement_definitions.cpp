@@ -14,9 +14,6 @@
 #include "memory/tls_globals.h"
 #include "math/periodic_functions.h"
 #include "effects/particle_movement_definitions.h"
-#if defined(HALO3_64BIT)
-extern "C" void port_write_error(const char *text);
-#endif
 #include "effects/particle_system.h"
 #include "math/real_math_globals.h"
 #include "physics/collision_bsp_types.h"
@@ -35,7 +32,6 @@ struct s_particle_system_state;
 #include "effects/effect_definitions.h"
 
 #include "cseries/bit_operations.h"
-#include "cseries/cseries.h"
 
 // c_particle_movement_definition::update_particles
 
@@ -437,28 +433,6 @@ void c_particle_controller::update_particles_collider(
                                 particle->m_flags |= FLAG(4);
                             }
                             SET_BIT(particle->m_flags, 7, collision.plane.n.k > 0.8f);
-#if defined(HALO3_64BIT)
-                            {
-                                // PC diagnostic (temporary): what a particle lands on (ONI Alpha Site's bridge debris
-                                // stops in mid-air), the first 80 of a run
-                                static long s_logged = 0;
-                                if (collision.plane.n.k > 0.8f && s_logged < 80) {
-                                    s_logged++;
-                                    char text[320];
-                                    csnzprintf(text, sizeof(text),
-                                        "port: particle lands: prt3 %08lx test %08lx/%08lx type %ld at %.2f %.2f %.2f n %.2f %.2f %.2f "
-                                        "bsp %ld surface %ld instance %ld object %ld flags %02x material %u velocity %.2f %.2f %.2f\n",
-                                        (unsigned long)system->get_particle_system_definition()->get_particle_definition_index(),
-                                        (unsigned long)test_flags.collision_flags, (unsigned long)test_flags.object_flags,
-                                        collision.type, collision.point.x, collision.point.y, collision.point.z, collision.plane.n.i,
-                                        collision.plane.n.j, collision.plane.n.k, collision.structure_bsp_index, collision.surface_index,
-                                        collision.instance_index, collision.object_index, (unsigned)collision.flags,
-                                        (unsigned)collision.material_index, particle->m_velocity.i, particle->m_velocity.j,
-                                        particle->m_velocity.k);
-                                    port_write_error(text);
-                                }
-                            }
-#endif
                             if ((collision.type == 1 && definition->get_particle_dies_on_structure_collision()) ||
                                 (collision.type == 3 && definition->get_particle_dies_on_structure_collision()) ||
                                 (collision.type == 2 && definition->get_particle_dies_on_media_collision()))

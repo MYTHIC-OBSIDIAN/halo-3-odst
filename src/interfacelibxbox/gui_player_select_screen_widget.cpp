@@ -723,21 +723,8 @@ extern "C" void player_select_medals_datasource_set_player(c_player_select_medal
         const auto *player = player_select_metagame_player(identifier);
         if (!player)
             return;
-        unsigned short counts[k_odst_metagame_medal_count] = {};
-        // The port retains the first eight style counters and the Firefight
-        // Hero count. Per-streak and other ODST medal counters need a producer.
-        for (long index = 0; index < NUMBEROF(player->extra); ++index)
-        {
-            const long count = player->style_kills[index];
-            counts[index] = count > 0x7fff ? 0x7fff : count > 0 ? (unsigned short)count : 0;
-        }
-        if (tls_player_data() && tls_game_globals()->options.survival_mode_enabled)
-        {
-            const long index = player_find_by_identifier(player->identifier);
-            if (index != -1)
-                if (const auto *state = pda_get_player(index))
-                    counts[0x23] = state->hero_medals;
-        }
+        // ODST 0x825874f8 lists the run's 43 medal counters, the most earned first.
+        const unsigned short *counts = player->medal_counts;
         for (short index = 0; index < k_odst_metagame_medal_count; ++index)
         {
             datasource->m_cells[index].value_a = index;
@@ -2276,6 +2263,15 @@ static bool player_select_parse_metagame_stat(void *context, wchar_t *out, long 
 
 static bool player_select_parse_elapsed(void *, wchar_t *out, long size)
 {
+    long retained_seconds;
+    if (carnage_report_get_retained_elapsed_seconds(&retained_seconds))
+    {
+        // The run has ended and the main menu has reset the live timer.
+        c_static_wchar_string<256> text;
+        text.print(L"%2i:%02i", retained_seconds / 60, retained_seconds % 60);
+        text.copy_to(out, size);
+        return true;
+    }
     const auto *time = tls_game_time_globals();
     if (!time || !g_campaign_metagame_player_globals.active)
         return false;
