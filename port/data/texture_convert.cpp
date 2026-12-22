@@ -207,11 +207,15 @@ extern "C" int xenos_texture_get_layout(const s_xenos_texture_desc *desc, s_xeno
         const uint32_t storage_level = min_u32(level, out->packed_level);
 
         uint32_t pitch_texels, rows_texels, slices;
-        if (is_base) {
+        if (is_base && out->packed_level != 0) {
             pitch_texels = width;
             rows_texels = height;
             slices = depth;
         } else {
+            // a level in the packed tail, the base included when its shorter side is 16 or less, is laid out at the
+            // power-of-two size: ODST's 810x1 carnage report backgrounds (dxt5a_mono, linear) keep their base at
+            // block row 4 of a 256-block (1024-texel) pitch, their first mips at rows 2 and 1; the base's own pitch
+            // (224 blocks) put it eight rows early, so the left 63% of the strip read zeros
             pitch_texels = max_u32(next_pow2(width) >> storage_level, 1u);
             rows_texels = max_u32(next_pow2(height) >> storage_level, 1u);
             slices = max_u32(next_pow2(depth) >> storage_level, 1u);
