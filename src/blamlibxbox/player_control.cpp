@@ -2016,7 +2016,8 @@ static void player_control_reserve_confirmation(long player_index, long controll
     if (confirm & (1u << _odst_test_cancel))
         shared |= input_abstraction_shared_actions(controller_index, state.abstract_buttons[_input_action_unknown19], _input_action_unknown19);
     if (confirm & (1u << _odst_test_y))
-        shared |= input_abstraction_shared_actions(controller_index, _gamepad_button_y, NONE);
+        // ... and the Switch Weapon key, which a Y prompt names on the keyboard (players_sample_action_tests)
+        shared |= input_abstraction_shared_actions(controller_index, _gamepad_button_y, _input_action_switch_weapon);
 
     // The flags player_control_get_controller_input sets for each action.
     static const struct { e_input_action action; unsigned long action_flags, control_flags; unsigned short button_flags; } effects[] = {

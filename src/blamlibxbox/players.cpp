@@ -5208,6 +5208,19 @@ static unsigned long players_sample_action_tests(s_player_action_test_state &tes
         if (input.buttons[physical[i].button].get_down_frames())
             sample |= 1u << physical[i].test;
 #if defined(HALO3_64BIT)
+    // PC: in gameplay a prompt's pad glyph names the key of that button's action (kbm_context.c prompt_controls: Y
+    // Switch Weapon, X VISR, LB Switch Grenade, RB Action), so that key answers the script's test of the button itself
+    // as the button does: unit_action_test_y and unit_confirm_y_button (TRAINING's "Y Accept"), _x and the shoulders.
+    // (D-pad keys press the pad's D-pad already.)
+    static const struct { e_input_action action; e_odst_action_test test; } prompted[] = {
+        { _input_action_switch_weapon, _odst_test_y }, { _input_action_unknown17, _odst_test_x },
+        { _input_action_switch_grenade, _odst_test_left_shoulder }, { _input_action_action, _odst_test_right_shoulder }
+    };
+    for (long i = 0; i < NUMBEROF(prompted); ++i)
+        if (keyboard & ~tests.consumed_keyboard & (1u << prompted[i].action))
+            sample |= 1u << prompted[i].test;
+#endif
+#if defined(HALO3_64BIT)
     if (kbm_pda) {
         // While the PDA is open, KBM uses the UI menu context where throttle/look are zeroed
         // and WASD/arrows (D-pad) pan while PageUp/PageDown (triggers) zoom.
@@ -5272,8 +5285,15 @@ static unsigned long players_sample_action_tests(s_player_action_test_state &tes
         if (input.abstract_buttons[_input_action_unknown19] < NUMBEROF(input.buttons))
             input.get_button(_input_action_unknown19).latch();
     }
-    if (confirmed & (1u << _odst_test_y))
+    if (confirmed & (1u << _odst_test_y)) {
         input.buttons[_gamepad_button_y].latch();
+#if defined(HALO3_64BIT)
+        // the key that answered it does not also switch weapons when the prompt closes
+        tests.consumed_keyboard |= keyboard & (1u << _input_action_switch_weapon);
+        if (keyboard & (1u << _input_action_switch_weapon))
+            input_abstraction_latch_keyboard(_input_action_switch_weapon);
+#endif
+    }
     tests.confirm &= ~confirmed;
     tests.latched |= sample;
     return (tests.locked | tests.held) & (1u << _odst_test_action);
