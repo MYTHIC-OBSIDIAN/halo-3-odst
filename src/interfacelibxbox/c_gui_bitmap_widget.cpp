@@ -739,6 +739,9 @@ void gui_render_bitmap_with_texture_bounds(const s_gui_bitmap_widget_render_data
         // The main render demand pass keeps requesting visible UI textures while they page in.
         if (render_data->bitmap_definition_index != -1)
             bitmaps_ready = texture.valid();
+        if (bitmap_tag_lookup && render_data->bitmap_definition_index != -1)
+            gui_bitmap_report_texture(render_data->bitmap_definition_index, render_data->sprite.sequence_index,
+                render_data->sprite.frame_index, bitmap != nullptr && texture.valid());
         if (bitmap_tag_lookup) {
             bitmaps_ready &= bitmap != nullptr;
             if (render_data->flags & 8)

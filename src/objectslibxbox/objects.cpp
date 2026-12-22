@@ -4678,10 +4678,13 @@ void objects_activation(const s_game_cluster_bit_vectors *active_clusters, const
 #if defined(HALO3_64BIT)
                 {
                     // PC diagnostic (temporary): a physics object that stops in mid-air (ONI Alpha Site's bridge
-                    // debris), the first 60 of a run
+                    // debris): the first 80 within 120 units of the bridge, scenery at (260, 0, 12)
                     static long s_logged = 0;
                     const object_datum *object = (const object_datum *)object_get_and_verify_type(object_index, ~0ul);
-                    if (s_logged < 60 && havok_object_needs_physics(object_index, object->definition_index)) {
+                    const float dx = object->position.x - 260.0f;
+                    const float dy = object->position.y;
+                    const float dz = object->position.z - 12.0f;
+                    if (s_logged < 80 && dx * dx + dy * dy + dz * dz < 120.0f * 120.0f) {
                         s_logged++;
                         const s_object_header *header = iterator.m_datum;
                         char text[320];

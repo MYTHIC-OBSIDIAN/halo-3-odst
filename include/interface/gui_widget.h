@@ -27,6 +27,7 @@ struct s_list_widget_definition;
 // A collector requests streamed textures. A null collector checks the published cache.
 bool gui_bitmap_preload_block(const s_tag_block &bitmaps, c_tag_resource_demand_collector *collector);
 bool gui_bitmap_preload_skin(long skin_tag, c_tag_resource_demand_collector *collector);
+void gui_bitmap_report_texture(long bitmap_tag, long sequence, long frame, bool present);
 bool gui_bitmap_preload_template(long template_tag, c_tag_resource_demand_collector *collector);
 bool gui_list_preload_bitmaps(const s_list_widget_definition &definition, c_tag_resource_demand_collector *collector);
 void gui_widget_begin_player_control_frame();
