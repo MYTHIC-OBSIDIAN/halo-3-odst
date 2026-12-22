@@ -925,6 +925,14 @@ void user_interface_update_service_tag_bitmaps(c_gui_widget *parent, bool visibl
                     }
                 bitmap->set_sprite_frame(frame);
             }
+#if defined(HALO3_64BIT)
+            else
+            {
+                // PC: a slot past the end of a shorter tag is also given the space glyph, so it is blank even if it
+                // is shown again (the slots start on frame 78, "ª", which a three-letter tag's fourth slot showed)
+                bitmap->set_sprite_frame(0);
+            }
+#endif
             bitmap->set_visible(visible);
         }
     }
