@@ -2649,27 +2649,23 @@ D3DTexture *port_ui_controller_glyph_icon_mask(unsigned int codepoint, real_rect
     return icon_atlas_cell(&atlas, codepoint - 0xe100, uv);
 }
 
-// HD Text's keyboard and mouse keys: the keycap again at 48 or 96 px (pack_keycaps_hd.py), one atlas per height and
-// colour, made when first drawn. The texture is the glyph cache's in 8 bits: the font strikes' 4_4_4_4 (0x1829ff4f)
-// degammas all four channels when fetched, and so does this 8_8_8_8 (D3DFMT_A8R8G8B8 with every sign GPUSIGN_GAMMA), so
-// a key looks as it does from the strikes, only sharper.
-D3DTexture *port_ui_keycap_glyph(unsigned int codepoint, float pixel_height, real_rectangle2d *uv)
+namespace {
+struct s_keycap_atlas {
+    IDirect3DDevice9 *device;
+    IDirect3DTexture9 *texture;
+    bool uploaded, failed;
+};
+}
+
+// The texture of `key`'s atlas (made from its PNG the first time, in `format`) and the key's rectangle of it.
+static D3DTexture *keycap_atlas_texture(const s_port_keycap_hd &key, s_keycap_atlas &atlas, unsigned long format,
+    real_rectangle2d *uv)
 {
-    enum { k_keycap_hd_format = 0x1829ff86 };
-    struct s_keycap_atlas {
-        IDirect3DDevice9 *device;
-        IDirect3DTexture9 *texture;
-        bool uploaded, failed;
-    };
-    static s_keycap_atlas atlases[k_keycap_hd_size_count][k_keycap_color_count];
-    s_port_keycap_hd key;
-    if (!port_keycap_hd(codepoint, pixel_height, &key) || key.size_index >= k_keycap_hd_size_count ||
-        key.color >= k_keycap_color_count || key.atlas_width == 0 || key.atlas_height == 0)
+    if (key.atlas_width == 0 || key.atlas_height == 0)
         return NULL;
     IDirect3DDevice9 *device = c_rasterizer::get_device();
     if (!device)
         return NULL;
-    s_keycap_atlas &atlas = atlases[key.size_index][key.color];
     if (device != atlas.device) {
         atlas.uploaded = false;
         atlas.failed = false;
@@ -2683,7 +2679,7 @@ D3DTexture *port_ui_keycap_glyph(unsigned int codepoint, float pixel_height, rea
             if (info.width == key.atlas_width && info.height == key.atlas_height) {
                 if (!atlas.texture)
                     atlas.texture = static_cast<IDirect3DTexture9 *>(D3DDevice_CreateTexture(key.atlas_width,
-                        key.atlas_height, 1, 1, 0, (D3DFORMAT)k_keycap_hd_format, D3DPOOL_MANAGED, D3DRTYPE_TEXTURE));
+                        key.atlas_height, 1, 1, 0, (D3DFORMAT)format, D3DPOOL_MANAGED, D3DRTYPE_TEXTURE));
                 if (atlas.texture) {
                     D3DLOCKED_RECT lock = {};
                     atlas.texture->LockRect(0, &lock, NULL, 0);
@@ -2710,6 +2706,34 @@ D3DTexture *port_ui_keycap_glyph(unsigned int codepoint, float pixel_height, rea
     uv->y0 = (float)key.y / key.atlas_height;
     uv->y1 = (float)(key.y + key.height) / key.atlas_height;
     return reinterpret_cast<D3DTexture *>(atlas.texture);
+}
+
+// HD Text's keyboard and mouse keys: the keycap again at 48 or 96 px (pack_keycaps_hd.py), one atlas per height and
+// colour, made when first drawn. The texture is the glyph cache's in 8 bits: the font strikes' 4_4_4_4 (0x1829ff4f)
+// degammas all four channels when fetched, and so does this 8_8_8_8 (D3DFMT_A8R8G8B8 with every sign GPUSIGN_GAMMA), so
+// a key looks as it does from the strikes, only sharper.
+D3DTexture *port_ui_keycap_glyph(unsigned int codepoint, float pixel_height, real_rectangle2d *uv)
+{
+    static s_keycap_atlas atlases[k_keycap_hd_size_count][k_keycap_color_count];
+    s_port_keycap_hd key;
+    if (!port_keycap_hd(codepoint, pixel_height, &key) || key.size_index >= k_keycap_hd_size_count ||
+        key.color >= k_keycap_color_count)
+        return NULL;
+    return keycap_atlas_texture(key, atlases[key.size_index][key.color], 0x1829ff86, uv);
+}
+
+// The VISR's bumper prompt around a keyboard or mouse key (pack_visr_bumpers.py), for the bumper_l / bumper_r bitmaps
+// shown `pixel_height` pixels tall: their DXT5 (0x1a207e75) degammas red, green and blue, not alpha, and so does this
+// texture (D3DFMT_A8R8G8B8_GAMMA, 0x18287f86), so its blue is theirs. *aspect: the prompt's width over its height.
+D3DTexture *port_ui_visr_bumper(const char *label, bool right, float pixel_height, real_rectangle2d *uv, float *aspect)
+{
+    static s_keycap_atlas atlases[k_keycap_hd_size_count][2];
+    s_port_keycap_hd key;
+    if (!label || !port_keycap_visr_bumper(label, right ? 1 : 0, pixel_height, &key) ||
+        key.size_index >= k_keycap_hd_size_count || key.color >= 2 || key.height == 0)
+        return NULL;
+    *aspect = (float)key.width / (float)key.height;
+    return keycap_atlas_texture(key, atlases[key.size_index][key.color], 0x18287f86, uv);
 }
 
 // The layers the HUD draws a button icon in: the face buttons (A B X Y) in their colours, three flat-coloured layers

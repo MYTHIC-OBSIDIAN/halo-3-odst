@@ -26,6 +26,9 @@ typedef struct s_port_keycap_hd {
 } s_port_keycap_hd;
 // The atlas to draw `character` from when it shows `pixel_height` pixels tall; 0 for a character that is not a key.
 PORT_MS_ABI int port_keycap_hd(unsigned character, float pixel_height, s_port_keycap_hd *out);
+// The VISR's bumper prompt (pack_visr_bumpers.py) around the key `label` (a keycap label: port_input_kbm_control_label),
+// the left bumper's or the right's; the colour field is 0 or 1.
+PORT_MS_ABI int port_keycap_visr_bumper(const char *label, int right, float pixel_height, s_port_keycap_hd *out);
 
 #ifdef __cplusplus
 }

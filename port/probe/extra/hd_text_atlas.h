@@ -39,5 +39,8 @@ int port_ui_controller_glyph_hud_layers(unsigned int codepoint, D3DTexture *text
 // HD Text's keyboard and mouse key (a keycap character, 0xe800 ..) for a glyph shown `pixel_height` pixels tall: the
 // key's rectangle of a 48 or 96 px atlas (keycap.h port_keycap_hd), or NULL.
 D3DTexture *port_ui_keycap_glyph(unsigned int codepoint, float pixel_height, real_rectangle2d *uv);
+// The VISR's bumper prompt (bumper_l / bumper_r) around the keyboard or mouse key `label`, for the bitmap shown
+// `pixel_height` pixels tall: its rectangle of a texture, and its width over its height in *aspect; or NULL.
+D3DTexture *port_ui_visr_bumper(const char *label, bool right, float pixel_height, real_rectangle2d *uv, float *aspect);
 
 #endif

@@ -52,6 +52,11 @@
 #include "math/color_math.h"
 #if !defined(_XBOX) || defined(__clang__)
 #include "port_cui_canvas.h"
+#include "../../port/probe/extra/hd_text_atlas.h"
+#include "../../port/sdk/input/port_input.h"
+extern "C" unsigned int PORT_MS_ABI port_string_id_from_name(const char *name); // port/data/string_id_map.cpp
+// PC: render data flags of the VISR's bumper prompts (c_gui_bitmap_widget::assemble_render_data)
+enum { k_bitmap_render_visr_bumper_left = 0x1000, k_bitmap_render_visr_bumper_right = 0x2000 };
 #endif
 #include "interface/c_gui_list_item_widget.h"
 // @address 0x81da20 g_rasterizer_last_rectangles
@@ -441,6 +446,19 @@ void c_gui_bitmap_widget::assemble_render_data(s_gui_widget_render_data *render_
         const real_argb_color *cumulative_tint = get_cumulative_color_tint(&tint);
         bitmap_render_data->tint = real_a_rgb_color_to_pixel32(cumulative_tint->alpha, &cumulative_tint->rgb);
     }
+#if !defined(_XBOX) || defined(__clang__)
+    // PC: the VISR's LB and RB prompts (bumper_l and bumper_r on pda_screen and its INTEL and COMM panes, and their
+    // split-screen halves: no other screen has them), drawn with the keyboard's keys when it is in use
+    // (gui_render_bitmap_with_texture_bounds)
+    bitmap_render_data->flags &= ~(k_bitmap_render_visr_bumper_left | k_bitmap_render_visr_bumper_right);
+    if (!scaled && !player_emblem && m_name != 0 && m_name != NONE)
+    {
+        if (m_name == (long)port_string_id_from_name("bumper_l"))
+            bitmap_render_data->flags |= k_bitmap_render_visr_bumper_left;
+        else if (m_name == (long)port_string_id_from_name("bumper_r"))
+            bitmap_render_data->flags |= k_bitmap_render_visr_bumper_right;
+    }
+#endif
     bitmap_render_data->texture_offset = m_animated_state.texture_offset;
     bitmap_render_data->blend_method = PIN(m_definition.blend_method, 0, c_rasterizer::k_number_of_alpha_blend_modes - 1);
     bitmap_render_data->shader_definition_index = m_definition.shader_definition_index;
@@ -724,6 +742,44 @@ void gui_render_bitmap_with_texture_bounds(const s_gui_bitmap_widget_render_data
                 }
             }
             flipped = bitmap ? TEST_BIT(bitmap->flags, 2) : false;
+#if !defined(_XBOX) || defined(__clang__)
+            // PC: a VISR bumper prompt with keyboard and mouse in use: the key LB or RB is on in this screen, in the
+            // VISR's own bumper outline (port_ui_visr_bumper), as tall as the bitmap and, for a longer key name,
+            // wider about its centre. The bitmap is still looked up, so it shows when the texture cannot be made.
+            const bool right_bumper = (render_data->flags & k_bitmap_render_visr_bumper_right) != 0;
+            const e_controller_index owner = render_data->local_controller_index;
+            if ((render_data->flags & (k_bitmap_render_visr_bumper_left | k_bitmap_render_visr_bumper_right)) &&
+                (owner == _controller0 || owner < _controller0 || owner >= k_number_of_controllers) &&
+                port_input_last_source_is_kbm())
+            {
+                calculate_aspect_ratio_scaling();
+                const float shown = height * g_interface_aspect_ratio_scaling.j;
+                real_rectangle2d key_uv;
+                float aspect = 0.0f;
+                D3DTexture *key_texture = port_ui_visr_bumper(
+                    port_input_kbm_control_label(right_bumper ? PORT_XINPUT_RIGHT_SHOULDER : PORT_XINPUT_LEFT_SHOULDER),
+                    right_bumper, shown, &key_uv, &aspect);
+                if (key_texture && aspect > 0.0f)
+                {
+                    texture = c_rasterizer_texture_ref(reinterpret_cast<D3DBaseTexture *>(key_texture));
+                    u0 = key_uv.x0;
+                    u1 = key_uv.x1;
+                    texture_top = key_uv.y0;
+                    texture_bottom = key_uv.y1;
+                    flipped = false;
+                    // the bitmap is 28 x 20; a two-letter key fills the same
+                    const float widen = aspect * (20.0f / 28.0f);
+                    if (widen > 1.001f)
+                    {
+                        const float grow = width * (widen - 1.0f) * 0.5f;
+                        effective_bounds.points[0].x -= grow;
+                        effective_bounds.points[1].x -= grow;
+                        effective_bounds.points[2].x += grow;
+                        effective_bounds.points[3].x += grow;
+                    }
+                }
+            }
+#endif
         }
 
 #if !defined(_XBOX) || defined(__clang__)
