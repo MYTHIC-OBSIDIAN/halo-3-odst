@@ -2723,8 +2723,9 @@ void c_gui_player_select_screen_widget::update(unsigned long current_millisecond
          gui_player_select_screen_widget_get_child_list_widget((c_gui_widget *)get_parent_screen(), _player_select_string_roster) != 0 &&
          ((c_gui_ordered_data *)(gui_player_select_screen_widget_get_child_list_widget((c_gui_widget *)get_parent_screen(),
              _player_select_string_roster))->get_data()) != 0) ||
-        ((c_gui_widget *)gui_player_select_screen_widget_get_child_list_widget(this, _player_select_string_medals_list) != 0 &&
-         user_interface_networking_get_final_game_results() != 0);
+        // ODST 0x82588550: a carnage report's player details (the medals list) always offer the next player. Halo 3's
+        // further test for a multiplayer game's final results hid "<LB> Next Player <RB>" after campaign and Firefight.
+        (c_gui_widget *)gui_player_select_screen_widget_get_child_list_widget(this, _player_select_string_medals_list) != 0;
     bool muted_through_guide =
         current_player_index != -1 &&
         target_player_index != -1 &&
