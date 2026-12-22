@@ -620,7 +620,15 @@ void user_interface_reset_inactive_menu_characters(const s_player_appearance *ap
         const real_point3d &cur = biped->object.position;
         const real_point3d &home = scenario_object->position;
         if (cur.x != home.x || cur.y != home.y || cur.z != home.z)
-            object_set_position_direct(object_index, &home, NULL, NULL, NULL, false);
+        {
+            // Moved home without recomputing its nodes: this runs while the menu's model widget assembles its render
+            // data, and a hidden character's animations need not be in that thread's resource cache (after switching
+            // Firefight maps one was not: animation_compute_node_orientations read through -1). Its nodes are
+            // computed by its own update when it is shown.
+            real_point3d position = home;
+            object_type_fix_transform(object_index, &position, NULL, NULL);
+            object_set_position_internal(object_index, &position, NULL, NULL, NULL, false, true, false, false);
+        }
     }
 }
 
