@@ -14,6 +14,7 @@ struct cs_point;
 extern "C" bool levels_get_campaign_map_display_name(void *context, wchar_t *buffer, long buffer_length);
 extern "C" bool parse_xml_campaign_time(void *context, wchar_t *buffer, long buffer_length);
 extern "C" bool parse_xml_campaign_skull_count(void *context, wchar_t *buffer, long buffer_length);
+extern "C" bool parse_xml_campaign_difficulty_factor(void *context, wchar_t *buffer, long buffer_length);
 extern "C" bool parse_xml_campaign_player_scale(void *context, wchar_t *buffer, long buffer_length);
 extern "C" bool parse_xml_campaign_skull_bonus(void *context, wchar_t *buffer, long buffer_length);
 extern "C" bool parse_xml_campaign_difficulty_scale(void *context, wchar_t *buffer, long buffer_length);

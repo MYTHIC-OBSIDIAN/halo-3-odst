@@ -412,8 +412,9 @@ bool carnage_report_subtotal_score(void *, wchar_t *buffer, long capacity)
     for (const auto &player : metagame->players)
         if (carnage_report_has_player(player))
             score += carnage_report_base_score(player, *metagame);
+    // ODST 0x82559ff0 prints "%.0f" (rounded, not truncated).
     c_static_wchar_string<256> number;
-    number.print(L"%d", (long)score);
+    number.print(L"%.0f", score);
     number.copy_to(buffer, capacity);
     return true;
 }
@@ -797,7 +798,7 @@ bool carnage_report_parse_player_scale(void *context, wchar_t *buffer, long capa
         campaign_metagame_set_multiplier_string(static_cast<c_gui_widget *>(context), report->player_scale, buffer, capacity);
         return true;
     }
-    return parse_xml_campaign_player_scale(context, buffer, capacity);
+    return parse_xml_campaign_difficulty_factor(context, buffer, capacity);
 }
 
 bool carnage_report_parse_skull_scale(void *context, wchar_t *buffer, long capacity)
@@ -807,7 +808,7 @@ bool carnage_report_parse_skull_scale(void *context, wchar_t *buffer, long capac
         campaign_metagame_set_multiplier_string(static_cast<c_gui_widget *>(context), report->skull_scale, buffer, capacity);
         return true;
     }
-    return parse_xml_campaign_skull_bonus(context, buffer, capacity);
+    return parse_xml_campaign_player_scale(context, buffer, capacity);
 }
 
 bool carnage_report_parse_difficulty_scale(void *context, wchar_t *buffer, long capacity)
@@ -818,7 +819,7 @@ bool carnage_report_parse_difficulty_scale(void *context, wchar_t *buffer, long 
             buffer, capacity);
         return true;
     }
-    return parse_xml_campaign_difficulty_scale(context, buffer, capacity);
+    return parse_xml_campaign_skull_bonus(context, buffer, capacity);
 }
 #endif
 
@@ -1085,9 +1086,10 @@ void c_gui_screen_carnage_report::initialize()
         add_parser(L"<subtotal-value", carnage_report_parse_difficulty_scale);
 #else
         add_parser(L"<number-of-skulls", parse_xml_campaign_skull_count);
-        add_parser(L"<difficulty-multiplier-value", parse_xml_campaign_player_scale);
-        add_parser(L"<skulls-multiplier-value", parse_xml_campaign_skull_bonus);
-        add_parser(L"<subtotal-value", parse_xml_campaign_difficulty_scale);
+        // ODST 0x82559e48, 0x82559eb0, 0x82559f80: the difficulty factor, the skull factor, their combination.
+        add_parser(L"<difficulty-multiplier-value", parse_xml_campaign_difficulty_factor);
+        add_parser(L"<skulls-multiplier-value", parse_xml_campaign_player_scale);
+        add_parser(L"<subtotal-value", parse_xml_campaign_skull_bonus);
 #endif
         add_parser(L"<time-bonus-value", carnage_report_parse_time_multiplier);
         add_parser(L"<total-multipliers-value", carnage_report_parse_total_multiplier);
@@ -1281,16 +1283,38 @@ long c_gui_screen_carnage_report::get_current_page_name()
     return result;
 }
 
+#if defined(HALO3_64BIT)
+extern "C" void port_write_error(const char *text);
+#endif
 // @address 0x4d8898 ?parse_xml_current_page_name@@YA_NPAXPA_WJ@Z
 bool parse_xml_current_page_name(void *context, wchar_t *buffer, long buffer_length)
 {
     c_gui_screen_carnage_report *screen = (c_gui_screen_carnage_report *)context;
     bool result = false;
     c_static_wchar_string<1024> string;
-    if (screen->get_string_by_string_id(screen->get_current_page_name(), &string)) {
+    const long page_name = screen->get_current_page_name();
+    if (screen->get_string_by_string_id(page_name, &string)) {
         string.copy_to(buffer, buffer_length);
         result = true;
     }
+#if defined(HALO3_64BIT)
+    {
+        // PC diagnostic (temporary): the page the title names, and its length, when either changes.
+        static long s_logged = 0;
+        static long s_last_page = -2;
+        static long s_last_capacity = -2;
+        if (s_logged < 24 && (page_name != s_last_page || buffer_length != s_last_capacity))
+        {
+            s_logged++;
+            s_last_page = page_name;
+            s_last_capacity = buffer_length;
+            char text[200];
+            csnzprintf(text, sizeof(text), "port: page title: page %08lx found %d length %ld capacity %ld\n",
+                (unsigned long)page_name, (int)result, result ? (long)string.length() : 0L, buffer_length);
+            port_write_error(text);
+        }
+    }
+#endif
     return result;
 }
 

@@ -2086,6 +2086,43 @@ extern "C" c_robust_pointer<c_gui_widget> *robust_pointer_initialize_to_null(c_r
     return pointer;
 }
 
+#if defined(HALO3_64BIT)
+// PC diagnostic (temporary): the carnage report's LB/RB page title under keyboard and mouse.
+static void gui_text_report_bumper_title(long user_index, const wchar_t *text, const wchar_t *parsed, bool valid,
+    long precached, const wchar_t *shown, long font)
+{
+    static long s_logged = 0;
+    static wchar_t s_last[48];
+    if (s_logged >= 24 || !wcschr(text, 0xe104) || wcsncmp(s_last, parsed, 48) == 0)
+        return;
+    s_logged++;
+    ustrnzcpy(s_last, parsed, 48);
+    char line[900];
+    long length = 0;
+    const wchar_t *parts[] = { text, parsed, shown };
+    const char *names[] = { "text", "parsed", "shown" };
+    csnzprintf(line, sizeof(line), "port: bumper title: user %ld font %ld valid %d precached %ld", user_index, font,
+        (int)valid, precached);
+    length = (long)strlen(line);
+    for (long part = 0; part < 3; ++part)
+    {
+        csnzprintf(line + length, sizeof(line) - length, " %s=", names[part]);
+        length = (long)strlen(line);
+        for (long i = 0; parts[part][i] && i < 48 && length < (long)sizeof(line) - 8; ++i)
+        {
+            const unsigned int c = parts[part][i];
+            if (c >= 0x20 && c < 0x7f)
+                line[length++] = (char)c;
+            else
+                length += (long)strlen(csnzprintf(line + length, sizeof(line) - length, "<%04x>", c));
+            line[length] = 0;
+        }
+    }
+    csnzprintf(line + length, sizeof(line) - length, "\n");
+    port_write_error(line);
+}
+#endif
+
 // @address 0x48d538 ?set_string@?$c_sized_user_interface_text@$0EAA@@@UAAXPB_W_NJ@Z
 template<> void c_sized_user_interface_text<1024>::set_string(const wchar_t *string, bool parse, long parameter)
 {
@@ -2124,12 +2161,23 @@ template<> void c_sized_user_interface_text<1024>::update(long user_index)
         ustrnzcpy(buffer, m_text, 1024);
         if ((long)m_flags & (1 << 4))
             valid = valid && user_interface_parse_string(user_index, buffer, 1024);
+#if defined(HALO3_64BIT)
+        long precached = -1;
+#endif
         if (valid && wcsncmp(m_string, buffer, 1024) != 0) {
             c_user_interface_draw_string draw;
             c_font_cache cache;
+#if defined(HALO3_64BIT)
+            precached = draw.precache_wchar_string_for_font(&cache, buffer, (e_font_id)m_font) ? 1 : 0;
+            if (precached)
+#else
             if (draw.precache_wchar_string_for_font(&cache, buffer, (e_font_id)m_font))
+#endif
                 m_string.set(buffer);
         }
+#if defined(HALO3_64BIT)
+        gui_text_report_bumper_title(user_index, m_text, buffer, valid, precached, m_string, (long)m_font);
+#endif
     }
 }
 
@@ -2173,12 +2221,23 @@ template<> void c_sized_user_interface_text<256>::update(long user_index)
         ustrnzcpy(buffer, m_text, 256);
         if ((long)m_flags & (1 << 4))
             valid = valid && user_interface_parse_string(user_index, buffer, 256);
+#if defined(HALO3_64BIT)
+        long precached = -1;
+#endif
         if (valid && wcsncmp(m_string, buffer, 256) != 0) {
             c_user_interface_draw_string draw;
             c_font_cache cache;
+#if defined(HALO3_64BIT)
+            precached = draw.precache_wchar_string_for_font(&cache, buffer, (e_font_id)m_font) ? 1 : 0;
+            if (precached)
+#else
             if (draw.precache_wchar_string_for_font(&cache, buffer, (e_font_id)m_font))
+#endif
                 m_string.set(buffer);
         }
+#if defined(HALO3_64BIT)
+        gui_text_report_bumper_title(user_index, m_text, buffer, valid, precached, m_string, (long)m_font);
+#endif
     }
 }
 
@@ -2223,42 +2282,6 @@ static __forceinline long c_gui_widget32_wchar_length(const wchar_t *string, uns
     } while (length < maximum);
     return length;
 }
-#if defined(HALO3_64BIT)
-// PC diagnostic (temporary): the carnage report's LB/RB page title under keyboard and mouse.
-static void gui_text_report_bumper_title(long user_index, const wchar_t *text, const wchar_t *parsed, bool valid,
-    long precached, const wchar_t *shown, long font)
-{
-    static long s_logged = 0;
-    static wchar_t s_last[48];
-    if (s_logged >= 24 || !wcschr(text, 0xe104) || wcsncmp(s_last, parsed, 48) == 0)
-        return;
-    s_logged++;
-    ustrnzcpy(s_last, parsed, 48);
-    char line[900];
-    long length = 0;
-    const wchar_t *parts[] = { text, parsed, shown };
-    const char *names[] = { "text", "parsed", "shown" };
-    csnzprintf(line, sizeof(line), "port: bumper title: user %ld font %ld valid %d precached %ld", user_index, font,
-        (int)valid, precached);
-    length = (long)strlen(line);
-    for (long part = 0; part < 3; ++part)
-    {
-        csnzprintf(line + length, sizeof(line) - length, " %s=", names[part]);
-        length = (long)strlen(line);
-        for (long i = 0; parts[part][i] && i < 48 && length < (long)sizeof(line) - 8; ++i)
-        {
-            const unsigned int c = parts[part][i];
-            if (c >= 0x20 && c < 0x7f)
-                line[length++] = (char)c;
-            else
-                length += (long)strlen(csnzprintf(line + length, sizeof(line) - length, "<%04x>", c));
-            line[length] = 0;
-        }
-    }
-    csnzprintf(line + length, sizeof(line) - length, "\n");
-    port_write_error(line);
-}
-#endif
 
 // @address 0x48dbf0 ?update@?$c_sized_user_interface_text@$0DA@@@UAAXJ@Z
 template<> void c_sized_user_interface_text<48>::update(long user_index)

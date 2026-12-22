@@ -189,7 +189,6 @@ static void campaign_metagame_record_player_actions();
 static bool g_campaign_metagame_report_assets_demanded;
 #endif
 
-enum { _string_id_multiplier_default = 0x105b6 };
 
 template<long k_region_index, void (*k_adopt_function)(void *), void (*k_post_copy_function)(void *), void (*k_set_allocator_function)(void *)>
 void *t_restricted_allocation_manager<k_region_index, k_adopt_function, k_post_copy_function, k_set_allocator_function>::allocate(
@@ -1119,6 +1118,8 @@ extern "C" bool parse_xml_campaign_skull_count(long unused, wchar_t *buffer, uns
 
 // @address 0x484d20 ?print@?$c_static_wchar_string@$0EAA@@@QAAPB_WPB_WZZ
 
+// ODST 0x82559d68: a multiplier of 1 (or 0) is the literal "1x". Halo 3 took a string from the screen's list; its
+// string id (0x105b6) is "story9" in ODST, which no carnage report string list has, so those multipliers were blank.
 // @address 0x4d8fb0 campaign_metagame_set_multiplier_string
 extern "C" void campaign_metagame_set_multiplier_string(
     c_gui_widget *source, float multiplier, wchar_t *buffer, unsigned long buffer_length)
@@ -1135,7 +1136,7 @@ extern "C" void campaign_metagame_set_multiplier_string(
     }
     else
     {
-        source->get_string_by_string_id(_string_id_multiplier_default, &string);
+        string.set(L"1x");
     }
     string.copy_to(buffer, buffer_length);
 }
@@ -1161,6 +1162,16 @@ extern "C" bool parse_xml_campaign_player_scale(c_gui_widget *source, wchar_t *b
     if (!report)
         return false;
     campaign_metagame_set_multiplier_string(source, report->skull_scale, buffer, buffer_length);
+    return true;
+}
+
+// ODST 0x82559e48: <difficulty-multiplier-value> is the difficulty factor at report +0x3710.
+extern "C" bool parse_xml_campaign_difficulty_factor(c_gui_widget *source, wchar_t *buffer, unsigned long buffer_length)
+{
+    const auto *report = campaign_metagame_get_last_report();
+    if (!report)
+        return false;
+    campaign_metagame_set_multiplier_string(source, report->player_scale, buffer, buffer_length);
     return true;
 }
 
