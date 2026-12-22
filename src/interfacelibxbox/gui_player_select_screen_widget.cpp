@@ -2752,7 +2752,15 @@ void c_gui_player_select_screen_widget::update(unsigned long current_millisecond
             c_gui_list_item_widget *focused_widget = (c_gui_list_item_widget *)get_focused_widget();
             c_gui_widget *focused_list = (focused_widget && focused_widget->type == 5) ? gui_widget_get_parent_list_widget((c_gui_widget *)focused_widget) : 0;
             c_gui_widget *medals_list = get_child_widget(_gui_list_widget, _player_select_string_medals_list);
-            if (medals_list && focused_list != medals_list)
+#if defined(HALO3_64BIT)
+            // Next Player hides the medal (player_select_update_statistics_display) while it tries the empty actions
+            // list, so the medals keep the focus and the test below never brings the medal back. ODST shows it.
+            c_gui_widget *medal_image = get_child_widget(_gui_bitmap_widget, _player_select_string_medal_image);
+            const bool medal_hidden = medal_image && !medal_image->m_visible;
+#else
+            const bool medal_hidden = false;
+#endif
+            if (medals_list && (focused_list != medals_list || medal_hidden))
             {
                 this->transfer_focus_to_list((c_gui_list_widget *)medals_list, 0, false, false);
                 update_player_information(0);
