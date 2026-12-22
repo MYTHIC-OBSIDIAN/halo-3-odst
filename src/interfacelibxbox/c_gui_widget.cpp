@@ -100,7 +100,6 @@
 #include "simulation/simulation.h"
 #include "tag_files/tag_resource_cache_controller_demand_collector.h"
 #include "tag_files/tag_resource_types.h"
-#include "memory/lruv_cache_types.h"
 #endif
 struct s_gui_skin_definition {
     long pad0;
@@ -173,73 +172,6 @@ bool gui_bitmap_preload_skin(long skin_tag, c_tag_resource_demand_collector *col
 {
     const auto *skin = TAG_TRY_AND_GET('skn3', const s_gui_skin_definition, skin_tag);
     return !skin || gui_bitmap_preload_block(skin->bitmap_widgets, collector);
-}
-
-extern "C" void port_write_error(const char *text);
-static unsigned long gui_bitmap_report_milliseconds() { return (unsigned long)g_user_interface_globals.milliseconds.peek(); }
-
-// PC diagnostic (temporary): a UI bitmap drawn without its texture (the carnage report's medal and kill icons).
-// Each bitmap is reported once when it is missing and once if it later arrives.
-void gui_bitmap_report_texture(long bitmap_tag, long sequence, long frame, bool present)
-{
-    static long s_tags[32];
-    static unsigned long s_since[32];
-    static long s_count = 0;
-    long slot = NONE;
-    for (long i = 0; i < s_count; ++i)
-        if (s_tags[i] == bitmap_tag)
-            slot = i;
-    if (present)
-    {
-        if (slot == NONE || s_since[slot] == 0)
-            return;
-        char text[160];
-        csnzprintf(text, sizeof(text), "port: ui bitmap %08lx arrived after %lu ms\n", (unsigned long)bitmap_tag,
-            gui_bitmap_report_milliseconds() - s_since[slot]);
-        port_write_error(text);
-        s_since[slot] = 0;
-        return;
-    }
-    if (slot != NONE || s_count >= NUMBEROF(s_tags))
-        return;
-    s_tags[s_count] = bitmap_tag;
-    s_since[s_count++] = gui_bitmap_report_milliseconds() | 1;
-
-    const auto *group = TAG_TRY_AND_GET('bitm', const bitmap_group, bitmap_tag);
-    const auto *runtime = g_geometry_globals.manager;
-    const long thread_index = get_current_thread_index();
-    const auto *access = runtime &&
-        VALID_INDEX(thread_index, NUMBEROF(runtime->m_resource_cache.m_render_access.m_per_thread_access_cache)) ?
-        runtime->m_resource_cache.m_render_access.m_per_thread_access_cache[thread_index] : nullptr;
-    char text[512];
-    csnzprintf(text, sizeof(text), "port: ui bitmap %08lx missing: sequence %ld frame %ld flags %04x",
-        (unsigned long)bitmap_tag, sequence, frame, group ? (unsigned int)(unsigned short)group->flags : 0u);
-    long length = (long)strlen(text);
-    if (group)
-    {
-        const auto *resources = static_cast<const s_bitmap_hardware_resource *>(group->hardware_textures.address);
-        for (long i = 0; resources && i < group->hardware_textures.count && i < 4; ++i)
-        {
-            const long handle = resources[i].handle;
-            const long index = (unsigned short)handle;
-            const bool known = access && index < access->m_resource_handles.count() && access->m_resource_handles[index] == handle;
-            csnzprintf(text + length, sizeof(text) - length, " handle %08lx %s", (unsigned long)handle,
-                !access ? "no-access" : !known ? "unpublished" : access->m_resource_values[index] ? "published" : "no-value");
-            length = (long)strlen(text);
-        }
-    }
-    if (runtime)
-    {
-        const auto &cache = runtime->m_resource_cache.m_cache;
-        const auto &lruv = cache.m_page_table.m_lruv_cache;
-        const unsigned long capacity = lruv.m_cache ? (unsigned long)lruv.m_cache->maximum_page_count << lruv.m_alignment_bits : 0;
-        csnzprintf(text + length, sizeof(text) - length, "; optional %d full %d resized %d capacity %lu KB window %lu KB",
-            (int)cache.m_allow_optional, (int)cache.m_full_size, (int)cache.m_resize_succeeded, capacity >> 10,
-            (unsigned long)(lruv.m_window.m_size >> 10));
-        length = (long)strlen(text);
-    }
-    csnzprintf(text + length, sizeof(text) - length, "\n");
-    port_write_error(text);
 }
 #endif
 
@@ -2086,43 +2018,6 @@ extern "C" c_robust_pointer<c_gui_widget> *robust_pointer_initialize_to_null(c_r
     return pointer;
 }
 
-#if defined(HALO3_64BIT)
-// PC diagnostic (temporary): the carnage report's LB/RB page title under keyboard and mouse.
-static void gui_text_report_bumper_title(long user_index, const wchar_t *text, const wchar_t *parsed, bool valid,
-    long precached, const wchar_t *shown, long font)
-{
-    static long s_logged = 0;
-    static wchar_t s_last[48];
-    if (s_logged >= 24 || !wcschr(text, 0xe104) || wcsncmp(s_last, parsed, 48) == 0)
-        return;
-    s_logged++;
-    ustrnzcpy(s_last, parsed, 48);
-    char line[900];
-    long length = 0;
-    const wchar_t *parts[] = { text, parsed, shown };
-    const char *names[] = { "text", "parsed", "shown" };
-    csnzprintf(line, sizeof(line), "port: bumper title: user %ld font %ld valid %d precached %ld", user_index, font,
-        (int)valid, precached);
-    length = (long)strlen(line);
-    for (long part = 0; part < 3; ++part)
-    {
-        csnzprintf(line + length, sizeof(line) - length, " %s=", names[part]);
-        length = (long)strlen(line);
-        for (long i = 0; parts[part][i] && i < 48 && length < (long)sizeof(line) - 8; ++i)
-        {
-            const unsigned int c = parts[part][i];
-            if (c >= 0x20 && c < 0x7f)
-                line[length++] = (char)c;
-            else
-                length += (long)strlen(csnzprintf(line + length, sizeof(line) - length, "<%04x>", c));
-            line[length] = 0;
-        }
-    }
-    csnzprintf(line + length, sizeof(line) - length, "\n");
-    port_write_error(line);
-}
-#endif
-
 // @address 0x48d538 ?set_string@?$c_sized_user_interface_text@$0EAA@@@UAAXPB_W_NJ@Z
 template<> void c_sized_user_interface_text<1024>::set_string(const wchar_t *string, bool parse, long parameter)
 {
@@ -2161,23 +2056,12 @@ template<> void c_sized_user_interface_text<1024>::update(long user_index)
         ustrnzcpy(buffer, m_text, 1024);
         if ((long)m_flags & (1 << 4))
             valid = valid && user_interface_parse_string(user_index, buffer, 1024);
-#if defined(HALO3_64BIT)
-        long precached = -1;
-#endif
         if (valid && wcsncmp(m_string, buffer, 1024) != 0) {
             c_user_interface_draw_string draw;
             c_font_cache cache;
-#if defined(HALO3_64BIT)
-            precached = draw.precache_wchar_string_for_font(&cache, buffer, (e_font_id)m_font) ? 1 : 0;
-            if (precached)
-#else
             if (draw.precache_wchar_string_for_font(&cache, buffer, (e_font_id)m_font))
-#endif
                 m_string.set(buffer);
         }
-#if defined(HALO3_64BIT)
-        gui_text_report_bumper_title(user_index, m_text, buffer, valid, precached, m_string, (long)m_font);
-#endif
     }
 }
 
@@ -2221,23 +2105,12 @@ template<> void c_sized_user_interface_text<256>::update(long user_index)
         ustrnzcpy(buffer, m_text, 256);
         if ((long)m_flags & (1 << 4))
             valid = valid && user_interface_parse_string(user_index, buffer, 256);
-#if defined(HALO3_64BIT)
-        long precached = -1;
-#endif
         if (valid && wcsncmp(m_string, buffer, 256) != 0) {
             c_user_interface_draw_string draw;
             c_font_cache cache;
-#if defined(HALO3_64BIT)
-            precached = draw.precache_wchar_string_for_font(&cache, buffer, (e_font_id)m_font) ? 1 : 0;
-            if (precached)
-#else
             if (draw.precache_wchar_string_for_font(&cache, buffer, (e_font_id)m_font))
-#endif
                 m_string.set(buffer);
         }
-#if defined(HALO3_64BIT)
-        gui_text_report_bumper_title(user_index, m_text, buffer, valid, precached, m_string, (long)m_font);
-#endif
     }
 }
 
@@ -2282,7 +2155,6 @@ static __forceinline long c_gui_widget32_wchar_length(const wchar_t *string, uns
     } while (length < maximum);
     return length;
 }
-
 // @address 0x48dbf0 ?update@?$c_sized_user_interface_text@$0DA@@@UAAXJ@Z
 template<> void c_sized_user_interface_text<48>::update(long user_index)
 {
@@ -2292,23 +2164,12 @@ template<> void c_sized_user_interface_text<48>::update(long user_index)
         ustrnzcpy(buffer, m_text, 48);
         if ((long)m_flags & (1 << 4))
             valid = valid && user_interface_parse_string(user_index, buffer, 48);
-#if defined(HALO3_64BIT)
-        long precached = -1;
-#endif
         if (valid && wcsncmp(m_string, buffer, 48) != 0) {
             c_user_interface_draw_string draw;
             c_font_cache cache;
-#if defined(HALO3_64BIT)
-            precached = draw.precache_wchar_string_for_font(&cache, buffer, (e_font_id)m_font) ? 1 : 0;
-            if (precached)
-#else
             if (draw.precache_wchar_string_for_font(&cache, buffer, (e_font_id)m_font))
-#endif
                 m_string.set(buffer);
         }
-#if defined(HALO3_64BIT)
-        gui_text_report_bumper_title(user_index, m_text, buffer, valid, precached, m_string, (long)m_font);
-#endif
     }
 }
 

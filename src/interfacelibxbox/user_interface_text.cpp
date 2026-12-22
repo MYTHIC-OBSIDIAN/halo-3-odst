@@ -531,12 +531,23 @@ bool user_interface_parse_string(long user_index, wchar_t *string, long buffer_s
 #endif
     bool result = true;
     long string_length = wcslen(string);
-    for (wchar_t *p = string; *p; ++p) {
+    long advance = 1;
+    for (wchar_t *p = string; *p; p += advance) {
+        advance = 1;
         if (unicode_character_is_magic_character(*p)) {
             if (!g_parse_manager.parse_magic_character(*p, p, buffer_size - (p - string))) {
                 result = false;
                 break;
             }
+#if !defined(_XBOX) || defined(__clang__)
+            // PC: the tag's text now stands at p. Its first character is examined too (the loop's ++p would skip
+            // it, so a page title's leading LB glyph was never given its key), and the length is the expanded one:
+            // the next replacement terminates the string at string_length, which still counted the tag as one
+            // character and cut the title off after that glyph.
+            string_length = wcslen(string);
+            if (*p && !unicode_character_is_magic_character(*p))
+                advance = 0;
+#endif
         } else {
             c_static_wchar_string<1024> replacement;
             long characters_consumed = 0;
