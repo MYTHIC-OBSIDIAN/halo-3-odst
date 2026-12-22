@@ -15,6 +15,18 @@ PORT_MS_ABI unsigned port_keycap_character(const char *label, enum e_port_keycap
 // Native s_font_cache_character_metrics immediately followed by packed ARGB4444 pixels.
 PORT_MS_ABI const void *port_keycap_record(unsigned character, int line_height);
 
+// HD Text: the key drawn larger than the font strikes go (pack_keycaps_hd.py). One PNG atlas per height and colour;
+// the key fills x, y, width, height of it.
+enum { k_keycap_hd_size_count = 2 };
+typedef struct s_port_keycap_hd {
+    const void *png;
+    unsigned png_size;
+    unsigned size_index, color, height, atlas_width, atlas_height;
+    unsigned x, y, width;
+} s_port_keycap_hd;
+// The atlas to draw `character` from when it shows `pixel_height` pixels tall; 0 for a character that is not a key.
+PORT_MS_ABI int port_keycap_hd(unsigned character, float pixel_height, s_port_keycap_hd *out);
+
 #ifdef __cplusplus
 }
 #endif

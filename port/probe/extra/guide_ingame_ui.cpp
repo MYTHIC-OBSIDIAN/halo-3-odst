@@ -2649,6 +2649,69 @@ D3DTexture *port_ui_controller_glyph_icon_mask(unsigned int codepoint, real_rect
     return icon_atlas_cell(&atlas, codepoint - 0xe100, uv);
 }
 
+// HD Text's keyboard and mouse keys: the keycap again at 48 or 96 px (pack_keycaps_hd.py), one atlas per height and
+// colour, made when first drawn. The texture is the glyph cache's in 8 bits: the font strikes' 4_4_4_4 (0x1829ff4f)
+// degammas all four channels when fetched, and so does this 8_8_8_8 (D3DFMT_A8R8G8B8 with every sign GPUSIGN_GAMMA), so
+// a key looks as it does from the strikes, only sharper.
+D3DTexture *port_ui_keycap_glyph(unsigned int codepoint, float pixel_height, real_rectangle2d *uv)
+{
+    enum { k_keycap_hd_format = 0x1829ff86 };
+    struct s_keycap_atlas {
+        IDirect3DDevice9 *device;
+        IDirect3DTexture9 *texture;
+        bool uploaded, failed;
+    };
+    static s_keycap_atlas atlases[k_keycap_hd_size_count][k_keycap_color_count];
+    s_port_keycap_hd key;
+    if (!port_keycap_hd(codepoint, pixel_height, &key) || key.size_index >= k_keycap_hd_size_count ||
+        key.color >= k_keycap_color_count || key.atlas_width == 0 || key.atlas_height == 0)
+        return NULL;
+    IDirect3DDevice9 *device = c_rasterizer::get_device();
+    if (!device)
+        return NULL;
+    s_keycap_atlas &atlas = atlases[key.size_index][key.color];
+    if (device != atlas.device) {
+        atlas.uploaded = false;
+        atlas.failed = false;
+        atlas.device = device;
+    }
+    if (!atlas.uploaded && !atlas.failed) {
+        atlas.failed = true;
+        s_port_image_info info = {};
+        uint32_t *source = NULL;
+        if (port_image_decode(static_cast<const unsigned char *>(key.png), key.png_size, &info, &source)) {
+            if (info.width == key.atlas_width && info.height == key.atlas_height) {
+                if (!atlas.texture)
+                    atlas.texture = static_cast<IDirect3DTexture9 *>(D3DDevice_CreateTexture(key.atlas_width,
+                        key.atlas_height, 1, 1, 0, (D3DFORMAT)k_keycap_hd_format, D3DPOOL_MANAGED, D3DRTYPE_TEXTURE));
+                if (atlas.texture) {
+                    D3DLOCKED_RECT lock = {};
+                    atlas.texture->LockRect(0, &lock, NULL, 0);
+                    if (lock.pBits != NULL && lock.Pitch >= (int)(key.atlas_width * sizeof(uint32_t))) {
+                        uint32_t *dest = static_cast<uint32_t *>(lock.pBits);
+                        const unsigned int pitch = (unsigned int)lock.Pitch / sizeof(*dest);
+                        for (unsigned int y = 0; y < key.atlas_height; y++)
+                            for (unsigned int x = 0; x < key.atlas_width; x++)
+                                dest[XGAddress2DTiledOffset(x, y, pitch, sizeof(*dest))] =
+                                    source[y * key.atlas_width + x];
+                        atlas.uploaded = true;
+                        atlas.failed = false;
+                    }
+                    atlas.texture->UnlockRect(0);
+                }
+            }
+            free(source);
+        }
+    }
+    if (!atlas.uploaded)
+        return NULL;
+    uv->x0 = (float)key.x / key.atlas_width;
+    uv->x1 = (float)(key.x + key.width) / key.atlas_width;
+    uv->y0 = (float)key.y / key.atlas_height;
+    uv->y1 = (float)(key.y + key.height) / key.atlas_height;
+    return reinterpret_cast<D3DTexture *>(atlas.texture);
+}
+
 // The layers the HUD draws a button icon in: the face buttons (A B X Y) in their colours, three flat-coloured layers
 // (controller_glyph_hud_layers.h); the rest one white layer, its dark parts cut out (port_ui_controller_glyph_icon_mask).
 // Returns the count, 0 for none.

@@ -36,5 +36,8 @@ D3DTexture *port_ui_controller_glyph_icon_mask(unsigned int codepoint, real_rect
 // The layers the HUD draws a button icon in (textures and colours per layer, the same uv): the count, 0 for none
 int port_ui_controller_glyph_hud_layers(unsigned int codepoint, D3DTexture *textures[3], real_rectangle2d *uv,
                                         float colors[3][3]);
+// HD Text's keyboard and mouse key (a keycap character, 0xe800 ..) for a glyph shown `pixel_height` pixels tall: the
+// key's rectangle of a 48 or 96 px atlas (keycap.h port_keycap_hd), or NULL.
+D3DTexture *port_ui_keycap_glyph(unsigned int codepoint, float pixel_height, real_rectangle2d *uv);
 
 #endif

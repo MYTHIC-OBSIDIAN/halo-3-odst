@@ -4,9 +4,46 @@ static const _Alignas(4) unsigned char pack[] = {
 #include "keycaps.inc"
 };
 
+static const _Alignas(4) unsigned char hd_pack[] = {
+#include "keycaps_hd.inc"
+};
+
 static unsigned read_short(const unsigned char *p)
 {
     return p[0] | (unsigned)p[1] << 8;
+}
+
+static unsigned read_long(const unsigned char *p)
+{
+    return read_short(p) | read_short(p + 2) << 16;
+}
+
+PORT_MS_ABI int port_keycap_hd(unsigned character, float pixel_height, s_port_keycap_hd *out)
+{
+    const unsigned id = character - k_keycap_first, color = id / k_keycap_stride, key = id % k_keycap_stride;
+    const unsigned keys = read_short(hd_pack), sizes = read_short(hd_pack + 2), colors = read_short(hd_pack + 4);
+    if (character < k_keycap_first || color >= colors || key >= keys || keys != read_short(pack) || sizes == 0 ||
+        sizes > k_keycap_hd_size_count)
+        return 0;
+    // the smallest height that is at least nine tenths of the height on screen, else the largest
+    unsigned size = 0;
+    while (size + 1 < sizes && (float)read_short(hd_pack + 8 + 8 * size) < pixel_height * 0.9f)
+        ++size;
+    const unsigned char *info = hd_pack + 8 + 8 * size;
+    const unsigned char *rect = hd_pack + 8 + 8 * sizes + 8 * (size * keys + key);
+    const unsigned table = (8 + 8 * sizes + 8 * sizes * keys + 3) & ~3u;
+    const unsigned char *blob = hd_pack + table + 8 * (size * colors + color);
+    out->png = hd_pack + read_long(blob);
+    out->png_size = read_long(blob + 4);
+    out->size_index = size;
+    out->color = color;
+    out->height = read_short(rect + 6);
+    out->atlas_width = read_short(info + 2);
+    out->atlas_height = read_short(info + 4);
+    out->x = read_short(rect);
+    out->y = read_short(rect + 2);
+    out->width = read_short(rect + 4);
+    return 1;
 }
 
 PORT_MS_ABI unsigned port_keycap_character(const char *label, enum e_port_keycap_color color)
