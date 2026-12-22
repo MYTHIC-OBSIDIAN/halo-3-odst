@@ -28,10 +28,14 @@ struct s_campaing_metagame_player
   long magnum_headshot_count;
   long last_death_tick;
   long boarding_target;
+  // ODST's betrayals by victim (its player record's bytes at +0x18, [category][kind]), which the report's betrayal
+  // pages show. The casualty maps name categories 3 and 12..17; ODST's own table has 30 rows, this one 18 to fit.
+  unsigned char casualties[18][8];
   unsigned char reserved_bucket_storage[
       0x380 - sizeof(values) - sizeof(medal_counts) - sizeof(medal_counts_initialized) - sizeof(weapon_spree_category)
       - sizeof(kill_spree_count) - sizeof(weapon_spree_count) - sizeof(weapon_kill_counts) - sizeof(completion_flags)
-      - sizeof(magnum_headshot_count) - sizeof(last_death_tick) - sizeof(boarding_target) - sizeof(long)];
+      - sizeof(magnum_headshot_count) - sizeof(last_death_tick) - sizeof(boarding_target) - sizeof(casualties)
+      - sizeof(long)];
   long score_balance; // ODST owner balance at +0x14, stored in the PC checkpoint's reserved space.
   union { long extra[8]; c_static_array<long, 8> style_kills; };
   long ai_kills;

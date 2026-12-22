@@ -888,7 +888,8 @@ void carnage_report_update_service_tags(c_gui_list_widget *list)
 }
 
 // ODST 0x82556450, 0x82556740 and 0x8255a568 use the authored map to aggregate
-// metagame category/class counters into the icon columns. Empty columns are omitted.
+// metagame category/class counters into the icon columns. Empty columns are omitted. The betrayal pages read the
+// betrayals by victim (0x8255a6bc: the player record's bytes) where the kill pages read the kills.
 class c_gui_campaign_kill_tally : public c_gui_ordered_data
 {
 public:
@@ -897,8 +898,6 @@ public:
     c_gui_campaign_kill_tally(const c_gui_campaign_metagame_data &players, c_gui_data &map,
         const s_campaing_metagame_globals &metagame, bool betrayals) : m_player_count(players.player_count), m_column_count(0)
     {
-        if (betrayals)
-            return; // The metagame producer currently records only aggregate betrayals.
         long previous_frame = NONE;
         s_column column = {};
         const auto add_column = [&]() {
@@ -927,7 +926,13 @@ public:
                 previous_frame = frame;
             }
             for (long player = 0; player < m_player_count; ++player)
-                column.counts[player] += metagame.players[players.player_indices[player]].values[category][kind];
+            {
+                const auto &record = metagame.players[players.player_indices[player]];
+                if (!betrayals)
+                    column.counts[player] += record.values[category][kind];
+                else if ((unsigned long)category < NUMBEROF(record.casualties))
+                    column.counts[player] += record.casualties[category][kind];
+            }
         }
         add_column();
     }

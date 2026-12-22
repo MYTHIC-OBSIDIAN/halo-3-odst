@@ -1939,6 +1939,15 @@ static void campaign_metagame_queue_kill(long player_index, const player_datum &
     campaign_metagame_count_sprees(player_index, *slot, config, reporting_info);
 }
 
+// ODST 0x8239d0f8 and 0x8239d27c: a betrayal counts its victim's category and kind in a byte table that the report's
+// infantry and vehicle betrayal pages show.
+static void campaign_metagame_count_casualty(s_campaing_metagame_player &slot, const s_campaign_metagame_damage_definition *victim)
+{
+    if (victim && VALID_INDEX(victim->category, NUMBEROF(slot.casualties)) &&
+        VALID_INDEX(victim->kind, NUMBEROF(slot.casualties[0])) && slot.casualties[victim->category][victim->kind] < 0xff)
+        ++slot.casualties[victim->category][victim->kind];
+}
+
 // ODST 0x8239cd10
 // @address 0x2180e8 campaign_metagame_handle_kill
 extern "C" void campaign_metagame_handle_kill(
@@ -1996,12 +2005,14 @@ extern "C" void campaign_metagame_handle_kill(
                     ++record->betrayals;
                 if (auto *record = campaign_metagame_try_and_get_player_slot(&g_campaign_metagame_player_globals, victim_player, 1))
                     ++record->deaths;
+                campaign_metagame_count_casualty(*slot, definition);
             }
             else if (slot && victim_player == NONE && victim->unit.actor_index != NONE)
             {
                 ++slot->ai_kills;
                 if (definition)
                 {
+                    campaign_metagame_count_casualty(*slot, definition);
                     const float points = campaign_metagame_quantize_scale(campaign_metagame_get_score_scale()) * abs(definition->score);
                     campaign_metagame_set_points(slot, points);
                     campaign_metagame_update_player_score(player_index, points);
