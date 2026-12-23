@@ -21,6 +21,8 @@
 #include "xbox/online_services.h"
 #include "runtime/port_runtime.h"
 
+extern "C" void port_achievement_reports_write_all(const char *why); // port/sdk/online/xlive_offline.cpp
+
 namespace {
 
 void achievements_exit_flush()
@@ -39,6 +41,8 @@ void achievements_exit_flush()
         if (count != 0 && g_controller_globals.controllers[controller].is_signed_in_to_machine())
             XUserWriteAchievements(count, achievements, 0);
     }
+    // PC: every profile's achievement report (xlive_offline.cpp), the game closing
+    port_achievement_reports_write_all("the game closed");
 }
 
 struct s_achievements_exit_flush_registration {

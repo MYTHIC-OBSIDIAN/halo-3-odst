@@ -35,6 +35,7 @@
 #include <xonline.h>
 #include <winsockx.h>
 #include <stdlib.h>
+#include <time.h>
 
 #include "../kernel/content.h"
 #include "../runtime/port_title.h"
@@ -362,9 +363,14 @@ DWORD XEnumerate(HANDLE hEnum, PVOID pvBuffer, DWORD cbBuffer, PDWORD pcItemsRet
 
 // ---- Xbox Live startup ----
 
+void port_achievement_reports_write_all(const char *why); // achievement reports (below)
+
 DWORD XOnlineStartup()
 {
     s_live_trace trace("XOnlineStartup");
+    static volatile LONG reported; // the game opened: every profile's achievement report, once
+    if (InterlockedExchange(&reported, 1) == 0)
+        port_achievement_reports_write_all("the game opened");
     if (port_live_enabled())
         port_live_startup();
     return ERROR_SUCCESS;
@@ -864,9 +870,8 @@ DWORD fnv1a(const BYTE *data, DWORD size)
 }
 
 // "<offline XUID of user `user_index`>/<title ID>/<leaf>"
-void store_file_name(DWORD user_index, const char *leaf, char name[64])
+void store_file_name_xuid(unsigned long long xuid, const char *leaf, char name[64])
 {
-    const unsigned long long xuid = port_profile_user_xuid(user_index);
     DWORD n = 0;
     for (int shift = 60; shift >= 0; shift -= 4)
         name[n++] = "0123456789ABCDEF"[(xuid >> shift) & 15];
@@ -875,6 +880,11 @@ void store_file_name(DWORD user_index, const char *leaf, char name[64])
     for (; *leaf != 0 && n + 1 < 64; leaf++)
         name[n++] = *leaf;
     name[n] = 0;
+}
+
+void store_file_name(DWORD user_index, const char *leaf, char name[64])
+{
+    store_file_name_xuid(port_profile_user_xuid(user_index), leaf, name);
 }
 
 void store_warning(const char *what, const char *name, DWORD error)
@@ -2441,6 +2451,12 @@ PORT_MS_ABI int port_spa_image_get(unsigned int image_id, const void **out_data,
 // Each achievement newly earned is recorded with the time; those already earned stay as they were. Ids the SPA does
 // not have are refused (ERROR_INVALID_PARAMETER), as XAM refuses them; nothing is recorded then. A guest earns none: it
 // has no profile to keep them in.
+} // extern "C"
+namespace {
+void report_write(DWORD users, bool all, const char *why); // achievement reports (below)
+}
+extern "C" {
+
 DWORD XUserWriteAchievements(DWORD dwNumAchievements, const XUSER_ACHIEVEMENT *pAchievements, PXOVERLAPPED pOverlapped)
 {
     if (dwNumAchievements == 0 || pAchievements == 0)
@@ -2505,6 +2521,8 @@ DWORD XUserWriteAchievements(DWORD dwNumAchievements, const XUSER_ACHIEVEMENT *p
     for (DWORD user_index = 0; user_index < XUSER_MAX_COUNT; user_index++)
         if ((earned_by & (1u << user_index)) != 0)
             recon_sync(user_index, true); // Road to Recon's file: a Vidmaster achievement may be among them
+    if (earned_by != 0)
+        report_write(earned_by, false, "an achievement was unlocked"); // their achievement reports
     return complete(pOverlapped, result);
 }
 
@@ -2593,6 +2611,235 @@ extern "C" long port_achievements_earned_gamerscore(long user_index)
     lock_leave(&g_lock);
     return total;
 }
+
+} // extern "C"
+
+// ---- PC: achievement reports ----
+//
+// Every profile's achievements of this game as plain text, for the player to read: %LOCALAPPDATA%\<gamertag>-<game>.txt
+// (<game> "Halo 3" or "Halo 3 ODST"; on a host without %LOCALAPPDATA%, the data directory). One line per achievement
+// of the title's SPA, in its order: name - UNLOCKED or LOCKED - gamerscore - description - the local date and time it
+// was unlocked ("-" when locked). Written for every profile when the game opens (XOnlineStartup) and when it closes
+// (port_exit_flush: achievements_exit_flush.cpp, after the achievements still pending are written), and for a profile
+// when it unlocks one (XUserWriteAchievements). Profiles made in the guide get one always; the built-in Player 1 .. 4
+// once they have earned one or are signed in; guests none (they keep no achievements).
+namespace {
+
+const DWORD k_report_capacity = 0x20000;
+char g_report_text[k_report_capacity];
+
+const char *report_game_name() { return k_title_id == 0x4D5307E6 ? "Halo 3" : "Halo 3 ODST"; }
+
+void report_number(char *to, size_t capacity, unsigned long value)
+{
+    char digits[16];
+    int n = 0;
+    do {
+        digits[n++] = (char)('0' + value % 10);
+        value /= 10;
+    } while (value != 0 && n < 15);
+    char text[16];
+    for (int i = 0; i < n; i++)
+        text[i] = digits[n - 1 - i];
+    text[n] = 0;
+    r_append(to, capacity, text);
+}
+
+// "YYYY-MM-DD HH:MM:SS", local time, of a FILETIME's 64-bit count (100 ns since 1601, UTC)
+void report_time(char *to, size_t capacity, unsigned long long ticks)
+{
+    const time_t when = (time_t)(ticks / 10000000ull) - (time_t)11644473600ll;
+    const struct tm *local = ticks > 116444736000000000ull ? localtime(&when) : 0;
+    if (local == 0) {
+        r_append(to, capacity, "-");
+        return;
+    }
+    const int fields[6] = { local->tm_year + 1900, local->tm_mon + 1, local->tm_mday, local->tm_hour, local->tm_min,
+                            local->tm_sec };
+    static const char separators[6] = { '-', '-', ' ', ':', ':', 0 };
+    for (int i = 0; i < 6; i++) {
+        char part[8];
+        const int value = fields[i];
+        int n = 0;
+        if (i == 0) {
+            part[n++] = (char)('0' + value / 1000 % 10);
+            part[n++] = (char)('0' + value / 100 % 10);
+        }
+        part[n++] = (char)('0' + value / 10 % 10);
+        part[n++] = (char)('0' + value % 10);
+        if (separators[i] != 0)
+            part[n++] = separators[i];
+        part[n] = 0;
+        r_append(to, capacity, part);
+    }
+}
+
+// A catalog profile, read before the lock is taken (the catalog has its own).
+struct s_report_profile {
+    char gamertag[PORT_PROFILE_GAMERTAG_MAX + 1];
+    unsigned long long xuid;
+    long user_index; // the user it is signed in on, -1 none
+    bool builtin;
+};
+
+// Under the lock: the profile's report written. `why`: what wrote it.
+void report_write_profile(const s_report_profile &profile, const char *why)
+{
+    if (profile.gamertag[0] == 0 || profile.xuid == 0)
+        return;
+    s_achievements *table = 0;
+    static s_achievements file_table;
+    if (profile.user_index >= 0 && profile.user_index < (long)XUSER_MAX_COUNT &&
+        !port_profile_user_is_guest((DWORD)profile.user_index)) {
+        table = achievements_load((DWORD)profile.user_index); // signed in: what this run holds
+        if (table->store == _store_guest)
+            return;
+    } else {
+        char name[64];
+        store_file_name_xuid(profile.xuid, "achievements.bin", name);
+        const BYTE *payload = 0;
+        DWORD payload_size = 0, count = 0;
+        file_table.count = 0;
+        switch (store_read(name, k_achievements_magic, &payload, &payload_size, &count)) {
+        case _store_load_missing:
+            if (profile.builtin)
+                return; // Player 1 .. 4 never played: no report
+            break;
+        case _store_load_ok:
+            if (!achievements_parse(&file_table, payload, payload_size, count))
+                return; // not this report's to judge: the profile's sign-in sets it aside
+            break;
+        default:
+            return;
+        }
+        table = &file_table;
+    }
+
+    const s_spa &spa = spa_get();
+    if (spa.achievement_count == 0)
+        return;
+    unsigned long unlocked = 0, score = 0, score_total = 0;
+    for (DWORD n = 0; n < spa.achievement_count; n++) {
+        const BYTE *entry = spa.achievements + 0x24 * n;
+        score_total += get16_be(entry + 12);
+        if (achievement_record_find(table, get16_be(entry)) != 0) {
+            unlocked++;
+            score += get16_be(entry + 12);
+        }
+    }
+
+    char *text = g_report_text;
+    const size_t capacity = k_report_capacity;
+    text[0] = 0;
+    r_append(text, capacity, "\xEF\xBB\xBF"); // UTF-8
+    r_append(text, capacity, profile.gamertag);
+    r_append(text, capacity, " - ");
+    r_append(text, capacity, report_game_name());
+    r_append(text, capacity, "\r\nAchievements unlocked: ");
+    report_number(text, capacity, unlocked);
+    r_append(text, capacity, " of ");
+    report_number(text, capacity, spa.achievement_count);
+    r_append(text, capacity, "\r\nGamerscore: ");
+    report_number(text, capacity, score);
+    r_append(text, capacity, " of ");
+    report_number(text, capacity, score_total);
+    r_append(text, capacity, "\r\nUpdated: ");
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    unsigned long long now_ticks = 0;
+    memcpy(&now_ticks, &now, sizeof(now_ticks));
+    report_time(text, capacity, now_ticks);
+    r_append(text, capacity, " (");
+    r_append(text, capacity, why);
+    r_append(text, capacity, ")\r\n\r\nNAME - LOCKED/UNLOCKED - GAMERSCORE - DESCRIPTION - UNLOCK DATE/TIME\r\n\r\n");
+    for (DWORD n = 0; n < spa.achievement_count; n++) {
+        const BYTE *entry = spa.achievements + 0x24 * n;
+        const s_achievement_record *record = achievement_record_find(table, get16_be(entry));
+        WCHAR wide[k_achievement_description_chars];
+        char utf8[k_achievement_description_chars * 3 + 1];
+        spa_string(get16_be(entry + 2), wide, k_achievement_label_chars);
+        wide_to_utf8(wide, utf8, sizeof(utf8));
+        r_append(text, capacity, utf8);
+        r_append(text, capacity, record != 0 ? " - UNLOCKED - " : " - LOCKED - ");
+        report_number(text, capacity, get16_be(entry + 12));
+        r_append(text, capacity, " G - ");
+        spa_string(get16_be(entry + 4), wide, k_achievement_description_chars);
+        wide_to_utf8(wide, utf8, sizeof(utf8));
+        r_append(text, capacity, utf8);
+        r_append(text, capacity, " - ");
+        if (record != 0) {
+            unsigned long long ticks = 0;
+            memcpy(&ticks, &record->achieved, sizeof(ticks));
+            report_time(text, capacity, ticks);
+        } else {
+            r_append(text, capacity, "-");
+        }
+        r_append(text, capacity, "\r\n");
+    }
+
+    char leaf[PORT_PROFILE_GAMERTAG_MAX + 32];
+    r_copy(leaf, sizeof(leaf), profile.gamertag);
+    r_append(leaf, sizeof(leaf), "-");
+    r_append(leaf, sizeof(leaf), report_game_name());
+    r_append(leaf, sizeof(leaf), ".txt");
+    char path[PORT_STORAGE_PATH];
+    const char *root = getenv("LOCALAPPDATA");
+    if (root != 0 && root[0] != 0 && r_len(root) + r_len(leaf) + 2 < sizeof(path)) {
+        r_copy(path, sizeof(path), root);
+        const size_t n = r_len(path);
+        if (path[n - 1] != '\\' && path[n - 1] != '/') {
+            const char separator[2] = { PORT_HOST_SEPARATOR, 0 };
+            r_append(path, sizeof(path), separator);
+        }
+        r_append(path, sizeof(path), leaf);
+    } else if (!port_storage_data_file(leaf, path)) {
+        return;
+    }
+    const unsigned long written = port_host_write_file_atomic(path, text, (unsigned long)r_len(text));
+    if (trace_on()) {
+        s_trace_line line;
+        line.add("achievements: report ").add(leaf).add(written == 0 ? " written" : " not written");
+        line.write();
+    }
+}
+
+// The catalog's profiles (all of them, or only those signed in on a user of `users`, a bit each) into `out`.
+DWORD report_profiles(DWORD users, bool all, s_report_profile *out, DWORD capacity)
+{
+    DWORD count = 0;
+    const unsigned long profiles = port_profile_count();
+    for (unsigned long index = 0; index < profiles && count < capacity; index++) {
+        s_report_profile profile = {};
+        if (!port_profile_get(index, profile.gamertag, &profile.xuid))
+            continue;
+        profile.user_index = port_profile_signed_in_on(index);
+        profile.builtin = index < PORT_PROFILE_BUILTIN;
+        if (!all && (profile.user_index < 0 || (users & (1u << profile.user_index)) == 0))
+            continue;
+        out[count++] = profile;
+    }
+    return count;
+}
+
+void report_write(DWORD users, bool all, const char *why)
+{
+    static s_report_profile profiles[PORT_PROFILE_CATALOG_MAX];
+    const DWORD count = report_profiles(users, all, profiles, PORT_PROFILE_CATALOG_MAX);
+    lock_enter(&g_lock);
+    for (DWORD i = 0; i < count; i++)
+        report_write_profile(profiles[i], why);
+    lock_leave(&g_lock);
+}
+
+} // namespace
+
+// Every profile's report (achievements_exit_flush.cpp, as the game closes).
+extern "C" void port_achievement_reports_write_all(const char *why)
+{
+    report_write(0, true, why != 0 ? why : "the game closed");
+}
+
+extern "C" {
 
 DWORD XFriendsCreateEnumerator(DWORD dwUserIndex, DWORD dwStartingIndex, DWORD dwFriendsToReturn, DWORD *pcbBuffer,
     HANDLE *ph)
