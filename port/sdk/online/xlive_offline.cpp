@@ -2616,7 +2616,8 @@ extern "C" long port_achievements_earned_gamerscore(long user_index)
 
 // ---- PC: achievement reports ----
 //
-// Every profile's achievements of this game as plain text, for the player to read: %LOCALAPPDATA%\<gamertag>-<game>.txt
+// Every profile's achievements of this game as plain text, for the player to read: <gamertag>-<game>.txt in
+// %LOCALAPPDATA%\Halo Waypoint (made when missing)
 // (<game> "Halo 3" or "Halo 3 ODST"; on a host without %LOCALAPPDATA%, the data directory). One line per achievement
 // of the title's SPA, in its order: name - UNLOCKED or LOCKED - gamerscore - description - the local date and time it
 // was unlocked ("-" when locked). Written for every profile when the game opens (XOnlineStartup) and when it closes
@@ -2784,13 +2785,16 @@ void report_write_profile(const s_report_profile &profile, const char *why)
     r_append(leaf, sizeof(leaf), ".txt");
     char path[PORT_STORAGE_PATH];
     const char *root = getenv("LOCALAPPDATA");
-    if (root != 0 && root[0] != 0 && r_len(root) + r_len(leaf) + 2 < sizeof(path)) {
+    const char separator[2] = { PORT_HOST_SEPARATOR, 0 };
+    if (root != 0 && root[0] != 0 && r_len(root) + r_len(leaf) + 16 < sizeof(path)) {
         r_copy(path, sizeof(path), root);
         const size_t n = r_len(path);
-        if (path[n - 1] != '\\' && path[n - 1] != '/') {
-            const char separator[2] = { PORT_HOST_SEPARATOR, 0 };
+        if (path[n - 1] != '\\' && path[n - 1] != '/')
             r_append(path, sizeof(path), separator);
-        }
+        r_append(path, sizeof(path), "Halo Waypoint");
+        if (port_host_make_directories(path) != 0)
+            return;
+        r_append(path, sizeof(path), separator);
         r_append(path, sizeof(path), leaf);
     } else if (!port_storage_data_file(leaf, path)) {
         return;
